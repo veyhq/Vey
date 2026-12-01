@@ -26,10 +26,6 @@ features = ["macros", "rt-multi-thread"]
 [dev-dependencies]
 wiremock = "0.6"
 
-[[example]]
-name = "youtube_music_search"
-required-features = ["youtube-music"]
-
 [ lints.rust ]
 unsafe_code = "forbid"
 
