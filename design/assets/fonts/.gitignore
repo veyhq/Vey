@@ -1,5 +1,0 @@
-# Font binaries are materialized by design/scripts/bootstrap.ps1 -Assets.
-# Keep the repository free of duplicate ~12 MB font files; the licences and
-# README in this folder are tracked.
-*.ttf
-*.otf
