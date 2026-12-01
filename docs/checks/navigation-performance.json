@@ -1,9 +1,0 @@
-{
-  "environment": "headless Edge, Rust WASM app",
-  "performance": {
-    "samples": 148,
-    "medianMs": 16.60000000000582,
-    "p95Ms": 50,
-    "maxMs": 133.40000000000146
-  }
-}
