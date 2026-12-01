@@ -15,7 +15,7 @@ try {
         cargo install wasm-bindgen-cli --version $version --locked
         if ($LASTEXITCODE -ne 0) { throw 'wasm-bindgen installation failed' }
     }
-    wasm-bindgen "target/wasm32-unknown-unknown/$profile/playervf.wasm" --target web --out-dir web/pkg
+    wasm-bindgen "target/wasm32-unknown-unknown/$profile/vey.wasm" --target web --out-dir web/pkg
     if ($LASTEXITCODE -ne 0) { throw 'WASM bindings failed' }
     # wasm-bindgen copies the declared bridge module, but not its ES imports.
     Get-ChildItem -LiteralPath web/pkg/snippets -Filter bridge.js -Recurse | ForEach-Object {

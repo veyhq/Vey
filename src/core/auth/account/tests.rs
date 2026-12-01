@@ -1670,7 +1670,7 @@ fn native_client_worker_contract() {
         .unwrap()
         .join("target/account-contract");
     std::fs::create_dir_all(&dir).unwrap();
-    std::env::set_var("PLAYERVF_DATA_DIR", &dir);
+    std::env::set_var("VEY_DATA_DIR", &dir);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
         let initial = Session {

@@ -153,7 +153,7 @@ pub(super) fn parse_word_parts(
     (plain.trim().to_string(), parts)
 }
 
-/// Parse LRC, enhanced LRC (`<mm:ss.xx>` word markers), and PlayerVF's
+/// Parse LRC, enhanced LRC (`<mm:ss.xx>` word markers), and Vey's
 /// trailing `[bg:...]` background-vocal group.
 pub fn parse_lrc(input: &str) -> ParsedLyrics {
     let mut result = ParsedLyrics {

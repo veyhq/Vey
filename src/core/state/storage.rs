@@ -1,18 +1,18 @@
 use crate::services::Store;
 use std::path::PathBuf;
 pub fn data_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("PLAYERVF_DATA_DIR") {
+    if let Some(p) = std::env::var_os("VEY_DATA_DIR") {
         return p.into();
     }
     if let Some(p) = std::env::var_os("APPDATA") {
-        return PathBuf::from(p).join("PlayerVF-Rust");
+        return PathBuf::from(p).join("Vey-Rust");
     }
     let root = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share")
         });
-    root.join("playervf-rust")
+    root.join("vey-rust")
 }
 pub fn load() -> Result<Store, String> {
     let path = data_dir().join("state.json");

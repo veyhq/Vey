@@ -602,7 +602,7 @@ pub(super) fn urlencoding_fallback(input: &str) -> String {
 /// Official YouTube Music sign-in entry point: the Google account chooser for
 /// the YouTube/YouTube Music web flow (Ukrainian locale, music template),
 /// whose `continue` chain lands on https://music.youtube.com/ after sign-in.
-/// PlayerVF only hands this URL to the system browser: Google owns the
+/// Vey only hands this URL to the system browser: Google owns the
 /// account chooser and login flow, so no credentials, cookies or session
 /// tokens are ever collected by the app, and opening the page grants the app
 /// no access token. NOTE: the ephemeral per-session `dsh` query value is

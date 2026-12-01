@@ -30,7 +30,7 @@ name = "vey"
 path = "src/main.rs"
 
 [lib]
-name = "playervf"
+name = "vey"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
@@ -85,7 +85,7 @@ slint = { version = "1.18.1", features = ["backend-android-activity-06"] }
 jni = "0.21.1"
 
 [package.metadata.android]
-package = "com.playervf.rust"
+package = "com.vey.rust"
 resources = "android/res"
 build_targets = ["aarch64-linux-android"]
 [package.metadata.android.application]

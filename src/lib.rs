@@ -157,7 +157,7 @@ mod dialogs;
 #[no_mangle]
 fn android_main(app: slint::android::AndroidApp) {
     if let Some(path) = app.internal_data_path() {
-        std::env::set_var("PLAYERVF_DATA_DIR", path.join("playervf"));
+        std::env::set_var("VEY_DATA_DIR", path.join("vey"));
     }
     android::set_app(Some(app.clone()));
     android::request_notification_permission();

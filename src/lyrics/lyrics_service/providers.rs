@@ -772,7 +772,7 @@ pub(super) async fn fetch_lrclib(
     {
         match client
             .get("https://lrclib.net/api/get")
-            .header("User-Agent", "PlayerVF/0.1")
+            .header("User-Agent", "Vey/0.1")
             .query(&[
                 ("track_name", &track.title),
                 ("artist_name", &track.artist),
@@ -802,7 +802,7 @@ pub(super) async fn fetch_lrclib(
     if !found.iter().any(|a| a.provider == "LRCLib") {
         if let Ok(response) = client
             .get("https://lrclib.net/api/search")
-            .header("User-Agent", "PlayerVF/0.1")
+            .header("User-Agent", "Vey/0.1")
             .query(&[("track_name", &track.title), ("artist_name", &track.artist)])
             .send()
             .await

@@ -5,7 +5,7 @@ Push-Location $root
 $stage = Join-Path $root ('dist/.web-package-' + [guid]::NewGuid().ToString('N'))
 try {
     if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build-web.ps1') }
-    foreach ($file in @('web/pkg/playervf.js', 'web/pkg/playervf_bg.wasm', 'web/braccato/widget.js')) {
+    foreach ($file in @('web/pkg/vey.js', 'web/pkg/vey_bg.wasm', 'web/braccato/widget.js')) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing web asset: $file" }
     }
     $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([0-9.]+)"').Groups[1].Value

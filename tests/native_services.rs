@@ -1,5 +1,5 @@
 #![cfg(not(target_arch = "wasm32"))]
-use playervf::{native, services::*};
+use vey::{native, services::*};
 use std::{
     io::{Read, Write},
     time::Duration,
@@ -59,7 +59,7 @@ async fn lyric_post_matches_webstorm_contract_and_keeps_401_distinct_from_not_fo
             duration_secs: 132.,
             ..Default::default()
         };
-        let form = playervf::lyrics_service::v2_lyrics_form(&track, "abcdefghijk", "fixture-token");
+        let form = vey::lyrics_service::v2_lyrics_form(&track, "abcdefghijk", "fixture-token");
         let result = native::fetch_lyrics_get(form, Some(base)).await;
         match status {
             200 => assert_eq!(result.unwrap().as_deref(), Some("[00:01.00]Hello")),
@@ -148,11 +148,11 @@ fn backup_roundtrip_keeps_local_state_and_lyrics() {
     store.playlist_add(&p, &t.path);
     store.cache_lyrics(
         t.path.clone(),
-        vec![playervf::lyrics::LyricsAlternative {
+        vec![vey::lyrics::LyricsAlternative {
             provider: "fixture".into(),
-            sync_type: playervf::lyrics::LyricsSyncType::Synced,
+            sync_type: vey::lyrics::LyricsSyncType::Synced,
             format: "lrc".into(),
-            lyrics: playervf::lyrics::parse_lrc("[00:01.00]Слова"),
+            lyrics: vey::lyrics::parse_lrc("[00:01.00]Слова"),
         }],
     );
     let restored: Store = serde_json::from_str(&serde_json::to_string(&store).unwrap()).unwrap();
@@ -170,7 +170,7 @@ fn backup_roundtrip_keeps_local_state_and_lyrics() {
 #[ignore = "requires a native output device; plays silent fixture audio"]
 fn native_audio_play_pause_seek_rate_volume_and_failed_load() {
     let path =
-        std::env::temp_dir().join(format!("playervf-audio-smoke-{}.wav", std::process::id()));
+        std::env::temp_dir().join(format!("vey-audio-smoke-{}.wav", std::process::id()));
     let samples = vec![0u8; 32000];
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"RIFF");

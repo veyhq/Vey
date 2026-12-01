@@ -1,4 +1,4 @@
-use playervf::lyrics::*;
+use vey::lyrics::*;
 use slint::Model;
 
 #[test]
@@ -14,7 +14,7 @@ fn rendering_preserves_real_cues_and_never_times_backing_phrases() {
         lyrics,
     };
     let original = alt.lyrics.clone();
-    let display = playervf::braccato::display_lyrics(&alt, 6000);
+    let display = vey::braccato::display_lyrics(&alt, 6000);
     let lead = &display
         .iter()
         .find(|line| line.words == "First word")
@@ -47,7 +47,7 @@ fn widget_mode_preserves_zero_origin_and_start_only_word_cues() {
             lyrics,
         };
         let document: serde_json::Value =
-            serde_json::from_str(&playervf::braccato::web_document(&alt, 2000)).unwrap();
+            serde_json::from_str(&vey::braccato::web_document(&alt, 2000)).unwrap();
         assert_eq!(document["options"]["syncType"], expected, "{raw}");
     }
 }
@@ -329,13 +329,13 @@ fn qrc_chinese_word_cues_are_not_rejected_as_single_whitespace_token() {
         sync_type,
         lyrics,
     };
-    let rows = playervf::braccato::rows(&alternative, 5000);
+    let rows = vey::braccato::rows(&alternative, 5000);
     let lyric_row = rows
         .iter()
         .find(|row| row.text == "你好世界美丽歌词")
         .unwrap();
     assert_eq!(lyric_row.words.row_count(), 3);
-    let rendered = playervf::braccato::web_document(&alternative, 5000);
+    let rendered = vey::braccato::web_document(&alternative, 5000);
     let document: serde_json::Value = serde_json::from_str(&rendered).unwrap();
     assert_eq!(document["options"]["syncType"], "richsync");
     assert_eq!(
@@ -362,11 +362,11 @@ fn line_only_qrc_does_not_become_word_synced_from_envelope_timing() {
         lyrics,
     };
     assert_eq!(
-        playervf::braccato::effective_sync_type(&alternative),
+        vey::braccato::effective_sync_type(&alternative),
         LyricsSyncType::Synced
     );
     assert_eq!(
-        playervf::braccato::rows(&alternative, 5000)[0]
+        vey::braccato::rows(&alternative, 5000)[0]
             .words
             .row_count(),
         0
@@ -453,7 +453,7 @@ fn json_part_times_without_distinct_word_cues_remain_line_synced() {
     assert_eq!(format, "json");
     assert_eq!(sync, LyricsSyncType::Synced);
     assert_eq!(
-        playervf::braccato::effective_sync_type(&playervf::lyrics::LyricsAlternative {
+        vey::braccato::effective_sync_type(&vey::lyrics::LyricsAlternative {
             provider: "fixture".into(),
             format: format.into(),
             lyrics: parsed,
@@ -493,12 +493,12 @@ fn zero_origin_json_lines_keep_sync_and_real_syllable_parts_use_rich_sync() {
 fn one_inline_lrc_word_cue_does_not_upgrade_a_line_to_word_sync() {
     let (lyrics, _, sync) = parse_payload("[00:10.00]first <00:11.00>second").unwrap();
     assert_eq!(sync, LyricsSyncType::Synced);
-    assert!(!playervf::lyrics::has_word_level_timing(&lyrics));
+    assert!(!vey::lyrics::has_word_level_timing(&lyrics));
 }
 
 #[test]
 fn qrc_untimed_envelope_keeps_text_instead_of_upstream_empty_line() {
-    let result = playervf::braccato::parsers::parse(
+    let result = vey::braccato::parsers::parse(
         "<QrcInfos><Lyric_1 LyricContent='[1000,2000]Hello world'/></QrcInfos>",
         Default::default(),
     )

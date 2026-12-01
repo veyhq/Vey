@@ -1,4 +1,4 @@
-//! PlayerVF native audio core.
+//! Vey native audio core.
 //!
 //! rodio's OutputStream is !Send on Windows (WASAPI), so we spawn a dedicated
 //! audio thread that owns OutputStream + Sink, and all commands are sent via

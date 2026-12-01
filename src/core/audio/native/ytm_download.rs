@@ -330,7 +330,7 @@ pub(super) async fn ytm_cache_stream_with_progress(
     {
         return Ok(None);
     }
-    let dir = std::env::temp_dir().join("playervf-yt");
+    let dir = std::env::temp_dir().join("vey-yt");
     if let Some(track) = cached_audio_from_index(&dir, &id) {
         report_audio_progress(&progress, 1, Some(1));
         return Ok(Some(track));

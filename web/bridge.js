@@ -55,7 +55,7 @@ document.addEventListener('visibilitychange', () => {
 });
 function sendBraccato() {
   if (braccatoReady && !document.hidden) {
-    braccatoFrame.contentWindow.postMessage({channel:'playervf-braccato-update',state:braccatoState},location.origin);
+    braccatoFrame.contentWindow.postMessage({channel:'vey-braccato-update',state:braccatoState},location.origin);
     delete braccatoState.ambient;
     delete braccatoState.document;
     delete braccatoState.editorText;
@@ -92,7 +92,7 @@ export function updateBraccato(json) {
     // Slint composites the page blur inside its rounded content viewport.
     braccatoMotion = new CameraPresentation(braccatoFrame, null, false);
     braccatoMessageHandler = event => {
-      if (event.source !== braccatoFrame.contentWindow || event.origin !== location.origin || event.data?.channel !== 'playervf-braccato') return;
+      if (event.source !== braccatoFrame.contentWindow || event.origin !== location.origin || event.data?.channel !== 'vey-braccato') return;
       if (event.data.type === 'ready') { braccatoReady = true; sendBraccato(); }
       else if (['seek','error','edit','ambient'].includes(event.data.type)) {
         if (event.data.type === 'ambient') {
@@ -487,7 +487,7 @@ export async function readJsonFile() {
 }
 export function downloadJson(text) {
   const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download='playervf-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const link=document.createElement('a');link.href=url;link.download='vey-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 export function challenge() {
   return new Promise((resolve,reject)=>{

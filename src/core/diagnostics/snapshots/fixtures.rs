@@ -12,7 +12,7 @@ pub(super) fn artwork() -> &'static [slint::Image] {
     ART.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
-            let images: Vec<slint::Image> = std::env::var_os("PLAYERVF_SCREENSHOT_ART_DIR")
+            let images: Vec<slint::Image> = std::env::var_os("VEY_SCREENSHOT_ART_DIR")
                 .and_then(|dir| std::fs::read_dir(dir).ok())
                 .map(|files| {
                     let mut files: Vec<_> = files.flatten().map(|f| f.path()).collect();

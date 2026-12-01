@@ -98,10 +98,10 @@ async fn kugou_live_sample_fetches_synchronized_lyrics() {
 }
 
 #[tokio::test]
-#[ignore = "requires the public KuGou service and an isolated PLAYERVF_DATA_DIR"]
+#[ignore = "requires the public KuGou service and an isolated VEY_DATA_DIR"]
 async fn kugou_live_cached_refresh_preserves_previous_source() {
     assert!(
-        std::env::var_os("PLAYERVF_DATA_DIR").is_some(),
+        std::env::var_os("VEY_DATA_DIR").is_some(),
         "set an isolated data directory"
     );
     let track = Track {

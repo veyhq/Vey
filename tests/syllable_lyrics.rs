@@ -1,4 +1,4 @@
-use playervf::{braccato, lyrics::*};
+use vey::{braccato, lyrics::*};
 use slint::Model;
 
 fn alternative(raw: &str) -> LyricsAlternative {

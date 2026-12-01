@@ -675,7 +675,7 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         ui.set_status("Збереження резервної копії…".into());
         a.rt.spawn_blocking(move || {
             if let Some(path) = crate::dialogs::FileDialog::new()
-                .set_file_name("playervf-backup.json")
+                .set_file_name("vey-backup.json")
                 .save_file()
             {
                 let result = serde_json::to_vec_pretty(&store)

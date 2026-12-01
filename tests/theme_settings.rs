@@ -1,12 +1,12 @@
-use playervf::services::Settings;
+use vey::services::Settings;
 
 #[test]
 fn language_and_ambient_defaults_and_backups_are_compatible() {
-    use playervf::services::KawarpSettings;
+    use vey::services::KawarpSettings;
     let old: Settings = serde_json::from_str("{}").unwrap();
     assert_eq!(old.language, "uk");
     assert_eq!(old.kawarp, KawarpSettings::default());
-    for language in playervf::i18n::LANGUAGES {
+    for language in vey::i18n::LANGUAGES {
         let settings = Settings {
             language: language.into(),
             kawarp: KawarpSettings {
@@ -39,7 +39,7 @@ fn language_and_ambient_defaults_and_backups_are_compatible() {
 
 #[test]
 fn old_theme_preferences_do_not_override_playback_or_return_in_backups() {
-    for theme in ["Власна", "Караоке", "Контрастна", "PlayerVF"] {
+    for theme in ["Власна", "Караоке", "Контрастна", "Vey"] {
         let settings: Settings = serde_json::from_value(serde_json::json!({
             "lyrics_theme": theme, "volume": 0.4, "rate": 1.25,
             "lyrics_reduced_motion": true
@@ -57,7 +57,7 @@ fn old_theme_preferences_do_not_override_playback_or_return_in_backups() {
 
 #[test]
 fn appearance_defaults_and_backup_roundtrip_are_compatible() {
-    use playervf::services::ColorMode;
+    use vey::services::ColorMode;
     let old: Settings = serde_json::from_str("{}").unwrap();
     assert_eq!(old.color_mode, ColorMode::Static);
     assert_eq!(old.color_hue, 210);

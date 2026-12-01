@@ -272,7 +272,7 @@ pub fn install(w: &MainWindow) -> slint::Timer {
                 r#"{"visible":false,"playing":false}"#.to_owned()
             };
             if json != last_json {
-                let script = format!("window.PlayerVFBraccato.update({json});");
+                let script = format!("window.VeyBraccato.update({json});");
                 if view.evaluate_script(&script).is_err() {
                     bridge = Bridge::host_owned_ambient();
                     last_json.clear();

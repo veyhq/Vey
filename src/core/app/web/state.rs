@@ -95,7 +95,7 @@ pub(super) fn flush_save(a: &WebApp) {
         let mut store = a.store.clone();
         strip_session_urls(&mut store);
         if let Ok(json) = serde_json::to_string(&store) {
-            if storage.set_item("playervf.rust.v1", &json).is_err() {
+            if storage.set_item("vey.rust.v1", &json).is_err() {
                 web_sys::console::warn_1(&"Vey: could not persist local state".into());
             }
         }

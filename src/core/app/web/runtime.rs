@@ -25,7 +25,7 @@ pub fn run() -> Result<(), JsValue> {
     // of silently starting from an empty store.
     let stored_state = web_sys::window()
         .and_then(|w| w.local_storage().ok().flatten())
-        .and_then(|s| s.get_item("playervf.rust.v1").ok().flatten());
+        .and_then(|s| s.get_item("vey.rust.v1").ok().flatten());
     let mut store = match stored_state {
         Some(json) => match serde_json::from_str::<Store>(&json) {
             Ok(store) => store,

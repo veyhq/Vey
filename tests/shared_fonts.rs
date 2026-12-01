@@ -31,7 +31,7 @@ fn generated_ui_exports_the_original_fonts() {
         assert!(shared == original, "bundled font differs: {name}");
     }
     assert!(std::ptr::eq(
-        playervf::FONT_NOTO_SANS_JP,
+        vey::FONT_NOTO_SANS_JP,
         vey_ui::FONT_NOTO_SANS_JP
     ));
 }

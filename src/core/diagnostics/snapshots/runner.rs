@@ -850,7 +850,7 @@ pub(super) fn shots() -> Vec<Shot> {
         ),
     ];
     shots.retain(|s| {
-        std::env::var("PLAYERVF_SCREENSHOT_ONLY")
+        std::env::var("VEY_SCREENSHOT_ONLY")
             .ok()
             .and_then(|filter| {
                 if filter.is_empty() {
@@ -897,7 +897,7 @@ pub fn schedule<T>(w: &MainWindow, _: T) {
         all
     };
     let dir =
-        std::env::var("PLAYERVF_SCREENSHOT_DIR").unwrap_or_else(|_| "docs/screenshots".into());
+        std::env::var("VEY_SCREENSHOT_DIR").unwrap_or_else(|_| "docs/screenshots".into());
     let weak = w.as_weak();
     let index = Rc::new(Cell::new(0usize));
     let tick: Rc<RefCell<Option<slint::Timer>>> = Rc::new(RefCell::new(None));

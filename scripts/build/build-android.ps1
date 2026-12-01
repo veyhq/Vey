@@ -39,7 +39,7 @@ foreach ($name in @('ANDROID_HOME','ANDROID_NDK_HOME','Path','CARGO_APK_RELEASE_
     $savedAndroidEnv[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 $apkRoot = Join-Path $projectRoot 'target/release/apk'
-$sourceApk = Join-Path $apkRoot 'playervf.apk'
+$sourceApk = Join-Path $apkRoot 'vey.apk'
 $bridgeDex = Join-Path (Join-Path (Join-Path $apkRoot 'vey-android-bridge') $targetTriple) 'classes.dex'
 
 function Invoke-CheckedTool([string]$Executable, [string[]]$Arguments, [string]$Failure) {
@@ -126,9 +126,9 @@ function Repackage-WithPlaybackService {
         } finally { $archive.Dispose() }
         Copy-Item -LiteralPath $bridgeDex -Destination (Join-Path $staging 'classes.dex')
 
-        $unaligned = Join-Path $tempRoot 'playervf-unaligned.apk'
-        $aligned = Join-Path $tempRoot 'playervf-aligned.apk'
-        $signed = Join-Path $tempRoot 'playervf-signed.apk'
+        $unaligned = Join-Path $tempRoot 'vey-unaligned.apk'
+        $aligned = Join-Path $tempRoot 'vey-aligned.apk'
+        $signed = Join-Path $tempRoot 'vey-signed.apk'
         $resources = Join-Path $projectRoot 'android/res'
         Invoke-CheckedTool (Join-Path $buildToolsPath 'aapt.exe') @('package','-f','-F',$unaligned,'-M',$patchedManifest,'-I',$androidJar,'-S',$resources) 'aapt failed to rebuild the APK manifest/resources.'
 
@@ -196,7 +196,7 @@ try {
     $version = [regex]::Match($manifestText, '(?m)^version = "([^"]+)"').Groups[1].Value
     $packageLine = $apkBadging | Where-Object { $_ -like 'package:*' } | Select-Object -First 1
     if (-not $version -or $packageLine -notmatch ("versionName='" + [regex]::Escape($version) + "'")) { throw 'APK version does not match Cargo.toml; refusing to package a stale APK.' }
-    if ($packageLine -notmatch "name='com.playervf.rust'") { throw 'Unexpected APK package identity.' }
+    if ($packageLine -notmatch "name='com.vey.rust'") { throw 'Unexpected APK package identity.' }
     if ($apkBadging -match '^application-debuggable') { throw 'Refusing a debuggable APK in the release package.' }
     $nativeCode = $apkBadging | Where-Object { $_ -like 'native-code:*' } | Select-Object -First 1
     if ($nativeCode -notmatch ("'" + [regex]::Escape($expectedAbi) + "'")) { throw "APK ABI does not match requested architecture $Architecture." }

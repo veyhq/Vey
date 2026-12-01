@@ -314,7 +314,7 @@ pub(super) fn sources_with_system_music(sources: Vec<LibrarySource>) -> Vec<Libr
 }
 
 pub fn get_system_music_folder() -> Option<String> {
-    if let Some(path) = std::env::var_os("PLAYERVF_MUSIC_DIR") {
+    if let Some(path) = std::env::var_os("VEY_MUSIC_DIR") {
         return Some(PathBuf::from(path).to_string_lossy().into_owned());
     }
 

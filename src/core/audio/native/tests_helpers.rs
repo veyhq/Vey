@@ -1,7 +1,7 @@
 use super::*;
 pub(super) fn temp_directory(label: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!(
-        "playervf-{label}-{}-{}",
+        "vey-{label}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

@@ -391,7 +391,7 @@ mod tests {
     #[test]
     fn backup_files_round_trip_and_latest_wins() {
         let dir = std::env::temp_dir().join(format!(
-            "playervf-sync-test-{}-{}",
+            "vey-sync-test-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)

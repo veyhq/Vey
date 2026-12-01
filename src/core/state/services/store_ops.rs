@@ -663,7 +663,7 @@ impl Store {
                 "pvf:ui-theme",
                 "pvf:auto-download-ytm",
                 "pvf:auto-stream-ytm",
-                "playervf.artMode",
+                "vey.artMode",
                 "pvf:lyrics:custom-themes",
                 "pvf:lyrics-theme",
                 "pvf:lyrics:theme",
@@ -741,7 +741,7 @@ impl Store {
                             .collect();
                     }
                 }
-                "playervf.artMode" => {
+                "vey.artMode" => {
                     self.settings.art_mode = decoded.as_str().unwrap_or("cover").into()
                 }
                 "pvf:lyrics-provider" => {

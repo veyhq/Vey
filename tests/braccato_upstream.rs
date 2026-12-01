@@ -5,7 +5,7 @@ fn matches_pinned_upstream_ttml_corpus() {
     let cases: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/braccato-upstream-ttml.json")).unwrap();
     for case in cases.as_array().unwrap() {
-        let parsed = playervf::lyrics::parse_ttml(case["source"].as_str().unwrap());
+        let parsed = vey::lyrics::parse_ttml(case["source"].as_str().unwrap());
         let expected = case["lines"].as_array().unwrap();
         assert_eq!(parsed.lines.len(), expected.len(), "{}", case["name"]);
         for (line, reference) in parsed.lines.iter().zip(expected) {
@@ -71,9 +71,9 @@ fn matches_pinned_upstream_line_formats() {
         if case["name"] == "qrc:envelope:25" {
             continue;
         } // Upstream loses untimed words; native keeps them (covered separately).
-        let result = playervf::braccato::parsers::parse(
+        let result = vey::braccato::parsers::parse(
             case["source"].as_str().unwrap(),
-            playervf::braccato::parsers::Options {
+            vey::braccato::parsers::Options {
                 duration_ms: 60000,
                 ..Default::default()
             },

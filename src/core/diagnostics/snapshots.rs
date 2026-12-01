@@ -2,8 +2,8 @@
 //!
 //! `--screenshots` renders a fixed fixture library through the real UI at several
 //! viewports so layout review never depends on the user's library, the network or
-//! input automation. `PLAYERVF_SCREENSHOT_DIR` relocates the output and
-//! `PLAYERVF_SCREENSHOT_ONLY` filters shot names so a review pass can refresh a
+//! input automation. `VEY_SCREENSHOT_DIR` relocates the output and
+//! `VEY_SCREENSHOT_ONLY` filters shot names so a review pass can refresh a
 //! single page.
 use crate::*;
 use slint::{ComponentHandle, ModelRc, VecModel};
