@@ -1,0 +1,18 @@
+// Shared timings for control feedback and overlays.
+import { PlayerTheme } from "../theme/player-theme.slint";
+export global Motion {
+    in-out property <bool> reduced: false;
+    out property <duration> feedback: reduced ? 0ms : 120ms;
+    out property <duration> menu-enter: reduced ? 0ms : 160ms;
+    out property <duration> menu-exit: reduced ? 0ms : 105ms;
+    out property <duration> panel: reduced ? 0ms : 185ms;
+    out property <duration> sheet: reduced ? 0ms : 275ms;
+    out property <duration> sheet-exit: reduced ? 0ms : 205ms;
+    // Media & artwork crossfade
+    out property <duration> media: reduced ? 0ms : 260ms;
+    out property <duration> palette: reduced ? 0ms : PlayerTheme.motion-ms * 1ms;
+    // Navigation travel duration limits
+    out property <int> navigation-min: reduced ? 0 : 120;
+    out property <int> navigation-max: reduced ? 0 : 220;
+    out property <int> navigation-distance: reduced ? 0 : 70;
+}

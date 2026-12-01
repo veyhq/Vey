@@ -85,7 +85,7 @@ export function updateBraccato(json) {
   if (!braccatoFrame) {
     braccatoFrame = document.createElement('iframe');
     braccatoFrame.title = 'Braccato lyrics';
-    braccatoFrame.style.cssText = 'position:absolute;border:0;border-radius:20px;background:transparent;display:none;pointer-events:auto;will-change:transform';
+    braccatoFrame.style.cssText = 'position:absolute;border:0;background:transparent;display:none;pointer-events:auto;will-change:transform';
     braccatoStage = document.createElement('div');
     braccatoStage.style.cssText = 'position:fixed;overflow:hidden;pointer-events:none;z-index:2';
     braccatoStage.appendChild(braccatoFrame);
@@ -153,7 +153,15 @@ export function updateBraccato(json) {
   sendBraccato();
   return braccatoReady;
 }
-export function drainBraccatoMessages() { return JSON.stringify(braccatoMessages.splice(0)); }
+export function drainBraccatoMessages() {
+  const messages = braccatoMessages.splice(0);
+  // Rust applies this batch before publishing its next state. If Back and
+  // Forward landed in the same batch, that state may not have changed at all.
+  for (const message of messages) {
+    if (message.type === 'navigation') navigationKey = routeKey(message);
+  }
+  return JSON.stringify(messages);
+}
 export function fileUrl(path) { return files.get(path) || ""; }
 export function setCloudFile(path, blob) { if (!files.has(path)) files.set(path, URL.createObjectURL(blob)); }
 function setFileUrl(path, file) {
@@ -504,18 +512,21 @@ export function viewportInsets() {
   return JSON.stringify([style.paddingTop,style.paddingBottom,style.paddingLeft,style.paddingRight].map(v=>Math.max(0,parseFloat(v)||0)));
 }
 
+// The soft keyboard shrinks the visual viewport without resizing the window, so
+// safe-area insets alone never report it. Return the covered height and the top
+// edge of the keyboard in layout-viewport (window) coordinates.
+export function visualViewportInsets() {
+  const vv = window.visualViewport;
+  if (!vv) return JSON.stringify([0, 0]);
+  const covered = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+  return JSON.stringify([Math.round(covered), Math.round(window.innerHeight - covered)]);
+}
+
 // Back/forward gestures use the same Rust navigation and settings transitions.
 let navigationKey='';
-let historyTarget='';
-let historyTargetUntil=0;
 const routeKey=nav=>`${nav.view}:${nav.view==='settings' ? nav.section||'' : ''}`;
 function syncNavigationHistory(nav) {
   const key=routeKey(nav);
-  if(historyTarget) {
-    if(key===historyTarget) { navigationKey=key;historyTarget='';return; }
-    if(performance.now()<historyTargetUntil)return;
-    historyTarget='';
-  }
   if(key===navigationKey)return;
   const state={...(typeof history.state==='object' ? history.state : {}),vey:{view:nav.view,section:nav.section||''}};
   if(navigationKey)history.pushState(state,'');else history.replaceState(state,'');
@@ -524,6 +535,5 @@ function syncNavigationHistory(nav) {
 addEventListener('popstate',event=>{
   const nav=event.state?.vey;
   if(!nav)return;
-  historyTarget=routeKey(nav);historyTargetUntil=performance.now()+1000;
   braccatoMessages.push({type:'navigation',view:nav.view,section:nav.section||''});
 });

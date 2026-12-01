@@ -51,6 +51,8 @@ Vey · Головна	Vey · Home	Vey · Domů	Vey · Strona główna	Vey · Sta
 Відкривайте нову музику	Discover new music	Objevujte novou hudbu	Odkrywaj nową muzykę	Neue Musik entdecken	Descubre música nueva	Découvrez de la musique	新しい音楽を見つけよう
 Музика, яка сподобалась	Liked music	Oblíbená hudba	Polubiona muzyka	Lieblingsmusik	Música favorita	Musique aimée	高評価の音楽
 Черга відтворення	Play queue	Fronta přehrávání	Kolejka odtwarzania	Warteschlange	Cola de reproducción	File de lecture	再生キュー
+Черга порожня	Queue is empty	Fronta je prázdná	Kolejka jest pusta	Warteschlange ist leer	La cola está vacía	La file d’attente est vide	再生キューは空です
+Додайте композиції з бібліотеки, пошуку або рекомендацій.	Add tracks from your library, search, or recommendations.	Přidejte skladby z knihovny, vyhledávání nebo doporučení.	Dodaj utwory z biblioteki, wyszukiwania lub polecanych.	Füge Titel aus deiner Mediathek, der Suche oder den Empfehlungen hinzu.	Añade canciones desde tu biblioteca, la búsqueda o las recomendaciones.	Ajoutez des morceaux depuis votre bibliothèque, la recherche ou les recommandations.	ライブラリ、検索、またはおすすめから曲を追加してください。
 Результати пошуку	Search results	Výsledky hledání	Wyniki wyszukiwania	Suchergebnisse	Resultados de búsqueda	Résultats de recherche	検索結果
 Оновити	Refresh	Obnovit	Odśwież	Aktualisieren	Actualizar	Actualiser	更新
 Доступ до музики	Music access	Přístup k hudbě	Dostęp do muzyki	Musikzugriff	Acceso a música	Accès à la musique	音楽へのアクセス
@@ -149,6 +151,18 @@ Braccato · синхронізовані слова	Braccato · synchronized lyr
 Прокручування	Scrolling	Posouvání	Przewijanie	Scrollen	Desplazamiento	Défilement	スクロール
 Сцена	Stage	Scéna	Scena	Bühne	Escenario	Scène	ステージ
 Зсув	Offset	Posun	Przesunięcie	Versatz	Desfase	Décalage	オフセット
+Прокрутка слів	Lyric scrolling	Posouvání textu	Przewijanie tekstu	Liedtext scrollen	Desplazamiento de la letra	Défilement des paroles	歌詞のスクロール
+Плавна	Smooth	Plynulé	Płynne	Fließend	Suave	Fluide	滑らか
+Рядок за рядком	Line by line	Po řádcích	Wiersz po wierszu	Zeile für Zeile	Línea por línea	Ligne par ligne	行ごと
+Переходи між екранами	Screen transitions	Přechody obrazovek	Przejścia między ekranami	Bildschirmübergänge	Transiciones de pantalla	Transitions entre écrans	画面の切り替え
+Ковзання	Slide	Posun	Przesunięcie	Schieben	Deslizamiento	Glissement	スライド
+Згасання	Fade	Prolnutí	Zanikanie	Überblenden	Fundido	Fondu	フェード
+Без анімації	No animation	Bez animace	Bez animacji	Ohne Animation	Sin animación	Sans animation	アニメーションなし
+Рух обкладинки й фону	Artwork and background motion	Pohyb obalu a pozadí	Ruch okładki i tła	Bewegung von Cover und Hintergrund	Movimiento de portada y fondo	Mouvement de la pochette et du fond	ジャケットと背景の動き
+За замовчуванням	Default	Výchozí	Domyślnie	Standard	Predeterminado	Par défaut	既定
+Статично	Static	Statické	Statycznie	Statisch	Estático	Statique	静止
+Легке наближення	Subtle zoom	Jemné přiblížení	Delikatne zbliżenie	Sanfter Zoom	Zoom suave	Zoom discret	緩やかなズーム
+Паралакс	Parallax	Paralaxa	Paralaksa	Parallaxe	Paralaje	Parallaxe	パララックス
 Радіо	Radio	Rádio	Radio	Radio	Radio	Radio	ラジオ
 До списку	Add to playlist	Do seznamu	Do listy	Zur Playlist	Añadir a lista	À la liste	リストへ追加
 YT теги	YT tags	YT značky	Tagi YT	YT-Tags	Etiquetas YT	Tags YT	YTタグ
@@ -405,7 +419,8 @@ Premium для завантаження власного аудіо зараз �
 Виразний	Bold	Výrazný	Wyrazisty	Markant	Intenso	Soutenu	はっきり
 Відкрити сторінку входу	Open sign-in page	Otevřít přihlašovací stránku	Otwórz stronę logowania	Anmeldeseite öffnen	Abrir página de inicio de sesión	Ouvrir la page de connexion	ログインページを開く
 Відновити дані з хмари на цьому пристрої	Restore cloud data on this device	Obnovit cloudová data do tohoto zařízení	Przywróć dane z chmury na tym urządzeniu	Clouddaten auf diesem Gerät wiederherstellen	Restaurar datos de la nube en este dispositivo	Restaurer les données du cloud sur cet appareil	このデバイスにクラウドデータを復元
-Відстань до романізації	Gap before romanization	Mezera před přepisem výslovnosti	Odstęp przed transkrypcją	Abstand vor der Romanisierung	Espacio antes de la romanización	Espace avant la romanisation	ローマ字表記との間隔
+Відстань до романізації та перекладу	Gap before romanization and translation	Mezera před přepisem výslovnosti a překladem	Odstęp przed transkrypcją i tłumaczeniem	Abstand vor Romanisierung und Übersetzung	Espacio antes de la romanización y la traducción	Espace avant la romanisation et la traduction	ローマ字表記と翻訳の間隔
+Відстань до романізації	Gap before romanization	Mezera před přepisem výslovnosti	Odstęp przed transkrypcją	Abstand vor der Romanisierung	Espacio antes de la romanización	Espace avant la romanisation	ローマ字表記の間隔
 Відтворити плейлист	Play playlist	Přehrát playlist	Odtwórz playlistę	Playlist abspielen	Reproducir playlist	Lire la playlist	プレイリストを再生
 Власне аудіо · приватне сховище	Personal audio · private storage	Vlastní audio · soukromé úložiště	Własne audio · prywatny magazyn	Eigene Audiodateien · privater Speicher	Audio propio · almacenamiento privado	Audio personnel · stockage privé	個人用音声 · プライベートストレージ
 Додавайте пісні через меню композиції	Add songs from the track menu	Skladby přidávejte přes nabídku skladby	Dodawaj utwory z menu utworu	Füge Titel über das Titelmenü hinzu	Añade canciones desde el menú de la canción	Ajoutez des titres depuis le menu du morceau	曲のメニューから追加してください
@@ -477,9 +492,13 @@ Premium для завантаження власного аудіо зараз �
 За джерелом	By source	Podle zdroje	Według źródła	Nach Quelle	Por origen	Par source	ソース順
 За назвою	By title	Podle názvu	Według tytułu	Nach Titel	Por título	Par titre	タイトル順
 За тривалістю	By duration	Podle délky	Według czasu trwania	Nach Dauer	Por duración	Par durée	長さ順
+Сортування	Sort by	Seřadit podle	Sortuj według	Sortieren nach	Ordenar por	Trier par	並べ替え
+Фільтри	Filters	Filtry	Filtry	Filter	Filtros	Filtres	フィルター
 Завантажені	Downloaded	Stažené	Pobrane	Heruntergeladen	Descargadas	Téléchargés	ダウンロード済み
 Знайти відсутній файл	Find missing file	Najít chybějící soubor	Znajdź brakujący plik	Fehlende Datei suchen	Buscar archivo ausente	Trouver le fichier manquant	ファイルを再指定
 Знайти у бібліотеці	Search library	Hledat v knihovně	Szukaj w bibliotece	Mediathek durchsuchen	Buscar en la biblioteca	Rechercher dans la bibliothèque	ライブラリを検索
+Дії бібліотеки	Library actions	Akce knihovny	Działania biblioteki	Mediathekaktionen	Acciones de biblioteca	Actions de la bibliothèque	ライブラリの操作
+Вибрати композиції	Select songs	Vybrat skladby	Wybierz utwory	Titel auswählen	Seleccionar canciones	Sélectionner des titres	曲を選択
 Знайти файл	Find file	Najít soubor	Znajdź plik	Datei suchen	Buscar archivo	Trouver le fichier	ファイルを探す
 Зняти вибір	Deselect track	Zrušit výběr skladby	Odznacz utwór	Titel abwählen	Deseleccionar canción	Désélectionner le titre	選択解除
 Локальні файли	Local files	Místní soubory	Pliki lokalne	Lokale Dateien	Archivos locales	Fichiers locaux	ローカルファイル
@@ -517,7 +536,7 @@ Premium для завантаження власного аудіо зараз �
 Завантаження	Downloads	Stažené	Pobrane	Downloads	Descargas	Téléchargements	ダウンロード
 Нещодавно прослухане	Recently played	Nedávno přehrané	Ostatnio odtwarzane	Zuletzt wiedergegeben	Reproducido recientemente	Écoutés récemment	最近再生した曲
 добірок	collections	kolekcí	kolekcji	Sammlungen	colecciones	collections	コレクション
-композицій	tracks	skladby	utwory	Titel	canciones	titres	曲
+композицій	tracks	skladeb	utworów	Titel	canciones	titres	曲
 Альбом	Album	Album	Album	Album	Álbum	Album	アルバム
 Виконавець	Artist	Umělec	Wykonawca	Künstler	Artista	Artiste	アーティスト
 Перемкнути вподобання	Toggle like	Přepnout oblíbené	Przełącz polubienie	Gefällt mir umschalten	Alternar Me gusta	Basculer le favori	高評価を切り替え
@@ -527,3 +546,68 @@ Premium для завантаження власного аудіо зараз �
 Немає завантажених композицій	No downloaded tracks	Žádné stažené skladby	Brak pobranych utworów	Keine heruntergeladenen Titel	No hay canciones descargadas	Aucun titre téléchargé	ダウンロードした曲はありません
 Спробуйте змінити пошуковий запит	Try changing your search query	Zkuste změnit hledaný výraz	Spróbuj zmienić wyszukiwaną frazę	Ändere deinen Suchbegriff	Prueba con otra búsqueda	Essayez une autre recherche	検索語を変えてください
 Для перегляду кліпів потрібен FFmpeg у PATH	FFmpeg must be on PATH to play videos	Pro přehrávání videí musí být FFmpeg v PATH	Do odtwarzania wideo wymagany jest FFmpeg w PATH	Für Videos muss FFmpeg im PATH sein	FFmpeg debe estar en PATH para reproducir vídeos	FFmpeg doit être dans le PATH pour lire les vidéos	動画の再生には PATH 上の FFmpeg が必要です
+Невідомий артист	Unknown artist	Neznámý interpret	Nieznany wykonawca	Unbekannter Künstler	Artista desconocido	Artiste inconnu	不明なアーティスト
+Завантажуємо перевірку доступу…	Checking access…	Ověřování přístupu…	Sprawdzanie dostępu…	Zugriff wird geprüft…	Comprobando acceso…	Vérification de l’accès…	アクセスを確認中…
+Шукаємо у YouTube Music…	Searching YouTube Music…	Hledání na YouTube Music…	Wyszukiwanie w YouTube Music…	Suche auf YouTube Music…	Buscando en YouTube Music…	Recherche sur YouTube Music…	YouTube Music を検索中…
+Не вдалося завантажити музику	Couldn't load music	Nepodařilo se načíst hudbu	Nie udało się wczytać muzyki	Musik konnte nicht geladen werden	No se pudo cargar la música	Impossible de charger la musique	音楽を読み込めませんでした
+Повторити	Retry	Zkusit znovu	Spróbuj ponownie	Erneut versuchen	Reintentar	Réessayer	再試行
+Прибрати зі списку	Remove from playlist	Odebrat ze seznamu	Usuń z listy	Aus Playlist entfernen	Quitar de la lista	Retirer de la liste	リストから削除
+Режим зображення	Art mode	Režim zobrazení	Tryb obrazu	Bildmodus	Modo de imagen	Mode d’affichage	表示モード
+композиція	track	skladba	utwór	Titel	canción	titre	曲
+композиції	tracks	skladby	utwory	Titel	canciones	titres	曲
+композиція у бібліотеці	track in the library	skladba v knihovně	utwór w bibliotece	Titel in der Mediathek	canción en la biblioteca	titre dans la bibliothèque	ライブラリの曲
+композиції у бібліотеці	tracks in the library	skladby v knihovně	utwory w bibliotece	Titel in der Mediathek	canciones en la biblioteca	titres dans la bibliothèque	ライブラリの曲
+композицій у бібліотеці	tracks in the library	skladeb v knihovně	utworów w bibliotece	Titel in der Mediathek	canciones en la biblioteca	titres dans la bibliothèque	ライブラリの曲
+локально	local	místní	lokalnie	lokal	local	local	ローカル
+Знайдено	Found	Nalezeno	Znaleziono	Gefunden	Encontrado	Trouvé	が見つかりました
+Імпортовано	Imported	Importováno	Zaimportowano	Importiert	Importado	Importé	インポートしました
+Ліміт синхронізації	Sync limit	Limit synchronizace	Limit synchronizacji	Synchronisierungslimit	Límite de sincronización	Limite de synchronisation	同期上限
+Назва плейлиста	Playlist name	Název seznamu	Nazwa listy	Playlistname	Nombre de la lista	Nom de la liste	プレイリスト名
+У вас ще немає плейлистів	You have no playlists yet	Zatím nemáte žádné seznamy	Nie masz jeszcze list odtwarzania	Noch keine Playlists vorhanden	Aún no tienes listas	Vous n’avez pas encore de listes	プレイリストはまだありません
+Новий плейлист	New playlist	Nový seznam skladeb	Nowa lista odtwarzania	Neue Wiedergabeliste	Nueva lista de reproducción	Nouvelle liste de lecture	新しいプレイリスト
+Прибрати з плейлиста	Remove from playlist	Odebrat ze seznamu	Usuń z listy	Aus Playlist entfernen	Quitar de la lista	Retirer de la liste	リストから削除
+Видалити з плейлиста	Remove from playlist	Odebrat ze seznamu	Usuń z listy	Aus Playlist entfernen	Eliminar de la lista	Retirer de la liste	プレイリストから削除
+У плейлисті ще немає композицій	There are no tracks in this list yet	V tomto seznamu zatím nejsou žádné skladby	Na tej liście nie ma jeszcze utworów	Diese Liste enthält noch keine Titel	Todavía no hay canciones en esta lista	Cette liste ne contient pas encore de titres	このリストにはまだ曲がありません
+Назва	Title	Název	Tytuł	Titel	Título	Titre	タイトル
+Про себе	Bio	O vás	O tobie	Über dich	Sobre ti	À propos de vous	自己紹介
+Усі	All	Vše	Wszystkie	Alle	Todos	Tous	すべて
+вибрана композиція	selected track	vybraná skladba	wybrany utwór	ausgewählter Track	pista seleccionada	piste sélectionnée	選択したトラック
+вибрані композиції	selected tracks	vybrané skladby	wybrane utwory	ausgewählte Tracks	pistas seleccionadas	pistes sélectionnées	選択したトラック
+вибраних композицій	selected tracks	vybraných skladeb	wybranych utworów	ausgewählter Tracks	pistas seleccionadas	pistes sélectionnées	選択したトラック
+джерело	source	zdroj	źródło	Quelle	fuente	source	ソース
+джерела	sources	zdroje	źródła	Quellen	fuentes	sources	ソース
+джерел	sources	zdrojů	źródeł	Quellen	fuentes	sources	ソース
+добірка	collection	sbírka	kolekcja	Sammlung	colección	collection	コレクション
+добірки	collections	sbírky	kolekcje	Sammlungen	colecciones	collections	コレクション
+композиція буде прихована	track will be hidden	skladba bude skryta	utwór zostanie ukryty	Track wird ausgeblendet	la pista se ocultará	la piste sera masquée	トラックは非表示になります
+композиції будуть приховані	tracks will be hidden	skladby budou skryty	utwory zostaną ukryte	Tracks werden ausgeblendet	las pistas se ocultarán	les pistes seront masquées	トラックは非表示になります
+композицій будуть приховано	tracks will be hidden	skladeb bude skryto	utworów zostanie ukrytych	Tracks werden ausgeblendet	las pistas se ocultarán	les pistes seront masquées	トラックは非表示になります
+в Vey. Оригінальні файли залишаться на пристрої; їх можна повернути через фільтр «Приховані».	in Vey. Original files stay on the device; you can restore them from the Hidden filter.	ve Vey. Původní soubory zůstanou v zařízení; obnovíte je filtrem Skryté.	w Vey. Oryginalne pliki zostaną na urządzeniu; możesz je przywrócić przez filtr Ukryte.	in Vey. Originaldateien bleiben auf dem Gerät; du kannst sie über den Filter „Ausgeblendet“ wiederherstellen.	en Vey. Los archivos originales permanecen en el dispositivo; puedes restaurarlos desde el filtro Ocultos.	dans Vey. Les fichiers d'origine restent sur l'appareil ; vous pouvez les restaurer via le filtre Masqués.	Vey 内。元のファイルはデバイスに残り、非表示フィルターから復元できます。
+Premium · developer / tester	Premium · developer / tester	Premium · vývojář / tester	Premium · programista / tester	Premium · Entwickler / Tester	Premium · desarrollador / probador	Premium · développeur / testeur	Premium · 開発者 / テスター
+Зсув на 100 мс назад	Shift 100 ms back	Posun o 100 ms zpět	Przesunięcie o 100 ms wstecz	Um 100 ms zurück	Desplazar 100 ms atrás	Décalage de 100 ms en arrière	100 ms 戻す
+Зсув на 100 мс вперед	Shift 100 ms forward	Posun o 100 ms vpřed	Przesunięcie o 100 ms do przodu	Um 100 ms vor	Desplazar 100 ms adelante	Décalage de 100 ms en avant	100 ms 進める
+Фіксований колір без рухомого фону.	Fixed color with a static background.	Pevná barva se statickým pozadím.	Stały kolor ze statycznym tłem.	Feste Farbe mit statischem Hintergrund.	Color fijo con fondo estático.	Couleur fixe sur fond statique.	固定色と静的な背景。
+Відкрити програвач	Open player	Otevřít přehrávač	Otwórz odtwarzacz	Player öffnen	Abrir reproductor	Ouvrir le lecteur	プレーヤーを開く
+Добірки з’являться після прослуховування або додавання музики.	Curated picks appear after you listen to or add music.	Výběry se zobrazí, až si něco poslechnete nebo přidáte hudbu.	Polecane utwory pojawią się po rozpoczęciu słuchania lub dodaniu muzyki.	Empfehlungen erscheinen, sobald du Musik hörst oder hinzufügst.	Las selecciones aparecerán cuando escuches o añadas música.	おすすめは、音楽を聴くか追加すると表示されます。	聴くか追加するとおすすめが表示されます。
+Класична	Classic	Klasické	Klasyczne	Klassisch	Clásico	Classique	クラシック
+Не вдалося завантажити	Could not load	Nepodařilo se načíst	Nie udało się wczytać	Laden fehlgeschlagen	No se pudo cargar	Échec du chargement	読み込めませんでした
+Не вдалося завантажити добірки.	Could not load picks.	Výběry se nepodařilo načíst.	Nie udało się wczytać polecanych utworów.	Empfehlungen konnten nicht geladen werden.	No se pudieron cargar las selecciones.	おすすめを読み込めませんでした。	おすすめを読み込めませんでした。
+Немає композицій	No tracks	Žádné skladby	Brak utworów	Keine Titel	No hay canciones	Aucun titre	曲がありません
+Повернути приховані композиції до бібліотеки	Restore hidden tracks to the library	Vrátit skryté skladby do knihovny	Przywróć ukryte utwory do biblioteki	Ausgeblendete Titel wieder in die Bibliothek aufnehmen	Restaurar canciones ocultas en la biblioteca	Réafficher les titres masqués dans la bibliothèque	非表示の曲をライブラリに戻す
+Показати відео	Show video	Zobrazit video	Pokaż wideo	Video anzeigen	Mostrar vídeo	Afficher la vidéo	動画を表示
+Показати обкладинку	Show cover art	Zobrazit obal	Pokaż okładkę	Cover anzeigen	Mostrar portada	Afficher la pochette	ジャケットを表示
+Порядок і фільтр	Sort and filter	Řazení a filtry	Sortowanie i filtry	Sortieren und filtern	Ordenar y filtrar	Trier et filtrer	並べ替えと絞り込み
+Синхронізувати теги YouTube Music	Sync YouTube Music tags	Synchronizovat štítky YouTube Music	Synchronizuj tagi YouTube Music	YouTube-Music-Tags synchronisieren	Sincronizar etiquetas de YouTube Music	Synchroniser les balises YouTube Music	YouTube Music のタグを同期
+Сортування та приховані композиції керуються тут, поза списком музики.	Sorting and hidden tracks are managed here, outside the music list.	Řazení a skryté skladby se spravují zde, mimo seznam hudby.	Sortowanie i ukryte utwory są dostępne tutaj, poza listą muzyki.	Sortierung und ausgeblendete Titel werden hier außerhalb der Musikliste verwaltet.	La ordenación y las canciones ocultas se gestionan aquí, fuera de la lista de música.	並べ替えと非表示の曲は、音楽リスト以外のここで管理します。	並べ替えと非表示の曲は、音楽リスト外のここで管理します。
+Уподобане	Favorites	Oblíbené	Ulubione	Favoriten	Favoritos	Favoris	お気に入り
+Файл недоступний	File unavailable	Soubor není dostupný	Plik niedostępny	Datei nicht verfügbar	Archivo no disponible	Fichier indisponible	ファイルを利用できません
+Додайте файли, щоб зібрати свою медіатеку	Add files to build your music library	Přidejte soubory a vytvořte si hudební knihovnu	Dodaj pliki, aby zbudować swoją bibliotekę muzyki	Füge Dateien hinzu, um deine Musikbibliothek aufzubauen	Añade archivos para crear tu biblioteca musical	Ajoutez des fichiers pour créer votre bibliothèque musicale	ファイルを追加して音楽ライブラリを作成
+Перейти до виконавця	Open artist page	Otevřít stránku umělce	Otwórz stronę wykonawcy	Künstlerseite öffnen	Abrir página del artista	Ouvrir la page de l'artiste	アーティストページを開く
+Про виконавця	About artist	O umělci	O wykonawcy	Über den Künstler	Sobre el artista	À propos de l'artiste	アーティストについて
+Показати більше	Show more	Zobrazit více	Pokaż więcej	Mehr anzeigen	Mostrar más	Afficher plus	もっと見る
+Згорнути	Show less	Sbalit	Zwiń	Weniger anzeigen	Mostrar menos	Réduire	折りたたむ
+Найпопулярніші пісні	Top songs	Nejpopulárnější skladby	Najpopularniejsze utwory	Beliebteste Titel	Canciones principales	Titres populaires	人気の曲
+Показати все	Show all	Zobrazit vše	Pokaż wszystko	Alle anzeigen	Mostrar todo	Tout afficher	すべて表示
+Мікс	Radio	Rádio	Radio	Radio	Radio	Radio	ラジオ
+Показувати історію прослуховування у публічному профілі	Show listening history on public profile	Zobrazovat historii poslechu na veřejném profilu	Pokazuj historię słuchania na profilu publicznym	Wiedergabeverlauf im öffentlichen Profil anzeigen	Mostrar historial de reproducción en el perfil público	Afficher l’historique d’écoute sur le profil public	公開プロフィールに再生履歴を表示する
+Публічна історія прослуховування	Public listening history	Veřejná historie poslechu	Publiczna historia słuchania	Öffentlicher Wiedergabeverlauf	Historial público de reproducción	Historique d’écoute public	公開再生履歴

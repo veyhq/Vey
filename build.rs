@@ -1,7 +1,14 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os == "windows" {
+        println!("cargo:rerun-if-changed=web/braccato/widget.css");
+        strip_embedded_widget_font();
+    }
+    if target_os == "android" {
         println!("cargo:rerun-if-changed=android/java/app/vey/VeyBridge.java");
+        println!("cargo:rerun-if-changed=android/java/app/vey/VeyPlaybackService.java");
+        println!("cargo:rerun-if-env-changed=VEY_ANDROID_PACKAGING_DIR");
         for name in ["ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME"] {
             println!("cargo:rerun-if-env-changed={name}");
         }
@@ -61,6 +68,7 @@ fn android_bridge() {
             .arg("-d")
             .arg(&classes)
             .arg("android/java/app/vey/VeyBridge.java")
+            .arg("android/java/app/vey/VeyPlaybackService.java")
             .status()
             .unwrap()
             .success(),
@@ -89,4 +97,41 @@ fn android_bridge() {
             .success(),
         "Android bridge dex compilation failed"
     );
+
+    // Embed the bridge DEX for JNI and stage the same classes in the APK's
+    // application class path so Android can instantiate the declared service.
+    if let Some(package_dir) = std::env::var_os("VEY_ANDROID_PACKAGING_DIR") {
+        let target = std::env::var("TARGET").expect("Android target is required");
+        let package_dir = PathBuf::from(package_dir).join(target);
+        std::fs::create_dir_all(&package_dir).expect("create Android packaging directory");
+        let published_dex = package_dir.join("classes.dex");
+        let temporary_dex = package_dir.join("classes.dex.tmp");
+        std::fs::copy(out.join("classes.dex"), &temporary_dex)
+            .expect("copy Android bridge DEX for APK packaging");
+        if published_dex.exists() {
+            std::fs::remove_file(&published_dex).expect("replace Android bridge DEX");
+        }
+        std::fs::rename(temporary_dex, published_dex)
+            .expect("publish Android bridge DEX for APK packaging");
+    }
+}
+
+fn strip_embedded_widget_font() {
+    let css =
+        std::fs::read_to_string("web/braccato/widget.css").expect("read web/braccato/widget.css");
+    let marker = "url(data:font/ttf;base64,";
+    let rewritten = if let Some(start) = css.find(marker) {
+        let end = start
+            + css[start..]
+                .find(')')
+                .expect("closing paren for embedded font");
+        format!("{}url(/roboto.ttf){}", &css[..start], &css[end + 1..])
+    } else {
+        css
+    };
+    let out =
+        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("braccato-widget.css");
+    if std::fs::read_to_string(&out).ok().as_deref() != Some(rewritten.as_str()) {
+        std::fs::write(out, rewritten).expect("write OUT_DIR/braccato-widget.css");
+    }
 }

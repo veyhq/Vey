@@ -1,0 +1,491 @@
+import { I18n } from "../../../../ui/shared/i18n.slint";
+import { Artwork, TonalSlider, TouchStyle } from "../../../../ui/shared/controls.slint";
+import { MediaSlot } from "../../../../ui/shared/media-slot.slint";
+import { Motion } from "../../../../ui/shared/motion.slint";
+import { Tokens } from "../../../../ui/shared/tokens.slint";
+import { ScrollView } from "std-widgets.slint";
+import { PhoneColors, PhoneIcon, PhoneScrubber, PhoneTransport } from "parts.slint";
+
+component PlayerTab inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <int> index;
+    callback clicked();
+    min-width: 44px;
+    horizontal-stretch: 1;
+    border-radius: 18px;
+    background: root.selected ? PhoneColors.text.with-alpha(0.16)
+        : hit.pressed ? PhoneColors.pressed
+        : hit.has-hover ? PhoneColors.text.with-alpha(0.08)
+        : keys.has-focus ? PhoneColors.focus
+        : transparent;
+    border-width: keys.has-focus ? 1px : 0px;
+    border-color: keys.has-focus ? PhoneColors.text.with-alpha(0.5) : transparent;
+    animate background { duration: hit.pressed ? 0ms : Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    Text {
+        text: root.label;
+        color: root.selected ? PhoneColors.text : PhoneColors.muted;
+        animate color { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        font-size: 12px; font-weight: root.selected ? 700 : 600;
+        horizontal-alignment: center; vertical-alignment: center;
+        overflow: elide;
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-index: root.index;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+}
+
+export component PhonePlayer inherits Rectangle {
+    in property <image> art;
+    in property <image> previous-art;
+    in property <image> next-art;
+    in property <image> frame;
+    in property <string> title;
+    in property <string> track-key;
+    in property <int> track-revision;
+    in property <string> artist;
+    in property <bool> artist-clickable;
+    in property <string> tab;
+    in property <string> motion-mode;
+    in property <bool> has-track;
+    in property <bool> has-previous-track;
+    in property <bool> has-next-track;
+    in property <bool> has-previous-preview;
+    in property <bool> has-next-preview;
+    in property <bool> playing;
+    in property <bool> liked;
+    in property <bool> shuffle;
+    in property <string> repeat-mode;
+    in property <bool> clip-mode;
+    in property <bool> video-available;
+    in property <bool> video-ready;
+    in property <bool> split;
+    in property <bool> reduce-motion;
+    in property <bool> downloaded;
+    in property <bool> downloading;
+    in property <image> download-icon;
+    in property <string> download-label;
+    in property <bool> volume-open;
+    in-out property <float> volume;
+    in property <bool> has-lyrics: false;
+    in property <float> position;
+    in property <float> duration;
+    in property <bool> hide-cover;
+    out property <bool> sheet-dragging;
+    out property <float> sheet-drag-progress: 1;
+    out property <length> menu-top: root.header-bottom + 4px;
+    out property <length> menu-right: root.gutter;
+    out property <length> cover-target-w: root.clip-mode ? min(root.cover-lane-width, root.art-limit * 1.7778) : root.art-edge;
+    out property <length> cover-target-h: root.clip-mode ? self.cover-target-w * 0.5625 : self.cover-target-w;
+    out property <length> cover-target-x: root.cover-lane-x + (root.cover-lane-width - self.cover-target-w) / 2;
+    out property <length> cover-target-y: root.body-top + max(0px, (root.cover-space - root.cover-block-height) / 2);
+    out property <length> cover-target-radius: 24px;
+    callback geometry(float, float, float, float);
+    callback close();
+    callback open-artist();
+    callback volume-menu();
+    callback volume-set(float);
+    callback select-tab(string);
+    callback settings();
+    callback media-toggle();
+    callback download();
+    callback like();
+    callback add();
+    callback swipe-previous();
+    callback swipe-next();
+    callback seek(float);
+    callback shuffle-toggle();
+    callback previous();
+    callback play-toggle();
+    callback next();
+    callback repeat-toggle();
+
+    private property <bool> compact: self.height < 660px;
+    private property <bool> show-cover: root.split || root.tab == "cover";
+    private property <bool> show-detail: root.split || root.tab != "cover";
+    private property <length> gutter: clamp(self.width * 0.052, 14px, 36px);
+    private property <length> top-gap: clamp(self.height * 0.017, 4px, 16px);
+    private property <length> bottom-gap: clamp(self.height * 0.023, 8px, 22px);
+    private property <length> header-bottom: self.top-gap + 48px;
+    private property <length> body-top: self.header-bottom + 8px;
+    private property <length> usable-width: max(0px, self.width - 2 * self.gutter);
+    private property <length> cover-lane-width: self.split ? min(296px, max(232px, self.usable-width * 0.38)) : min(428px, self.usable-width);
+    private property <length> cover-lane-x: self.split ? self.gutter : (self.width - self.cover-lane-width) / 2;
+    private property <length> detail-width: self.split ? max(0px, self.usable-width - self.cover-lane-width - 20px) : min(680px, self.usable-width);
+    private property <length> detail-x: self.split ? self.gutter + self.cover-lane-width + 20px : (self.width - self.detail-width) / 2;
+    private property <length> controls-height: self.compact ? 52px : 64px;
+    // Portrait keeps one column and drops the tab strip, so the Samsung-style
+    // action row sits under the artwork; split keeps tabs between the lanes.
+    private property <bool> show-action-row: !self.split;
+    private property <length> bottom-stack: 44px + self.controls-height + 44px;
+    private property <length> timeline-y: self.height - self.bottom-gap - self.bottom-stack;
+    private property <length> tabs-y: self.timeline-y;
+    private property <length> action-row-y: self.timeline-y - (self.show-action-row ? 44px : 0px);
+    private property <length> cover-space: max(0px, self.action-row-y - self.body-top - 10px);
+    private property <length> metadata-height: self.compact ? 48px : 58px;
+    private property <length> metadata-gap: self.compact ? 10px : 20px;
+    private property <length> art-limit: max(0px, self.cover-space - self.metadata-height - self.metadata-gap);
+    private property <length> art-edge: min(self.cover-lane-width * 0.90, self.art-limit);
+    private property <length> cover-block-height: self.cover-target-h + self.metadata-gap + self.metadata-height;
+    private property <float> cover-reveal: self.show-cover ? 1 : 0;
+    animate cover-reveal { duration: root.reduce-motion ? 0ms : 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    private property <float> detail-reveal: root.show-detail ? 1 : 0;
+    animate detail-reveal { duration: root.reduce-motion ? 0ms : 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    private property <float> volume-reveal: root.volume-open ? 1 : 0;
+    animate volume-reveal { duration: root.reduce-motion ? 0ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    private property <length> gesture-press-x;
+    private property <length> gesture-press-y;
+    private property <bool> gesture-active;
+    private property <int> gesture-mode; // 0: undecided, 1: dismiss, 2: track swipe
+    private property <length> swipe-dx;
+    private property <int> commit-direction;
+    animate swipe-dx {
+        duration: root.reduce-motion || root.commit-direction == 2 ? 0ms : 250ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    function finish-swipe() {
+        if root.commit-direction != 0 {
+            root.commit-direction = 2;
+            root.swipe-dx = 0px;
+            root.commit-direction = 0;
+        }
+    }
+    changed track-key => { root.finish-swipe(); }
+    changed track-revision => { root.finish-swipe(); }
+    Timer {
+        interval: root.reduce-motion ? 1ms : 260ms;
+        running: root.commit-direction == -1 || root.commit-direction == 1;
+        triggered => {
+            let direction = root.commit-direction;
+            root.commit-direction = direction < 0 ? -3 : 3;
+            if direction < 0 { root.swipe-next(); } else { root.swipe-previous(); }
+        }
+    }
+    Timer {
+        interval: 1400ms;
+        running: root.commit-direction == -3 || root.commit-direction == 3;
+        triggered => { root.finish-swipe(); }
+    }
+    private property <bool> preview-artwork: root.gesture-mode == 2 || root.commit-direction != 0;
+
+    clip: true;
+    background: root.tab == "queue"
+        ? @linear-gradient(180deg, PhoneColors.canvas.with-alpha(0.74) 0%, PhoneColors.canvas.with-alpha(0.47) 48%, PhoneColors.canvas.with-alpha(0.67) 100%)
+        : root.tab == "lyrics" && !root.split
+        ? @linear-gradient(180deg, PhoneColors.canvas.with-alpha(0.69) 0%, PhoneColors.canvas.with-alpha(0.26) 44%, PhoneColors.canvas.with-alpha(0.47) 100%)
+        : @linear-gradient(180deg, PhoneColors.canvas.with-alpha(0.63) 0%, PhoneColors.canvas.with-alpha(0.0) 44%, PhoneColors.accent.with-alpha(0.08) 100%);
+    TouchArea {
+        enabled: root.tab == "cover" && !root.split && !root.volume-open && root.commit-direction == 0;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.cancel {
+                root.gesture-active = false;
+                root.gesture-mode = 0;
+                root.sheet-dragging = false;
+                root.sheet-drag-progress = 1;
+                root.swipe-dx = 0px;
+                root.commit-direction = 0;
+                return;
+            }
+            if event.button != PointerEventButton.left { return; }
+            if event.kind == PointerEventKind.down {
+                root.gesture-press-x = self.mouse-x;
+                root.gesture-press-y = self.mouse-y;
+                root.gesture-active = true;
+                root.gesture-mode = 0;
+                root.swipe-dx = 0px;
+            }
+            if event.kind == PointerEventKind.up {
+                if !root.gesture-active { return; }
+                root.gesture-active = false;
+                let dx = self.mouse-x - root.gesture-press-x;
+                let dy = self.mouse-y - root.gesture-press-y;
+                let mode = root.gesture-mode;
+                root.gesture-mode = 0;
+                if mode == 1 {
+                    root.sheet-dragging = false;
+                    root.sheet-drag-progress = 1;
+                    if dy > max(76px, root.height * 0.14) { root.close(); }
+                } else if mode == 2 {
+                if dx < -56px && root.has-next-track {
+                        root.commit-direction = -1;
+                        root.swipe-dx = -root.cover-target-w;
+                } else if dx > 56px && root.has-previous-track {
+                        root.commit-direction = 1;
+                        root.swipe-dx = root.cover-target-w;
+                    } else {
+                        root.swipe-dx = 0px;
+                    }
+                } else if abs(dx) < 14px && abs(dy) < 14px && self.mouse-y < root.action-row-y {
+                    // Tap anywhere on the upper artwork stage flips to lyrics
+                    root.select-tab("lyrics");
+                }
+            }
+        }
+        moved => {
+            if !root.gesture-active { return; }
+            let dx = self.mouse-x - root.gesture-press-x;
+            let dy = self.mouse-y - root.gesture-press-y;
+            if root.gesture-mode == 0 {
+                if dy > 12px && abs(dy) > abs(dx) * 1.15 {
+                    root.gesture-mode = 1;
+                    root.sheet-dragging = true;
+                } else if abs(dx) > 14px && abs(dx) > abs(dy) * 1.15 {
+                    root.gesture-mode = 2;
+                }
+            }
+            if root.gesture-mode == 1 {
+                root.sheet-drag-progress = clamp(1 - max(0px, dy) / max(180px, root.height * 0.42), 0.04, 1);
+            } else if root.gesture-mode == 2 {
+                        root.swipe-dx = clamp(dx, -root.cover-target-w, root.cover-target-w);
+            }
+        }
+    }
+    HorizontalLayout {
+        x: root.gutter; y: root.top-gap;
+        width: root.usable-width; height: 48px;
+        spacing: 4px;
+        PhoneIcon { icon: @image-url("../../../../assets/icons/ChevronDown.svg"); label: I18n.tr("Згорнути програвач"); clicked => { root.close(); } }
+    if !root.show-cover && root.detail-reveal > 0.001 && root.has-track: VerticalLayout {
+            width: 36px;
+            alignment: center;
+            Rectangle {
+                width: 32px; height: 32px;
+                Artwork { art: root.art; width: 32px; height: 32px; border-radius: 12px; }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.select-tab("cover"); }
+                }
+            }
+        }
+        VerticalLayout {
+            min-width: 0px; horizontal-stretch: 1;
+            padding-left: 4px; padding-right: 4px;
+            alignment: center; spacing: 2px;
+            if !root.show-cover: Text {
+                text: root.title;
+                color: PhoneColors.text; font-size: 14px; font-weight: 700;
+                overflow: elide;
+            }
+            if !root.show-cover && root.artist != "": Rectangle {
+                height: 18px;
+                Text {
+                    width: 100%; height: 100%;
+                    text: root.artist;
+                    color: root.artist-clickable && header-artist-hit.pressed ? PhoneColors.accent : PhoneColors.muted;
+                    font-size: 11px; vertical-alignment: center; overflow: elide;
+                }
+                header-artist-hit := TouchArea {
+                    enabled: root.artist-clickable;
+                    mouse-cursor: root.artist-clickable ? pointer : default;
+                    clicked => { root.open-artist(); }
+                }
+            }
+        }
+        PhoneIcon {
+            icon: @image-url("../../../../assets/icons/Volume2.svg");
+            alternate-icon: @image-url("muted.svg"); alternate: root.volume <= 0.001;
+            label: I18n.tr("Гучність"); selected: root.volume-open;
+            clicked => { root.volume-menu(); }
+        }
+        if root.video-ready && root.has-track: PhoneIcon {
+            icon: @image-url("../../../../assets/icons/MonitorPlay.svg");
+            label: root.clip-mode ? I18n.tr("Показати обкладинку") : I18n.tr("Показати відео");
+            selected: root.clip-mode; clicked => { root.media-toggle(); }
+        }
+        PhoneIcon { icon: @image-url("../../../../assets/icons/Settings.svg"); label: I18n.tr("Налаштування"); clicked => { root.settings(); } }
+    }
+
+    // The two content modes use the same header and transport. The lyrics and
+    // queue supplied by the host share this viewport, including in landscape.
+    Rectangle {
+        visible: root.detail-reveal > 0.001;
+        opacity: root.detail-reveal;
+        x: root.detail-x;
+        y: (root.split ? root.tabs-y + 50px : root.body-top) + (root.split ? 0px : (1 - root.detail-reveal) * 14px);
+        width: root.detail-width;
+        height: max(0px, (root.split ? root.height - root.bottom-gap : root.action-row-y - 10px) - self.y);
+        clip: true;
+        @children
+    }
+    if root.cover-reveal > 0.001: Rectangle {
+        visible: root.cover-space > 0px;
+        y: (1 - root.cover-reveal) * 14px;
+        width: 100%; height: 100%;
+        opacity: root.cover-reveal;
+        if root.preview-artwork && root.has-next-track && root.has-next-preview && root.next-art.width > 0: MediaSlot {
+            x: root.cover-target-x + root.cover-target-w + root.swipe-dx; y: root.cover-target-y;
+            width: root.cover-target-w; height: root.cover-target-h;
+            cover: root.next-art; border-radius: root.cover-target-radius;
+        }
+        if root.preview-artwork && root.has-previous-track && root.has-previous-preview && root.previous-art.width > 0: MediaSlot {
+            x: root.cover-target-x - root.cover-target-w + root.swipe-dx; y: root.cover-target-y;
+            width: root.cover-target-w; height: root.cover-target-h;
+            cover: root.previous-art; border-radius: root.cover-target-radius;
+        }
+        if root.cover-target-w > 0px: MediaSlot {
+            x: root.cover-target-x + root.swipe-dx; y: root.cover-target-y;
+            width: root.cover-target-w; height: root.cover-target-h;
+            opacity: root.hide-cover ? 0 : 1;
+            cover: root.art; frame: root.frame; active: root.show-cover && root.clip-mode;
+            motion-mode: root.motion-mode; playing: root.playing; position: root.position;
+            border-radius: root.cover-target-radius;
+            geometry(x,y,w,h) => { root.geometry(x,y,w,h); }
+        }
+        HorizontalLayout {
+            x: root.cover-lane-x;
+            y: root.cover-target-y + root.cover-target-h + (root.cover-target-h > 0px ? root.metadata-gap : 0px);
+            width: root.cover-lane-width; height: root.metadata-height;
+            spacing: 2px;
+            VerticalLayout {
+                min-width: 0px; horizontal-stretch: 1;
+                alignment: center; spacing: 3px;
+                Text {
+                    text: root.title; color: PhoneColors.text;
+                    font-size: root.compact ? 18px : 23px; font-weight: 700; overflow: elide;
+                    horizontal-alignment: root.split ? left : center;
+                }
+                if root.artist != "": Rectangle {
+                    height: root.compact ? 22px : 26px;
+                    Text {
+                        width: 100%; height: 100%;
+                        text: root.artist;
+                        color: root.artist-clickable && (cover-artist-hit.pressed || cover-artist-hit.has-hover) ? PhoneColors.accent : PhoneColors.muted;
+                        font-size: root.compact ? 12px : 14px; font-weight: root.artist-clickable ? 600 : 400;
+                        overflow: elide; vertical-alignment: center;
+                        horizontal-alignment: root.split ? left : center;
+                        animate color { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    }
+                    cover-artist-hit := TouchArea {
+                        enabled: root.artist-clickable;
+                        mouse-cursor: root.artist-clickable ? pointer : default;
+                        clicked => { root.open-artist(); }
+                    }
+                    accessible-role: button;
+                    accessible-enabled: root.artist-clickable;
+                    accessible-label: I18n.tr("Перейти до виконавця") + ": " + root.artist;
+                    accessible-action-default => { if root.artist-clickable { root.open-artist(); } }
+                }
+            }
+        }
+    }
+
+    // Keep the three frequent actions on the same row above the timeline.
+    HorizontalLayout {
+        x: root.cover-lane-x; y: root.action-row-y;
+        width: root.cover-lane-width; height: root.show-action-row ? 44px : 0px;
+        visible: root.show-action-row;
+        alignment: space-between;
+        spacing: 4px;
+        PhoneIcon {
+            icon: @image-url("../../../../assets/icons/Captions.svg");
+            label: I18n.tr("Слова пісні"); quiet: true;
+            selected: root.tab == "lyrics";
+            enabled: root.has-track;
+            clicked => { root.select-tab(root.tab == "lyrics" ? "cover" : "lyrics"); }
+        }
+        PhoneIcon {
+            icon: @image-url("../../../../assets/icons/Heart.svg");
+            alternate-icon: @image-url("heart-filled.svg"); alternate: root.liked;
+            label: root.liked ? I18n.tr("Прибрати вподобання") : I18n.tr("Подобається");
+            enabled: root.has-track; selected: root.liked; clicked => { root.like(); }
+        }
+        PhoneIcon {
+            icon: @image-url("../../../../assets/icons/ListMusic.svg");
+            label: I18n.tr("Черга відтворення"); quiet: true;
+            selected: root.tab == "queue";
+            clicked => { root.select-tab(root.tab == "queue" ? "cover" : "queue"); }
+        }
+        PhoneIcon {
+            icon: @image-url("../../../../assets/icons/Plus.svg");
+            label: I18n.tr("Додати до плейлиста"); enabled: root.has-track;
+            clicked => { root.add(); }
+        }
+        PhoneIcon {
+            icon: root.download-icon;
+            label: root.download-label; enabled: root.has-track && (!root.downloaded || root.downloading);
+            clicked => { root.download(); }
+        }
+    }
+
+    Rectangle {
+        x: root.split ? root.detail-x : root.cover-lane-x;
+        y: root.tabs-y;
+        width: root.split ? min(360px, root.detail-width) : root.cover-lane-width;
+        height: root.split ? 44px : 0px;
+        visible: root.split;
+        border-radius: 22px;
+        background: PhoneColors.text.with-alpha(0.06);
+        HorizontalLayout {
+            padding: 4px;
+            spacing: 4px;
+            accessible-role: tab-list;
+            if root.split: PlayerTab {
+                label: I18n.tr("Обкладинка"); index: 0;
+                selected: root.tab == "cover"; clicked => { root.select-tab("cover"); }
+            }
+            PlayerTab {
+                label: I18n.tr("Слова пісні"); index: 1;
+                selected: root.tab == "lyrics";
+                clicked => { root.select-tab("lyrics"); }
+            }
+            PlayerTab {
+                label: I18n.tr("Черга"); index: 2;
+                selected: root.tab == "queue"; clicked => { root.select-tab("queue"); }
+            }
+        }
+    }
+    PhoneScrubber {
+        x: root.cover-lane-x; y: root.timeline-y;
+        width: root.cover-lane-width;
+        duration: root.duration; position: root.position;
+        seek(value) => { root.seek(value); }
+    }
+    PhoneTransport {
+        x: root.cover-lane-x; y: root.timeline-y + 44px;
+        width: root.cover-lane-width;
+        compact: root.compact;
+        has-track: root.has-track;
+        shuffle: root.shuffle; playing: root.playing; repeat-mode: root.repeat-mode;
+        shuffle-toggle => { root.shuffle-toggle(); }
+        previous => { root.previous(); }
+        play-toggle => { root.play-toggle(); }
+        next => { root.next(); }
+        repeat-toggle => { root.repeat-toggle(); }
+    }
+    if root.volume-reveal > 0.001: Rectangle {
+        x: root.width - root.gutter - self.width;
+        y: root.menu-top - (1 - root.volume-reveal) * 8px;
+        opacity: root.volume-reveal;
+        width: min(244px, root.usable-width); height: 68px;
+        border-radius: 18px;
+        background: PhoneColors.menu;
+        border-width: 0px;
+        border-color: transparent;
+        TouchArea {}
+        VerticalLayout {
+            padding-left: 14px; padding-right: 14px; padding-top: 8px;
+            HorizontalLayout {
+                height: 20px;
+                Text { text: I18n.tr("Гучність"); color: PhoneColors.text; font-size: 12px; font-weight: 600; horizontal-stretch: 1; }
+                Text { text: round(root.volume * 100) + "%"; color: PhoneColors.muted; font-size: 12px; }
+            }
+            TonalSlider {
+                height: 40px;
+                label: I18n.tr("Гучність"); value <=> root.volume;
+                changed(value) => { root.volume-set(value); }
+            }
+        }
+    }
+}

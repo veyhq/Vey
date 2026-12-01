@@ -59,8 +59,8 @@ fn old_theme_preferences_do_not_override_playback_or_return_in_backups() {
 fn appearance_defaults_and_backup_roundtrip_are_compatible() {
     use playervf::services::ColorMode;
     let old: Settings = serde_json::from_str("{}").unwrap();
-    assert_eq!(old.color_mode, ColorMode::Dynamic);
-    assert_eq!(old.color_hue, 85);
+    assert_eq!(old.color_mode, ColorMode::Static);
+    assert_eq!(old.color_hue, 210);
     for mode in [ColorMode::Dynamic, ColorMode::Static, ColorMode::Background] {
         let settings = Settings {
             color_mode: mode,

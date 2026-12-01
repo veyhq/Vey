@@ -1,0 +1,152 @@
+import { SettingsRow, SwitchRow, SectionLabel, TonalSlider, TouchStyle } from "../shared/controls.slint";
+import { I18n } from "../shared/i18n.slint";
+import { Tokens } from "../shared/tokens.slint";
+
+export component SettingsGroup inherits Rectangle {
+    min-height: rows.min-height;
+    preferred-height: rows.preferred-height;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    border-radius: 22px;
+    background: Tokens.neutral-100;
+    clip: true;
+
+    rows := VerticalLayout {
+        @children
+    }
+}
+
+component RowDivider inherits Rectangle {
+    height: 1px;
+    Rectangle {
+        x: 52px;
+        width: max(0px, parent.width - self.x - 16px);
+        height: 1px;
+        background: Tokens.neutral-200;
+    }
+}
+
+export component VolumeSetting inherits VerticalLayout {
+    in-out property <float> value: 1;
+    callback changed(float);
+
+    padding-left: 14px;
+    padding-right: 16px;
+    padding-top: 12px;
+    padding-bottom: 2px;
+
+    HorizontalLayout {
+        height: 26px;
+        spacing: 12px;
+        Image {
+            width: 22px; height: 22px;
+            source: @image-url("../../assets/icons/Volume2.svg"); colorize: Tokens.ink-200;
+        }
+        Text {
+            text: I18n.tr("Гучність"); color: Tokens.ink-100;
+            font-size: 1.0714rem; font-weight: 500;
+            vertical-alignment: center; horizontal-stretch: 1;
+        }
+        Text {
+            text: round(root.value * 100) + "%"; color: Tokens.ink-300;
+            font-size: 0.9286rem; vertical-alignment: center;
+        }
+    }
+    TonalSlider {
+        height: TouchStyle.mobile ? 44px : 40px;
+        value <=> root.value; label: I18n.tr("Гучність");
+        changed(value) => { root.changed(value); }
+    }
+}
+
+export component SettingsOverview inherits VerticalLayout {
+    in property <bool> compact-height;
+    in-out property <float> volume;
+    in property <bool> reduced;
+    in property <string> language;
+    in property <string> appearance;
+    in property <string> account;
+    in property <bool> signed-in;
+    in property <int> source-count;
+    in property <string> version;
+    callback volume-change(float);
+    callback toggle-motion();
+    callback open(string);
+    callback home-layout();
+
+    spacing: 6px;
+    Text {
+        height: root.compact-height ? 44px : TouchStyle.mobile ? 84px : 72px;
+        text: I18n.tr("Налаштування");
+        color: Tokens.ink-100;
+        font-size: root.compact-height ? 1.8571rem : 2.5714rem;
+        font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+        overflow: elide;
+    }
+
+    SectionLabel { text: I18n.tr("Відтворення"); }
+    SettingsGroup {
+        VolumeSetting { value <=> root.volume; changed(value) => { root.volume-change(value); } }
+        RowDivider { }
+        SettingsRow {
+            text: I18n.tr("Слова пісень");
+            icon: @image-url("../../assets/icons/Music2.svg");
+            clicked => { root.open("lyrics"); }
+        }
+    }
+
+    SectionLabel { text: I18n.tr("Вигляд"); }
+    SettingsGroup {
+        SettingsRow {
+            text: I18n.tr("Теми плеєра"); detail: root.appearance;
+            icon: @image-url("../../assets/icons/Palette.svg");
+            clicked => { root.open("appearance"); }
+        }
+        RowDivider { }
+        SwitchRow {
+            text: I18n.tr("Менше руху"); icon: @image-url("../../assets/icons/MonitorPlay.svg");
+            checked: root.reduced; toggled => { root.toggle-motion(); }
+        }
+        RowDivider { }
+        SettingsRow {
+            text: I18n.tr("Макет головної");
+            icon: @image-url("../../assets/icons/House.svg");
+            clicked => { root.home-layout(); }
+        }
+        RowDivider { }
+        SettingsRow {
+            text: I18n.tr("Мова інтерфейсу"); detail: root.language;
+            icon: @image-url("../../assets/icons/Languages.svg");
+            clicked => { root.open("language"); }
+        }
+    }
+
+    SectionLabel { text: I18n.tr("Бібліотека"); }
+    SettingsGroup {
+        SettingsRow {
+            text: I18n.tr("Джерела музики");
+            detail: I18n.np(root.source-count, "джерело", "джерела", "джерел");
+            icon: @image-url("../../assets/icons/Library.svg");
+            clicked => { root.open("library"); }
+        }
+        RowDivider { }
+        SettingsRow {
+            text: I18n.tr("Акаунт Vey"); detail: root.account;
+            icon: @image-url("../../assets/icons/User.svg"); accent: root.signed-in;
+            clicked => { root.open("account"); }
+        }
+        RowDivider { }
+        SettingsRow {
+            text: I18n.tr("Резервні копії");
+            icon: @image-url("../../assets/icons/Cloud.svg");
+            clicked => { root.open("data"); }
+        }
+        RowDivider { }
+        SettingsRow {
+            text: I18n.tr("Про застосунок"); detail: "Vey " + root.version;
+            icon: @image-url("../../assets/icons/Info.svg");
+            clicked => { root.open("about"); }
+        }
+    }
+}

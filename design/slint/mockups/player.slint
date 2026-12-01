@@ -1,0 +1,204 @@
+// Player mockup — desktop 1440x900, standard layout.
+// Artwork left, lyric viewport right, transport below. Static design reference.
+
+import { DesignTokens } from "../tokens.slint";
+import { IconButton, SeekBar, Transport } from "../components.slint";
+
+export component PlayerMockup inherits Window {
+    width: 1440px;
+    height: 900px;
+    background: DesignTokens.neutral-0;
+    title: "Vey — Player mockup";
+
+    // Header
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: DesignTokens.metric-topbar-height;
+        background: DesignTokens.neutral-0;
+
+        IconButton {
+            icon: @image-url("../../assets/icons/ChevronLeft.svg");
+            x: DesignTokens.space-4;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: "Нещодавня композиція";
+            x: 80px;
+            y: 0px;
+            width: parent.width - 240px;
+            height: parent.height;
+            font-family: "Roboto";
+            font-size: 1.0714rem;
+            font-weight: 600;
+            color: DesignTokens.ink-100;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        IconButton {
+            icon: @image-url("../../assets/icons/Ellipsis.svg");
+            x: parent.width - 60px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    // Artwork
+    Rectangle {
+        x: 80px;
+        y: 140px;
+        width: 460px;
+        height: 460px;
+        border-radius: DesignTokens.radius-lg;
+        background: DesignTokens.neutral-150;
+        Text {
+            text: "Обкладинка";
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            font-family: "Roboto";
+            font-size: 1rem;
+            color: DesignTokens.ink-300;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    // Lyric viewport
+    Rectangle {
+        x: 580px;
+        y: 140px;
+        width: 780px;
+        height: 460px;
+        border-radius: DesignTokens.radius-lg;
+        background: DesignTokens.neutral-100;
+
+        Text {
+            text: "Минулі рядки";
+            x: DesignTokens.space-6;
+            y: 120px;
+            width: parent.width - DesignTokens.space-8;
+            height: 48px;
+            font-family: "Roboto";
+            font-size: 1.7143rem;
+            color: DesignTokens.alpha-40;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "Активний рядок";
+            x: DesignTokens.space-6;
+            y: 180px;
+            width: parent.width - DesignTokens.space-8;
+            height: 56px;
+            font-family: "Roboto";
+            font-size: 2rem;
+            font-weight: 700;
+            color: DesignTokens.ink-100;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            text: "Наступний рядок";
+            x: DesignTokens.space-6;
+            y: 250px;
+            width: parent.width - DesignTokens.space-8;
+            height: 48px;
+            font-family: "Roboto";
+            font-size: 1.7143rem;
+            color: DesignTokens.alpha-40;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Transport
+    SeekBar {
+        position: 74;
+        duration: 178;
+        x: 80px;
+        y: 640px;
+        width: parent.width - 160px;
+    }
+    Text {
+        text: "1:14";
+        x: 80px;
+        y: 668px;
+        width: 48px;
+        height: 20px;
+        font-family: "Roboto";
+        font-size: 0.7857rem;
+        color: DesignTokens.ink-300;
+    }
+    Text {
+        text: "2:58";
+        x: parent.width - 128px;
+        y: 668px;
+        width: 48px;
+        height: 20px;
+        font-family: "Roboto";
+        font-size: 0.7857rem;
+        color: DesignTokens.ink-300;
+        horizontal-alignment: right;
+    }
+
+    IconButton {
+        icon: @image-url("../../assets/icons/Shuffle.svg");
+        x: parent.width / 2 - 134px;
+        y: 690px;
+        width: DesignTokens.metric-control-lg;
+        height: DesignTokens.metric-control-lg;
+    }
+    IconButton {
+        icon: @image-url("../../assets/icons/SkipBack.svg");
+        x: parent.width / 2 - 78px;
+        y: 690px;
+        width: DesignTokens.metric-control-lg;
+        height: DesignTokens.metric-control-lg;
+    }
+    Transport {
+        playing: true;
+        x: parent.width / 2 - 22px;
+        y: 688px;
+    }
+    IconButton {
+        icon: @image-url("../../assets/icons/SkipForward.svg");
+        x: parent.width / 2 + 38px;
+        y: 690px;
+        width: DesignTokens.metric-control-lg;
+        height: DesignTokens.metric-control-lg;
+    }
+    IconButton {
+        icon: @image-url("../../assets/icons/Repeat.svg");
+        x: parent.width / 2 + 94px;
+        y: 690px;
+        width: DesignTokens.metric-control-lg;
+        height: DesignTokens.metric-control-lg;
+    }
+
+    // Volume
+    Rectangle {
+        x: 80px;
+        y: 760px;
+        width: 200px;
+        height: 8px;
+        border-radius: DesignTokens.radius-xs;
+        background: DesignTokens.neutral-300;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width * 0.6;
+            height: 100%;
+            border-radius: DesignTokens.radius-xs;
+            background: DesignTokens.brand-500;
+        }
+    }
+    IconButton {
+        icon: @image-url("../../assets/icons/Volume2.svg");
+        x: 80px;
+        y: 780px;
+        width: DesignTokens.metric-control-lg;
+        height: DesignTokens.metric-control-lg;
+    }
+}

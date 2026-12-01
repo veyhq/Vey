@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 780" preserveAspectRatio="none">
+  <defs>
+    <radialGradient id="amber" gradientUnits="userSpaceOnUse" cx="44" cy="729" r="475">
+      <stop stop-color="#653409" stop-opacity=".78"/>
+      <stop offset=".52" stop-color="#562a08" stop-opacity=".51"/>
+      <stop offset="1" stop-color="#281807" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="rose" gradientUnits="userSpaceOnUse" cx="395" cy="808" r="339">
+      <stop stop-color="#62343f" stop-opacity=".83"/>
+      <stop offset="1" stop-color="#38202b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#amber)" d="M0 0h420v780H0z"/>
+  <path fill="url(#rose)" d="M0 0h420v780H0z"/>
+</svg>

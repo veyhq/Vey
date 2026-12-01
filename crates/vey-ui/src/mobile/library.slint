@@ -1,0 +1,305 @@
+import { ListView } from "std-widgets.slint";
+import { Artwork } from "../../../../ui/shared/controls.slint";
+import { I18n } from "../../../../ui/shared/i18n.slint";
+import { Motion } from "../../../../ui/shared/motion.slint";
+import { PhoneColors, PhoneIcon } from "parts.slint";
+
+export struct TrackRow { title: string, artist: string, album: string, duration: string, path: string, art: image, liked: bool, downloaded: bool, downloading: bool, download-progress: int, selected: bool, missing: bool }
+export struct LibraryCollectionRow { kind: string, key: string, title: string, subtitle: string, count: int, art: image }
+export struct PlaylistRow { id: string, name: string, detail: string, art: image }
+
+// The ListView repeater clamps to the last delegate and estimates scroll size
+// from delegate heights. Use whole empty slots to keep its estimate exact,
+// then extend the clipped viewport by the rounding difference.
+export component PhoneListViewport inherits Rectangle {
+    in property <length> bottom-inset;
+    in property <length> row-height;
+    private property <length> clearance: max(0px, root.bottom-inset);
+    out property <int> trailing-rows: ceil(root.clearance / root.row-height);
+    out property <length> list-height: root.height + root.trailing-rows * root.row-height - root.clearance;
+    clip: true;
+}
+
+component PhoneCollectionItem inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <image> art;
+    in property <image> leading-icon;
+    in property <bool> round-art;
+    callback opened();
+    height: 56px; border-radius: min(14px, min(self.width, self.height) / 2);
+    background: hit.pressed || keys.has-focus ? PhoneColors.focus : transparent;
+    animate background { duration: Motion.reduced ? 0ms : 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    HorizontalLayout {
+        padding-left: 6px; padding-right: 8px; spacing: 10px;
+        VerticalLayout {
+            width: 42px; alignment: center;
+            if root.leading-icon.width > 0: Rectangle {
+                width: 42px; height: 42px; border-radius: min(14px, min(self.width, self.height) / 2);
+                background: PhoneColors.accent.with-alpha(0.15);
+                Image { source: root.leading-icon; width: 19px; height: 19px; colorize: PhoneColors.accent; }
+            }
+            if root.leading-icon.width == 0: Artwork {
+                art: root.art; width: 42px; height: 42px; border-radius: min(14px, min(self.width, self.height) / 2);
+            }
+        }
+        VerticalLayout {
+            alignment: center; spacing: 2px; horizontal-stretch: 1; min-width: 0px;
+            Text {
+                text: root.title; color: root.leading-icon.width > 0 ? PhoneColors.accent : PhoneColors.text;
+                font-size: 14px; font-weight: 600; overflow: elide;
+            }
+            if root.detail != "": Text {
+                text: root.detail; color: PhoneColors.muted; font-size: 11px; overflow: elide;
+            }
+        }
+        if root.leading-icon.width == 0: VerticalLayout {
+            width: 14px; alignment: center;
+            Image { source: @image-url("../../../../assets/icons/ChevronRight.svg"); width: 14px; height: 14px; colorize: PhoneColors.muted; }
+        }
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.opened(); return accept; }
+            reject
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.opened(); } }
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.detail;
+    accessible-action-default => { root.opened(); }
+}
+
+export component PhonePlaylistIndex inherits Rectangle {
+    in property <[PlaylistRow]> playlists;
+    in property <length> bottom-inset: 0px;
+    callback opened(string);
+    callback create();
+    VerticalLayout {
+        padding-left: 8px; padding-right: 8px; padding-top: 6px; spacing: 4px;
+        PhoneCollectionItem {
+            title: I18n.tr("Створити плейлист");
+            leading-icon: @image-url("../../../../assets/icons/Plus.svg");
+            opened => { root.create(); }
+        }
+        if root.playlists.length > 0: viewport := PhoneListViewport {
+            vertical-stretch: 1; min-height: 0px;
+            bottom-inset: root.bottom-inset; row-height: 56px;
+            ListView {
+                y: 0px; width: 100%; height: viewport.list-height;
+                horizontal-scrollbar-policy: always-off;
+                for i in root.playlists.length + viewport.trailing-rows: Rectangle {
+                    height: viewport.row-height;
+                    if i < root.playlists.length: item := PhoneCollectionItem {
+                        private property <PlaylistRow> entry: root.playlists[i];
+                        width: 100%; height: 100%;
+                        art: item.entry.art; title: item.entry.name; detail: item.entry.detail;
+                        opened => { root.opened(item.entry.id); }
+                    }
+                }
+            }
+        }
+        if root.playlists.length == 0: Rectangle {
+            vertical-stretch: 1;
+            Text {
+                x: 16px; y: 0px; width: max(0px, parent.width - 32px);
+                height: max(0px, parent.height - max(0px, root.bottom-inset));
+                text: I18n.tr("У вас ще немає плейлистів");
+                color: PhoneColors.muted; font-size: 13px; wrap: word-wrap;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component PhoneLibrary inherits Rectangle {
+    in property <[TrackRow]> tracks;
+    in property <[LibraryCollectionRow]> collections;
+    in property <bool> collection-view;
+    in property <bool> selectable;
+    in property <bool> show-index;
+    in property <string> current-key;
+    in property <string> empty-title;
+    in property <int> revision;
+    in property <length> bottom-inset: 0px;
+    callback play(int);
+    callback more(int, bool);
+    callback open-collection(string, string);
+    callback jump(string) -> int;
+    private property <bool> list-settling: false;
+    private property <float> list-reveal: 1;
+    animate list-reveal {
+        duration: Motion.reduced || root.list-settling ? 0ms : 210ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    list-reveal-timer := Timer {
+        interval: 16ms;
+        running: root.list-settling;
+        triggered => {
+            root.list-settling = false;
+            root.list-reveal = 1;
+        }
+    }
+    changed revision => {
+        songs.content-y = 0px;
+        if !Motion.reduced {
+            root.list-settling = true;
+            root.list-reveal = 0;
+            list-reveal-timer.restart();
+        }
+    }
+    private property <length> clear-height: max(0px, root.height - max(0px, root.bottom-inset));
+    private property <bool> index-visible: root.show-index && !root.collection-view && root.clear-height >= 290px;
+    private property <string> jumped-letter;
+    private property <bool> show-jump;
+    private property <bool> scrubbing-index: false;
+    Timer {
+        interval: 650ms;
+        running: root.show-jump && !root.scrubbing-index;
+        triggered => { root.show-jump = false; }
+    }
+    border-radius: min(14px, min(self.width, self.height) / 2);
+    background: PhoneColors.surface;
+    clip: true;
+    private property <[string]> letters: I18n.language == "uk"
+        ? ["А","Б","В","Г","Ґ","Д","Е","Є","Ж","З","И","І","Ї","Й","К","Л","М","Н","О","П","Р","С","Т","У","Ф","Х","Ц","Ч","Ш","Щ","Ь","Ю","Я"]
+        : ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"];
+    // Both alphabets are available because titles often differ from the UI locale.
+    private property <bool> latin: true;
+    private property <[string]> index-letters: root.latin
+        ? ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"]
+        : root.letters;
+    song-viewport := PhoneListViewport {
+        visible: !root.collection-view;
+        x: 8px; y: 4px + (1 - root.list-reveal) * 14px;
+        width: max(0px, parent.width - (root.index-visible ? 42px : 16px)); height: max(0px, parent.height - 8px);
+        opacity: 0.25 + 0.75 * root.list-reveal;
+        bottom-inset: root.tracks.length > 0 ? root.bottom-inset : 0px; row-height: 50px;
+        songs := ListView {
+            y: 0px; width: 100%; height: song-viewport.list-height;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: always-off;
+            for i in root.tracks.length + song-viewport.trailing-rows: Rectangle {
+                height: song-viewport.row-height;
+                if i < root.tracks.length: row := Rectangle {
+                    private property <TrackRow> track: root.tracks[i];
+                    width: 100%; height: 100%;
+                    border-radius: min(14px, min(self.width, self.height) / 2);
+    background: row-touch.pressed || (root.selectable && row.track.selected) ? PhoneColors.selected : transparent;
+                    animate background { duration: Motion.reduced ? 0ms : 120ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    row-touch := TouchArea { clicked => { root.play(i); } }
+                    HorizontalLayout {
+                        padding-left: 6px; spacing: 10px;
+                        VerticalLayout {
+                            width: 38px; alignment: center;
+                            Artwork { art: row.track.art; downloaded: row.track.downloaded; width: 38px; height: 38px; border-radius: min(14px, min(self.width, self.height) / 2); }
+                        }
+                        VerticalLayout {
+                            min-width: 0px; horizontal-stretch: 1;
+                            alignment: center; spacing: 1px;
+                            Text { text: (root.selectable && row.track.selected ? "✓  " : "") + row.track.title; color: row.track.path != "" && row.track.path == root.current-key ? PhoneColors.accent : PhoneColors.text; font-size: 13.5px; font-weight: row.track.path != "" && row.track.path == root.current-key ? 600 : 400; overflow: elide; }
+                            Text { text: row.track.missing ? I18n.tr("Файл недоступний · повторно прив’яжіть його") : row.track.artist; color: PhoneColors.muted; font-size: 11px; overflow: elide; }
+                        }
+                        PhoneIcon { icon-size: 15px; width: 38px; height: 46px; icon: @image-url("overflow.svg"); label: I18n.tr("Дії з композицією"); clicked => { root.more(i, row.track.missing); } }
+                    }
+                    if i + 1 < root.tracks.length: Rectangle {
+    x: 54px; y: parent.height - 1px; width: max(0px, parent.width - 54px); height: 1px; background: PhoneColors.hairline;
+                    }
+                    accessible-role: button;
+                    accessible-label: row.track.title + " · " + row.track.artist;
+                    accessible-action-default => { root.play(i); }
+                }
+            }
+        }
+    }
+    if root.collection-view: viewport := PhoneListViewport {
+        x: 8px; y: 4px + (1 - root.list-reveal) * 14px;
+        width: parent.width - 16px; height: max(0px, parent.height - 8px);
+        opacity: 0.25 + 0.75 * root.list-reveal;
+        bottom-inset: root.collections.length > 0 ? root.bottom-inset : 0px; row-height: 56px;
+        ListView {
+            y: 0px; width: 100%; height: viewport.list-height;
+            for i in root.collections.length + viewport.trailing-rows: Rectangle {
+                height: viewport.row-height;
+                if i < root.collections.length: item := PhoneCollectionItem {
+                    private property <LibraryCollectionRow> entry: root.collections[i];
+                    width: 100%; height: 100%;
+                    art: item.entry.art; title: item.entry.title; round-art: item.entry.kind == "artist";
+                    detail: item.entry.subtitle == "" ? I18n.np(item.entry.count, "композиція", "композиції", "композицій") : item.entry.subtitle;
+                    opened => { root.open-collection(item.entry.kind, item.entry.key); }
+                }
+            }
+        }
+    }
+    if root.index-visible: Rectangle {
+        x: parent.width - 28px; y: 8px; width: 22px; height: root.clear-height - 16px;
+    border-radius: min(14px, min(self.width, self.height) / 2); background: PhoneColors.selected;
+        function jump-to-index(idx: int) {
+            let letter = root.index-letters[clamp(idx, 0, root.index-letters.length - 1)];
+            let row = root.jump(letter);
+            if row >= 0 {
+                let scroll-range = max(0px, (root.tracks.length + song-viewport.trailing-rows) * song-viewport.row-height - songs.visible-height);
+                songs.content-y = -min(row * song-viewport.row-height, scroll-range);
+            }
+            root.jumped-letter = letter;
+            root.show-jump = true;
+        }
+        VerticalLayout {
+            padding-top: 4px; padding-bottom: 4px;
+            if I18n.language == "uk": Rectangle {
+                height: 20px;
+                Text { text: root.latin ? "АБ" : "AB"; color: PhoneColors.text; font-size: 9px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.latin = !root.latin; } }
+                accessible-role: button;
+                accessible-label: root.latin ? "АБ" : "AB";
+                accessible-action-default => { root.latin = !root.latin; }
+            }
+            Rectangle {
+                vertical-stretch: 1; min-height: 0px;
+                VerticalLayout {
+                    for letter in root.index-letters: Rectangle {
+                        vertical-stretch: 1; min-height: 0px;
+                        Text { text: letter; color: (root.show-jump && root.jumped-letter == letter) ? PhoneColors.accent : PhoneColors.muted; font-size: 9px; font-weight: (root.show-jump && root.jumped-letter == letter) ? 700 : 400; horizontal-alignment: center; vertical-alignment: center; animate color { duration: Motion.reduced ? 0ms : 90ms; } }
+                    }
+                }
+                TouchArea {
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.cancel { root.scrubbing-index = false; return; }
+                        if event.button != PointerEventButton.left { return; }
+                        if event.kind == PointerEventKind.down {
+                            root.scrubbing-index = true;
+                            let idx = floor(clamp(self.mouse-y / max(1px, self.height), 0, 0.9999) * root.index-letters.length);
+                            jump-to-index(idx);
+                        }
+                        if event.kind == PointerEventKind.up {
+                            root.scrubbing-index = false;
+                        }
+                    }
+                    moved => {
+                        if root.scrubbing-index {
+                            let idx = floor(clamp(self.mouse-y / max(1px, self.height), 0, 0.9999) * root.index-letters.length);
+                            jump-to-index(idx);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Rectangle {
+        visible: root.index-visible && self.opacity > 0.001;
+        opacity: root.show-jump ? 1 : 0;
+        width: root.show-jump ? 54px : 44px; height: self.width;
+        animate opacity, width, height { duration: Motion.reduced ? 0ms : 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        x: parent.width - 65px - self.width / 2; y: (root.clear-height - self.height) / 2;
+        border-radius: min(14px, min(self.width, self.height) / 2);
+        background: #36272b;
+        Text { text: root.jumped-letter; color: PhoneColors.accent; font-size: 25px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    if (root.collection-view ? root.collections.length == 0 : root.tracks.length == 0): Text {
+        y: 0px; width: parent.width - 36px; height: root.clear-height;
+        text: root.empty-title; color: PhoneColors.muted; font-size: 14px;
+        horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
+    }
+}

@@ -25,7 +25,7 @@ jobs:
           CARGO_BUILD_JOBS: 2
         run: cargo build --locked --release --bin vey
       - name: Package Linux tarball and Debian package
-        run: bash scripts/build-linux.sh --skip-build
+        run: bash scripts/build/build-linux.sh --skip-build
       - name: Attach packages and SHA-256 files to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

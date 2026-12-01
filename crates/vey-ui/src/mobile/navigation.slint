@@ -1,0 +1,87 @@
+import { I18n } from "../../../../ui/shared/i18n.slint";
+import { Tokens } from "../../../../ui/shared/tokens.slint";
+import { Motion } from "../../../../ui/shared/motion.slint";
+import { PhoneColors } from "parts.slint";
+
+component NavigationTab inherits Rectangle {
+    in property <string> label;
+    in property <int> index;
+    in property <bool> selected;
+    in property <length> label-size;
+    callback activated();
+    horizontal-stretch: 1;
+    preferred-width: caption.preferred-width + 4px;
+    Rectangle {
+        x: 1px; y: 4px; width: max(0px, parent.width - 2px); height: parent.height - 8px;
+        border-radius: min(14px, min(self.width, self.height) / 2);
+        border-color: Tokens.focus-ring;
+        border-width: keys.has-focus ? 1px : 0px;
+        background: hit.pressed ? PhoneColors.pressed : transparent;
+        animate background { duration: Motion.reduced ? 0ms : 120ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+    caption := Text {
+        x: 2px; y: 0px; width: max(0px, parent.width - 4px); height: parent.height - 5px;
+        text: root.label; font-size: root.label-size; font-weight: 600;
+        color: root.selected ? PhoneColors.accent : PhoneColors.muted;
+        animate color { duration: Motion.reduced ? 0ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        horizontal-alignment: center; vertical-alignment: center;
+        wrap: word-wrap; overflow: elide;
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.activated(); return accept; }
+            reject
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.activated(); } }
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-index: root.index;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.activated(); }
+}
+
+export component PhonePrimaryTabs inherits Rectangle {
+    in property <int> current;
+    callback choose(int);
+    height: 44px;
+    min-width: 0px; preferred-width: 232px;
+    accessible-role: tab-list;
+    private property <length> tab-size: tabs.width < 160px ? 0.7143rem : 0.9286rem;
+    private property <length> indicator-cx: root.current == 0 ? t0.x + t0.width / 2 : root.current == 2 ? t2.x + t2.width / 2 : t1.x + t1.width / 2;
+    tabs := HorizontalLayout {
+        x: 0px; y: 0px;
+        width: min(root.width, root.preferred-width);
+        height: 100%;
+        spacing: 0px;
+        t0 := NavigationTab {
+            label: I18n.tr("Головна"); index: 0; selected: root.current == 0;
+            label-size: root.tab-size;
+            // Keep every tab tappable while leaving extra room for longer labels.
+            min-width: min(44px, tabs.width / 4);
+            activated => { root.choose(0); }
+        }
+        t1 := NavigationTab {
+            label: I18n.tr("Бібліотека"); index: 1; selected: root.current == 1;
+            label-size: root.tab-size;
+            min-width: min(44px, tabs.width / 4);
+            activated => { root.choose(1); }
+        }
+        t2 := NavigationTab {
+            label: I18n.tr("Плейлісти"); index: 2; selected: root.current == 2;
+            label-size: root.tab-size;
+            min-width: min(44px, tabs.width / 4);
+            activated => { root.choose(2); }
+        }
+    }
+    Rectangle {
+        width: 26px; height: 2.5px;
+        x: root.indicator-cx - self.width / 2;
+        y: parent.height - 3px;
+        border-radius: min(14px, min(self.width, self.height) / 2);
+        background: PhoneColors.accent;
+        animate x { duration: Motion.reduced ? 0ms : 250ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+}

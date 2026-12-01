@@ -79,7 +79,9 @@ view.addEventListener('braccato:lyrics-loaded', () => {
     const item = lyrics[index];
     if (!item) return;
     const translations = item.translations || {};
-    const language = ['uk','translation','en'].find(lang => translations[lang]) || Object.keys(translations)[0];
+    // Prefer the interface language: a hardcoded ['uk','en'] order rendered
+    // English for every non-Ukrainian UI even when a translation existed.
+    const language = [state.language, 'uk', 'translation', 'en'].find(lang => lang && translations[lang]) || Object.keys(translations)[0];
     const translation = translations[language] || item.translation?.text;
     if (translation) core.injectTranslation(document,line.lyricElement,translation,language || item.translation?.lang);
     const romanization = item.romanization || item.timedRomanization?.map((p:any)=>p.words).join('');
@@ -137,11 +139,14 @@ const cameraMoving = cameraPresentation.update(state.visible && state.mode !== '
   }
   if (state.visible && state.mode !== 'editor') paintNativeBackdrop(state.nativeBackdrop);
   const editing = state.mode === 'editor';
-  const optionsKey = JSON.stringify([state.rate, state.offset, state.passive, state.reduced]);
+  const stepScroll = state.scrollDuration === 0;
+  const optionsKey = JSON.stringify([state.rate, state.offset, state.passive, state.reduced, stepScroll]);
   if (optionsKey !== tickConfig) {
     tickConfig = optionsKey;
     view.tickOptions = { playbackRate: state.rate, lyricOffset: -state.offset / 1000,
-      passiveScrollEnabled: !!state.passive, eventCreationTime: -1, smoothScroll: !state.reduced };
+      // Passive auto-scroll is motion: honour reduced motion like every other
+      // animation, otherwise unsynced lyrics keep scrolling for the listener.
+      passiveScrollEnabled: !!state.passive && !state.reduced, eventCreationTime: -1, smoothScroll: !state.reduced && !stepScroll };
     tickOptionsUpdates++;
     lastTickTime = NaN;
   }
@@ -189,12 +194,33 @@ const cameraMoving = cameraPresentation.update(state.visible && state.mode !== '
       try {
         const data = typeof next.document === 'string' ? JSON.parse(next.document) : next.document;
         if (!data || !Array.isArray(data.lyrics)) throw Error('Invalid lyric document');
+        // Translation/romanization enrichment re-sends the same lines as a new
+        // document. Keep the listener's position when only enrichment changed;
+        // a real song change still restarts at the top.
+        const sameSong = lyrics.length === data.lyrics.length && lyrics.every(
+          (line: any, index: number) => {
+            const incoming = data.lyrics[index];
+            return (line?.words ?? line?.text) === (incoming?.words ?? incoming?.text)
+              && line?.startTimeMs === incoming?.startTimeMs;
+          });
+        const reading = sameSong && (!resume.hidden || state.timed === false);
+        const scrollTop = scroller.scrollTop;
+        const viewportTop = scroller.getBoundingClientRect().top;
+        const anchor = reading ? view.renderer?.lines.findIndex(
+          (line: any) => line.lyricElement.getBoundingClientRect().bottom > viewportTop) ?? -1 : -1;
+        const anchorTop = anchor >= 0 ? view.renderer.lines[anchor].lyricElement.getBoundingClientRect().top : 0;
         lyrics = data.lyrics;
         view.lyricsOptions = { loaderVisible: false, noLyrics: false, ...(data.options || {}) };
         view.lyrics = lyrics;
         documentKey = key;
         lastTickTime = NaN;
-        scroller.scrollTop = 0;
+        if (!sameSong) scroller.scrollTop = 0;
+        else if (reading) {
+          const line = view.renderer?.lines[anchor]?.lyricElement;
+          scroller.scrollTop = line
+            ? scroller.scrollTop + line.getBoundingClientRect().top - anchorTop : scrollTop;
+          view.renderer?.noteUserScroll();
+        }
       } catch (error) {
         send({type:'error',message:`Lyrics: ${String(error).slice(0,900)}`});
       }

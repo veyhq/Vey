@@ -1,0 +1,530 @@
+// Vey design-system components — design-side reference.
+//
+// Mirrors the shipped ui/controls.slint using DesignTokens. These components
+// are illustrative and are not compiled into the app. Keep the values equal to
+// the runtime controls so the reference stays honest.
+
+import { DesignTokens } from "tokens.slint";
+
+export component AppButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked();
+    height: DesignTokens.metric-control-lg;
+    min-width: 84px;
+    border-radius: DesignTokens.radius-pill;
+    border-width: self.primary ? 0px : 1px;
+    border-color: DesignTokens.alpha-24;
+    background: self.primary ? DesignTokens.brand-500 : transparent;
+    Text {
+        text: root.text;
+        x: 14px; y: 0px; width: root.width - 28px; height: root.height;
+        font-family: "Roboto";
+        font-size: 0.9286rem;
+        font-weight: self.primary ? 700 : 600;
+        color: root.primary ? DesignTokens.brand-ink : DesignTokens.ink-100;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus-scope.focus(); root.clicked(); }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: root.primary ? DesignTokens.brand-ink : DesignTokens.focus-ring;
+        border-radius: root.border-radius;
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+    width: DesignTokens.metric-control-xl;
+    height: DesignTokens.metric-control-xl;
+    border-radius: DesignTokens.radius-pill;
+    background: transparent;
+    Image {
+        source: root.icon;
+        width: 20px; height: 20px;
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        colorize: DesignTokens.ink-200;
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus-scope.focus(); root.clicked(); }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: DesignTokens.focus-ring;
+        border-radius: root.border-radius;
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: DesignTokens.metric-control-sm;
+    border-radius: DesignTokens.radius-pill;
+    background: self.selected ? DesignTokens.brand-500 : DesignTokens.neutral-150;
+    Text {
+        text: root.text;
+        x: 14px; y: 0px; width: root.width - 28px; height: root.height;
+        font-family: "Roboto";
+        font-size: 0.9286rem;
+        font-weight: 600;
+        color: root.selected ? DesignTokens.brand-ink : DesignTokens.ink-100;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus-scope.focus(); root.clicked(); }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: root.selected ? DesignTokens.brand-ink : DesignTokens.focus-ring;
+        border-radius: root.border-radius;
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    in property <bool> collapsed;
+    callback clicked();
+    height: DesignTokens.metric-control-xl;
+    border-radius: DesignTokens.radius-lg;
+    background: self.selected ? DesignTokens.primary-container : transparent;
+    Image {
+        source: root.icon;
+        x: root.collapsed ? (root.width - 20px) / 2 : 16px;
+        y: (root.height - self.height) / 2;
+        width: 20px; height: 20px;
+        colorize: root.selected ? DesignTokens.brand-300 : DesignTokens.ink-200;
+    }
+    Text {
+        text: root.text;
+        visible: !root.collapsed;
+        x: 52px; y: 0px; width: max(0px, root.width - 60px); height: root.height;
+        font-family: "Roboto";
+        font-size: 1rem;
+        font-weight: root.selected ? 700 : 500;
+        color: root.selected ? DesignTokens.brand-300 : DesignTokens.ink-150;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus-scope.focus(); root.clicked(); }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: DesignTokens.focus-ring;
+        border-radius: root.border-radius;
+    }
+}
+
+export component SectionLabel inherits Rectangle {
+    in property <string> text;
+    height: 44px;
+    Text {
+        text: root.text;
+        x: 12px; y: 0px; width: root.width - 24px; height: root.height;
+        font-family: "Roboto";
+        font-size: 0.9286rem;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        color: DesignTokens.ink-200;
+        vertical-alignment: bottom;
+        overflow: elide;
+    }
+}
+
+export component SettingsRow inherits Rectangle {
+    in property <string> text;
+    in property <string> detail;
+    in property <string> value;
+    callback clicked();
+    height: 56px;
+    border-radius: DesignTokens.radius-md;
+    background: transparent;
+    Text {
+        text: root.text;
+        x: 12px; y: 0px; width: root.width - 24px; height: root.height;
+        font-family: "Roboto";
+        font-size: 1.0714rem;
+        font-weight: 500;
+        color: DesignTokens.ink-100;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.value != "": Text {
+        text: root.value;
+        x: root.width - 12px - self.preferred-width;
+        y: 0px; height: root.height;
+        font-family: "Roboto";
+        font-size: 0.9286rem;
+        color: DesignTokens.ink-300;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+        overflow: elide;
+    }
+    if root.detail != "": Text {
+        text: root.detail;
+        x: 12px; y: root.height - 22px; width: root.width - 24px; height: 18px;
+        font-family: "Roboto";
+        font-size: 0.8571rem;
+        color: DesignTokens.ink-300;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus-scope.focus(); root.clicked(); }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: DesignTokens.focus-ring;
+        border-radius: root.border-radius;
+    }
+}
+
+export component SwitchRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    callback toggled();
+    height: 56px;
+    border-radius: DesignTokens.radius-md;
+    background: transparent;
+    Text {
+        text: root.text;
+        x: 12px; y: 0px; width: root.width - 80px; height: root.height;
+        font-family: "Roboto";
+        font-size: 1.0714rem;
+        font-weight: 500;
+        color: DesignTokens.ink-100;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Toggle {
+        checked: root.checked;
+        nested: true;
+        x: root.width - 52px; y: (root.height - self.height) / 2;
+        toggled => { root.toggled(); }
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus-scope.focus(); root.toggled(); }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: DesignTokens.focus-ring;
+        border-radius: root.border-radius;
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> nested: false;
+    callback toggled();
+    width: 40px;
+    height: 24px;
+    border-radius: DesignTokens.radius-md;
+    background: root.checked ? DesignTokens.brand-500 : DesignTokens.neutral-300;
+    Rectangle {
+        width: 18px; height: 18px; y: 3px;
+        x: root.checked ? root.width - self.width - 3px : 3px;
+        border-radius: 9px;
+        background: root.checked ? DesignTokens.brand-ink : DesignTokens.ink-150;
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        focus-on-tab-navigation: !root.nested;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus-scope.focus(); root.toggled(); }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: root.checked ? DesignTokens.brand-ink : DesignTokens.focus-ring;
+        border-radius: root.border-radius;
+    }
+}
+
+export component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    border-radius: DesignTokens.radius-md;
+    background: DesignTokens.neutral-150;
+    border-width: 1px;
+    border-color: DesignTokens.alpha-08;
+    Rectangle {
+        x: 12px; y: 12px; width: 80px; height: 80px;
+        border-radius: DesignTokens.radius-sm;
+        background: DesignTokens.neutral-300;
+    }
+    Text {
+        text: root.title;
+        x: 104px; y: 16px; width: root.width - 116px; height: 22px;
+        font-family: "Roboto";
+        font-size: 1rem;
+        font-weight: 600;
+        color: DesignTokens.ink-100;
+        overflow: elide;
+    }
+    Text {
+        text: root.subtitle;
+        x: 104px; y: 40px; width: root.width - 116px; height: 18px;
+        font-family: "Roboto";
+        font-size: 0.8571rem;
+        color: DesignTokens.ink-300;
+        overflow: elide;
+    }
+}
+
+export component SongRow inherits Rectangle {
+    in property <string> title;
+    in property <string> artist;
+    in property <string> duration;
+    in property <bool> current;
+    callback activated();
+    height: 72px;
+    border-radius: DesignTokens.radius-lg;
+    background: root.current ? DesignTokens.primary-container.with-alpha(0.5) : transparent;
+    Rectangle {
+        x: 10px; y: 10px; width: 52px; height: 52px;
+        border-radius: DesignTokens.radius-md;
+        background: DesignTokens.neutral-150;
+    }
+    Text {
+        text: root.title;
+        x: 76px; y: 14px; width: root.width - 180px; height: 22px;
+        font-family: "Roboto";
+        font-size: 1rem;
+        font-weight: 600;
+        color: root.current ? DesignTokens.brand-300 : DesignTokens.ink-100;
+        overflow: elide;
+    }
+    Text {
+        text: root.artist;
+        x: 76px; y: 40px; width: root.width - 180px; height: 18px;
+        font-family: "Roboto";
+        font-size: 0.8571rem;
+        color: DesignTokens.ink-300;
+        overflow: elide;
+    }
+    Text {
+        text: root.duration;
+        x: root.width - 52px; y: 0px; width: 42px; height: root.height;
+        font-family: "Roboto";
+        font-size: 0.8571rem;
+        color: DesignTokens.ink-300;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.activated();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus-scope.focus(); root.activated(); }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: DesignTokens.focus-ring;
+        border-radius: root.border-radius;
+    }
+}
+
+export component Transport inherits Rectangle {
+    in property <bool> playing;
+    callback clicked();
+    width: DesignTokens.metric-control-xl;
+    height: DesignTokens.metric-control-xl;
+    border-radius: self.width / 2;
+    background: DesignTokens.brand-500;
+    Image {
+        source: root.playing ? @image-url("../assets/icons/Pause.svg") : @image-url("../assets/icons/Play.svg");
+        width: 22px; height: 22px;
+        x: (root.width - self.width) / 2 + (root.playing ? 0px : 1px);
+        y: (root.height - self.height) / 2;
+        colorize: DesignTokens.brand-ink;
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { focus-scope.focus(); root.clicked(); }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: DesignTokens.brand-ink;
+        border-radius: root.border-radius;
+    }
+}
+
+export component SeekBar inherits Rectangle {
+    in property <float> position;
+    in property <float> duration;
+    callback seek(float);
+    height: DesignTokens.metric-control-xs;
+    Rectangle {
+        y: (root.height - self.height) / 2;
+        height: 6px;
+        width: 100%;
+        border-radius: DesignTokens.radius-xs;
+        background: DesignTokens.neutral-200;
+        Rectangle {
+            x: 0px; y: 0px;
+            width: parent.width * (root.duration > 0 ? clamp(root.position / root.duration, 0, 1) : 0);
+            height: 100%;
+            border-radius: DesignTokens.radius-xs;
+            background: DesignTokens.brand-500;
+        }
+    }
+    Rectangle {
+        x: (root.width - self.width) * (root.duration > 0 ? clamp(root.position / root.duration, 0, 1) : 0);
+        y: (root.height - self.height) / 2;
+        width: 12px; height: 12px;
+        border-radius: self.width / 2;
+        background: DesignTokens.brand-ink;
+        border-width: 2px;
+        border-color: DesignTokens.brand-300;
+    }
+    focus-scope := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow {
+                root.seek(max(0, root.position - 5));
+                return accept;
+            }
+            if event.text == Key.RightArrow {
+                root.seek(min(root.duration, root.position + 5));
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            focus-scope.focus();
+            if root.duration > 0 {
+                root.seek(clamp(self.mouse-x / self.width, 0, 1) * root.duration);
+            }
+        }
+    }
+    if focus-scope.has-focus: Rectangle {
+        width: 100%; height: 100%;
+        background: transparent; border-width: 2px;
+        border-color: DesignTokens.focus-ring;
+        border-radius: DesignTokens.radius-xs;
+    }
+}

@@ -1,0 +1,44 @@
+import { SettingsRow } from "controls.slint";
+import { I18n } from "i18n.slint";
+
+export global LibraryChoices {
+    out property <[string]> sorts: [
+        I18n.tr("За виконавцем"), I18n.tr("За назвою"), I18n.tr("За альбомом"),
+        I18n.tr("За тривалістю"), I18n.tr("За джерелом"), I18n.tr("Нещодавно прослухане"),
+    ];
+    out property <[string]> filters: [
+        I18n.tr("Усі композиції"), I18n.tr("Локальні файли"), I18n.tr("Завантажені"),
+        I18n.tr("Сподобались"), I18n.tr("Відсутні файли"), I18n.tr("Приховані"),
+    ];
+}
+
+export component MenuRow inherits SettingsRow {
+    height: root.detail == "" ? 48px : 54px;
+    border-radius: 12px;
+    chevron: false;
+}
+
+export component TrackActions inherits VerticalLayout {
+    in property <bool> missing;
+    in property <bool> can-move-up;
+    in property <bool> can-move-down;
+    in property <bool> can-remove;
+    in property <string> origin;
+    callback action(string);
+
+    MenuRow { text: I18n.tr("Перемкнути вподобання"); icon: @image-url("../../assets/icons/Heart.svg"); clicked => { root.action("like"); } }
+    MenuRow { text: I18n.tr("Відтворити наступним"); icon: @image-url("../../assets/icons/SkipForward.svg"); clicked => { root.action("next"); } }
+    MenuRow { text: I18n.tr("Додати до черги"); icon: @image-url("../../assets/icons/ListMusic.svg"); clicked => { root.action("queue"); } }
+    MenuRow { text: I18n.tr("Додати до плейлиста"); icon: @image-url("../../assets/icons/Plus.svg"); clicked => { root.action("playlist"); } }
+    MenuRow { text: I18n.tr("Завантажити"); icon: @image-url("../../assets/icons/Download.svg"); clicked => { root.action("download"); } }
+    if root.can-move-up: MenuRow { text: I18n.tr("Перемістити вище"); icon: @image-url("../../assets/icons/ChevronUp.svg"); clicked => { root.action("up"); } }
+    if root.can-move-down: MenuRow { text: I18n.tr("Перемістити нижче"); icon: @image-url("../../assets/icons/ChevronDown.svg"); clicked => { root.action("down"); } }
+    if root.missing: MenuRow { text: I18n.tr("Знайти відсутній файл"); icon: @image-url("../../assets/icons/LocalFile.svg"); clicked => { root.action("relink"); } }
+    if root.can-remove: MenuRow {
+        text: root.origin == "queue" ? I18n.tr("Прибрати з черги")
+            : root.origin == "playlist" ? I18n.tr("Прибрати з плейлиста")
+            : I18n.tr("Прибрати з бібліотеки");
+        icon: @image-url("../../assets/icons/X.svg");
+        clicked => { root.action("remove"); }
+    }
+}

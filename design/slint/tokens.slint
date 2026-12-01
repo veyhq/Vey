@@ -1,0 +1,118 @@
+// Vey design tokens — design-side mirror.
+//
+// Source of truth: assets/design-tokens.json
+// Runtime copies:  ui/tokens.slint (native) and assets/design-tokens.css (web)
+// Checked by:      src/design_tokens.rs
+//
+// This file is a design reference and is not compiled into the app. Keep the
+// values equal to the JSON. Regenerate the preview with
+// `pwsh design/scripts/bootstrap.ps1 -Tokens`.
+
+export global DesignTokens {
+    // Neutral ramp
+    in-out property <color> neutral-0: #101110;
+    in-out property <color> neutral-50: #161716;
+    in-out property <color> neutral-100: #1e1f1e;
+    in-out property <color> neutral-150: #292a28;
+    in-out property <color> neutral-200: #363734;
+    in-out property <color> neutral-300: #4d4e4b;
+
+    // Ink ramp
+    in-out property <color> ink-100: #f0f0ef;
+    in-out property <color> ink-150: #d4d5d3;
+    in-out property <color> ink-200: #bdbeba;
+    in-out property <color> ink-300: #a3a5a1;
+
+    // Brand ramp
+    in-out property <color> brand-300: #d4edaf;
+    in-out property <color> brand-500: #bfdc96;
+    in-out property <color> brand-600: #8da970;
+    in-out property <color> brand-ink: #172508;
+
+    // Containers
+    in-out property <color> primary-container: #303528;
+    in-out property <color> secondary-container: #292a28;
+    in-out property <color> tertiary-container: #292a28;
+
+    // Status
+    in-out property <color> status-ok: #34d399;
+    in-out property <color> status-warn: #fbbf24;
+    in-out property <color> status-danger: #f87171;
+
+    // Keyboard focus indicator
+    in-out property <color> focus-ring: #d4edaf;
+
+    // Alpha ladder
+    in-out property <color> alpha-04: rgba(255, 255, 255, 0.04);
+    in-out property <color> alpha-06: rgba(255, 255, 255, 0.06);
+    in-out property <color> alpha-08: rgba(255, 255, 255, 0.08);
+    in-out property <color> alpha-12: rgba(255, 255, 255, 0.12);
+    in-out property <color> alpha-16: rgba(255, 255, 255, 0.16);
+    in-out property <color> alpha-24: rgba(255, 255, 255, 0.24);
+    in-out property <color> alpha-40: rgba(255, 255, 255, 0.4);
+    in-out property <color> alpha-60: rgba(255, 255, 255, 0.6);
+    in-out property <color> brand-alpha-08: rgba(191, 220, 150, 0.08);
+    in-out property <color> brand-alpha-16: rgba(191, 220, 150, 0.16);
+    in-out property <color> brand-alpha-32: rgba(191, 220, 150, 0.32);
+    in-out property <color> brand-alpha-48: rgba(191, 220, 150, 0.48);
+    in-out property <color> danger-alpha-40: rgba(248, 113, 113, 0.4);
+    in-out property <color> scrim: rgba(8, 8, 12, 0.9);
+
+    // Type scale (px). The shipped UI derives rem values from this baseline.
+    out property <length> font-micro: 11px;
+    out property <length> font-xs: 12px;
+    out property <length> font-sm: 13px;
+    out property <length> font-md: 14px;
+    out property <length> font-card: 15px;
+    out property <length> font-lg: 16px;
+    out property <length> font-xl: 20px;
+    out property <length> font-2xl: 24px;
+    out property <length> font-3xl: 28px;
+
+    // Space scale
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-5: 20px;
+    out property <length> space-6: 24px;
+    out property <length> space-8: 32px;
+    out property <length> space-10: 48px;
+
+    // Radii
+    out property <length> radius-xs: 4px;
+    out property <length> radius-sm: 8px;
+    out property <length> radius-md: 12px;
+    out property <length> radius-lg: 16px;
+    out property <length> radius-pill: 999px;
+
+    // Motion
+    out property <duration> duration-fast: 120ms;
+    out property <duration> duration-base: 180ms;
+    out property <duration> duration-slow: 280ms;
+
+    // Metrics
+    out property <length> metric-sidebar-width: 240px;
+    out property <length> metric-sidebar-rail: 72px;
+    out property <length> metric-topbar-height: 64px;
+    out property <length> metric-player-height: 72px;
+    out property <length> metric-control-2xs: 24px;
+    out property <length> metric-control-xs: 28px;
+    out property <length> metric-control-sm: 32px;
+    out property <length> metric-control-md: 36px;
+    out property <length> metric-control-lg: 40px;
+    out property <length> metric-control-xl: 44px;
+}
+
+// Easing family (not a Slint property; use literally in animate blocks):
+//   standard: cubic-bezier(0.2, 0, 0, 1)
+//   out:      cubic-bezier(0.16, 1, 0.3, 1)
+//   travel:   cubic-bezier(0.45, 0, 0.55, 1)
+//
+// Elevation:
+//   pop: 0 12px 32px rgba(0, 0, 0, 0.55)
+//   art: 0 16px 48px rgba(0, 0, 0, 0.6)
+//
+// Font families:
+//   ui:  "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif
+//   mono: "DM Mono", ui-monospace, monospace

@@ -1,0 +1,15 @@
+import { Motion } from "motion.slint";
+import { Tokens } from "tokens.slint";
+
+// A paint-only layer: the control beneath keeps its hit area and tab stop.
+export component Gloss inherits Rectangle {
+    in property <bool> hovered;
+    in property <bool> focused;
+    in property <bool> pressed;
+    in property <bool> light-base;
+    opacity: root.pressed ? 1 : root.focused ? 0.92 : root.hovered ? 0.52 : 0;
+    background: root.light-base
+        ? @linear-gradient(180deg, #ffffff76 0%, #ffffff1a 46%, #10152240 100%)
+        : @linear-gradient(180deg, Tokens.brand-300.with-alpha(0.42) 0%, Tokens.brand-300.with-alpha(0.20) 48%, Tokens.brand-500.with-alpha(0.13) 100%);
+    animate opacity { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+}

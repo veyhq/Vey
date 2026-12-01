@@ -37,6 +37,7 @@ Unreadable state is copied to a timestamped backup before recovery.
 
 ## Latest release
 
+Vey 0.1.50 reworks library navigation and adds a true black background, rounded surfaces, and an Android paused-playback notification fix.
 Version 0.1.40 keeps lyric credits and the manual time offset in the tools menu.
 Version 0.1.39 adds adjustable lyric spacing for romanization and translations.
 Version 0.1.38 adds system media controls for desktop, Android and browser playback.
@@ -51,7 +52,7 @@ improvements remain included. See [release notes](docs/RELEASE.md),
 [lyric controls](docs/LYRICS-PREFERENCES.md), [theme presets](docs/LYRIC-THEMES.md)
 and [account/import setup](docs/MUSIC-ACCOUNTS.md).
 
-Vey 0.1.49 provides a Windows x64 ZIP and Android ARM64/x86_64 APKs. See
+Vey 0.1.50 targets Windows x64, Android ARM64/x86_64, Web, Linux and macOS. See
 [GitHub Releases](https://github.com/superstilist/Vey/releases) for downloads,
 including earlier Linux, macOS and Web builds. Linux targets Mint 22/Ubuntu 24.04+
 (glibc 2.39). See

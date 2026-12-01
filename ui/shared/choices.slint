@@ -1,0 +1,161 @@
+import { ScrollView } from "std-widgets.slint";
+import { Motion } from "motion.slint";
+import { Tokens } from "tokens.slint";
+import { TouchStyle } from "controls.slint";
+
+component ChoiceFeedback inherits Rectangle {
+    in property <bool> hovered;
+    in property <bool> pressed;
+    background: Tokens.ink-100;
+    opacity: root.pressed ? 0.12 : root.hovered ? 0.06 : 0;
+    animate opacity { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+}
+
+export component ComboBox inherits Rectangle {
+    in property <[string]> model;
+    in property <bool> enabled: true;
+    in-out property <int> current-index;
+    out property <string> current-value: root.current-index >= 0 && root.current-index < root.model.length ? root.model[root.current-index] : "";
+    callback selected(string);
+    private property <bool> can-select: root.enabled && root.model.length > 0;
+    private property <length> row-height: Tokens.metric-control-xl;
+    // Five full touch rows still fit the app's 240px short viewport.
+    private property <int> visible-rows: min(5, root.model.length);
+
+    min-width: 0px;
+    preferred-height: Tokens.metric-control-lg;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    border-radius: Tokens.radius-lg;
+    background: Tokens.neutral-150;
+    opacity: root.can-select ? 1 : 0.55;
+    forward-focus: keys;
+
+    function choose(index: int) {
+        if root.enabled && index >= 0 && index < root.model.length {
+            root.current-index = index;
+            root.selected(root.model[index]);
+        }
+    }
+    function open() {
+        if root.can-select && !menu.is-open {
+            keys.focus();
+            menu.show();
+        }
+    }
+
+    ChoiceFeedback {
+        border-radius: root.border-radius;
+        hovered: root.can-select && trigger-hit.has-hover;
+        pressed: trigger-hit.pressed;
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space-3; padding-right: Tokens.space-3; spacing: Tokens.space-2;
+        Text {
+            text: root.current-value; color: Tokens.ink-100; font-size: 1rem; font-weight: 500;
+            overflow: elide; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px;
+            accessible-role: none;
+        }
+        VerticalLayout {
+            width: 16px; alignment: center;
+            Image {
+                source: menu.is-open ? @image-url("../../assets/icons/ChevronUp.svg") : @image-url("../../assets/icons/ChevronDown.svg");
+                colorize: menu.is-open ? Tokens.brand-300 : Tokens.ink-200;
+                width: 16px; height: 16px; accessible-role: none;
+            }
+        }
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: keys.has-focus ? 2px : 0px;
+        border-color: keys.has-focus ? Tokens.focus-ring : transparent;
+    }
+    keys := FocusScope {
+        width: 100%; height: 100%; enabled: root.can-select; focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return { root.open(); return accept; }
+            if event.text == Key.DownArrow { root.choose(min(root.current-index + 1, root.model.length - 1)); return accept; }
+            if event.text == Key.UpArrow { root.choose(max(root.current-index - 1, 0)); return accept; }
+            reject
+        }
+    }
+    trigger-hit := TouchArea { enabled: root.can-select; mouse-cursor: pointer; clicked => { root.open(); } }
+    accessible-role: combobox;
+    accessible-enabled: root.can-select;
+    accessible-expandable: true;
+    accessible-expanded: menu.is-open;
+    accessible-value: root.current-value;
+    accessible-action-expand => { root.open(); }
+
+    menu := PopupWindow {
+        x: 0px; y: root.height + Tokens.space-1;
+        width: max(root.width, 160px);
+        height: root.visible-rows * root.row-height + 2 * Tokens.space-1;
+        close-policy: close-on-click-outside;
+        forward-focus: menu-keys;
+        Rectangle {
+            background: Tokens.neutral-150; border-radius: Tokens.radius-lg;
+            border-width: 0px; border-color: transparent;
+            clip: true;
+            menu-keys := FocusScope {
+                width: 100%; height: 100%;
+                key-pressed(event) => {
+                    if event.text == Key.Escape || event.text == Key.Back || event.text == Key.Return || event.text == Key.Space {
+                        menu.close(); keys.focus(); return accept;
+                    }
+                    if root.can-select && (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                        let index = clamp(root.current-index + (event.text == Key.DownArrow ? 1 : -1), 0, root.model.length - 1);
+                        root.choose(index);
+                        let top = index * root.row-height;
+                        rows.content-y = clamp(rows.content-y, rows.visible-height - top - root.row-height, -top);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            rows := ScrollView {
+                x: Tokens.space-1; y: Tokens.space-1;
+                width: parent.width - 2 * self.x; height: parent.height - 2 * self.y;
+                content-width: self.visible-width; content-height: root.model.length * root.row-height;
+                content-y: -clamp(root.current-index - root.visible-rows + 1, 0, root.model.length - root.visible-rows) * root.row-height;
+                horizontal-scrollbar-policy: always-off;
+                accessible-role: list;
+                for item[index] in root.model: option := Rectangle {
+                    property <bool> active: index == root.current-index;
+                    x: 0px; y: index * root.row-height;
+                    width: rows.visible-width - (root.model.length > root.visible-rows ? Tokens.space-4 : 0px);
+                    height: root.row-height;
+                    border-radius: Tokens.radius-md;
+                    Rectangle {
+                        border-radius: option.border-radius;
+                        background: Tokens.primary-container;
+                        opacity: option.active ? 1 : 0;
+                        animate opacity { duration: Motion.feedback; easing: ease-out; }
+                    }
+                    ChoiceFeedback { border-radius: option.border-radius; hovered: row-hit.has-hover; pressed: row-hit.pressed; }
+                    HorizontalLayout {
+                        padding-left: Tokens.space-3; padding-right: Tokens.space-3; spacing: Tokens.space-2;
+                        Text {
+                            text: item; color: Tokens.ink-100; font-size: 1rem; overflow: elide;
+                            min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; accessible-role: none;
+                        }
+                        VerticalLayout {
+                            width: 16px; alignment: center;
+                            Image {
+                                source: @image-url("../../assets/icons/Check.svg"); colorize: Tokens.brand-300;
+                                width: 16px; height: 16px; opacity: option.active ? 1 : 0; accessible-role: none;
+                                animate opacity { duration: Motion.feedback; easing: ease-out; }
+                            }
+                        }
+                    }
+                    row-hit := TouchArea { enabled: root.can-select; mouse-cursor: pointer; clicked => { root.choose(index); menu.close(); keys.focus(); } }
+                    accessible-role: list-item;
+                    accessible-label: item;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: option.active;
+                    accessible-action-default => { root.choose(index); menu.close(); keys.focus(); }
+                }
+            }
+        }
+    }
+}

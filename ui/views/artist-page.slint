@@ -1,0 +1,301 @@
+import { ScrollView } from "std-widgets.slint";
+import { Action } from "../shared/controls.slint";
+import { I18n } from "../shared/i18n.slint";
+import { Motion } from "../shared/motion.slint";
+import { Tokens } from "../shared/tokens.slint";
+import { HomeFeed, HomeShelfRow } from "home-feed.slint";
+
+component HeroPill inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> solid;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 40px;
+    min-width: content.preferred-width + 28px;
+    border-radius: 20px;
+    opacity: root.enabled ? 1 : 0.45;
+    background: transparent;
+    body := Rectangle {
+        x: hit.pressed ? 2px : 0px;
+        y: hit.pressed ? 2px : 0px;
+        width: root.width - (hit.pressed ? 4px : 0px);
+        height: root.height - (hit.pressed ? 4px : 0px);
+        border-radius: self.height / 2;
+        border-width: 0px;
+        border-color: transparent;
+        background: root.solid
+            ? (hit.pressed ? #d8d8dc : hit.has-hover ? #ececef : #ffffff)
+            : (hit.pressed ? #ffffff36 : hit.has-hover ? #ffffff28 : #ffffff1a);
+        animate x, y, width, height { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        content := HorizontalLayout {
+            padding-left: 16px; padding-right: 18px; spacing: 8px; alignment: center;
+            if root.icon.width > 0: VerticalLayout {
+                width: 18px; alignment: center;
+                Image {
+                    source: root.icon; width: 18px; height: 18px;
+                    colorize: root.solid ? #0d0e11 : #ffffff;
+                }
+            }
+            Text {
+                text: root.text;
+                color: root.solid ? #0d0e11 : #ffffff;
+                font-size: 0.9286rem; font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled; focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    if keys.has-focus: Rectangle {
+        width: 100%; height: 100%; border-radius: 20px;
+        border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
+    }
+    hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-label: root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+}
+
+// Full-bleed YouTube Music + One UI artist page shell.
+// Top songs sit in `@children` directly below the hero, followed by release shelves and bio.
+export component ArtistPageShell inherits ScrollView {
+    in property <string> artist-name;
+    in property <string> subtitle;
+    in property <string> description;
+    in-out property <bool> description-expanded;
+    in-out property <bool> show-all-songs;
+    in property <image> banner;
+    in property <int> track-count;
+    in property <[HomeShelfRow]> shelves;
+    in property <string> current-key;
+    in property <bool> mobile;
+    in property <bool> tablet;
+    in property <length> bottom-inset: 36px;
+    in property <string> back-label;
+    callback back();
+    callback shuffle();
+    callback play-all();
+    callback queue-all();
+    callback open-item(string, string);
+    callback play-shelf(string);
+
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.width;
+    content-height: page-body.preferred-height;
+
+    page-body := VerticalLayout {
+        width: root.width;
+        spacing: root.mobile ? 18px : 26px;
+        padding-bottom: root.bottom-inset;
+
+        // 1. Full-bleed banner hero with bottom-left typography & pill controls
+        Rectangle {
+            height: root.mobile ? 268px : 336px;
+            border-radius: root.mobile ? 22px : 26px;
+            clip: true;
+            background: Tokens.neutral-100;
+
+            if root.banner.width == 0: Rectangle {
+                width: 100%; height: 100%;
+                background: @linear-gradient(135deg, Tokens.primary-container 0%, Tokens.neutral-100 55%, Tokens.neutral-0 100%);
+                Image {
+                    source: @image-url("../../assets/icons/User.svg");
+                    width: root.mobile ? 64px : 92px; height: self.width;
+                    x: parent.width - self.width - (root.mobile ? 28px : 56px);
+                    y: (parent.height - self.height) / 2 - 12px;
+                    colorize: Tokens.ink-100.with-alpha(0.14);
+                }
+            }
+            if root.banner.width > 0: Image {
+                source: root.banner;
+                width: 100%; height: 100%;
+                image-fit: cover;
+            }
+            // Top subtle scrim for back button readability
+            Rectangle {
+                x: 0px; y: 0px; width: 100%; height: 84px;
+                background: @linear-gradient(180deg, #00000080 0%, #00000000 100%);
+            }
+            // Bottom-left cinematic fade into true dark surface (YT Music style)
+            Rectangle {
+                x: 0px; y: parent.height * 0.22; width: 100%; height: parent.height * 0.78;
+                background: @linear-gradient(180deg, #00000000 0%, #00000078 46%, #000000d9 78%, Tokens.neutral-0 100%);
+            }
+            Rectangle {
+                x: 0px; y: 0px; width: parent.width * 0.65; height: 100%;
+                background: @linear-gradient(90deg, #00000070 0%, #00000000 100%);
+            }
+
+            // Back button (floating translucent circle)
+            Rectangle {
+                x: root.mobile ? 12px : 18px; y: root.mobile ? 12px : 18px;
+                width: 40px; height: 40px; border-radius: 20px;
+                background: back-hit.pressed ? #000000b8 : back-hit.has-hover ? #00000090 : #00000066;
+                animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                Image {
+                    source: @image-url("../../assets/icons/ChevronLeft.svg");
+                    width: 20px; height: 20px; x: 10px; y: 10px; colorize: #ffffff;
+                }
+                back-hit := TouchArea { mouse-cursor: pointer; clicked => { root.back(); } }
+                accessible-role: button;
+                accessible-label: root.back-label == "" ? I18n.tr("Назад") : root.back-label;
+                accessible-action-default => { root.back(); }
+            }
+
+            // Bottom hero content: Artist Name, Monthly listeners / subs, Pill actions
+            VerticalLayout {
+                x: root.mobile ? 16px : 28px;
+                y: parent.height - self.preferred-height - (root.mobile ? 16px : 24px);
+                width: max(0px, parent.width - (root.mobile ? 32px : 56px));
+                spacing: root.mobile ? 8px : 12px;
+
+                Text {
+                    text: root.artist-name;
+                    color: #ffffff;
+                    font-size: root.mobile ? 1.8571rem : 3rem;
+                    font-weight: 800;
+                    overflow: elide;
+                }
+                if root.subtitle != "" || root.track-count > 0: Text {
+                    text: root.subtitle != ""
+                        ? root.subtitle
+                        : I18n.np(root.track-count, "композиція", "композиції", "композицій");
+                    color: #ffffffcc;
+                    font-size: root.mobile ? 0.8571rem : 0.95rem;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    padding-top: 2px;
+                    spacing: root.mobile ? 8px : 10px;
+                    alignment: start;
+                    HeroPill {
+                        text: I18n.tr("Перемішати");
+                        icon: @image-url("../../assets/icons/Shuffle.svg");
+                        solid: true;
+                        enabled: root.track-count > 0;
+                        clicked => { root.shuffle(); }
+                    }
+                    HeroPill {
+                        text: I18n.tr("Мікс");
+                        icon: @image-url("../../assets/icons/Radio.svg");
+                        solid: !root.mobile;
+                        enabled: root.track-count > 0;
+                        clicked => { root.play-all(); }
+                    }
+                    if !root.mobile: HeroPill {
+                        text: I18n.tr("До черги");
+                        icon: @image-url("../../assets/icons/ListMusic.svg");
+                        solid: false;
+                        enabled: root.track-count > 0;
+                        clicked => { root.queue-all(); }
+                    }
+                }
+            }
+        }
+
+        // 2. Top Songs section (rendered via @children so each shell uses its native row component)
+        VerticalLayout {
+            spacing: root.track-count > 0 ? (root.mobile ? 8px : 12px) : 0px;
+            padding-left: root.mobile ? 4px : 6px;
+            padding-right: root.mobile ? 4px : 6px;
+            if root.track-count > 0: HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: I18n.tr("Найпопулярніші пісні");
+                    color: Tokens.ink-100;
+                    font-size: root.mobile ? 1.3571rem : 1.7143rem;
+                    font-weight: 700;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                spacing: root.mobile ? 2px : 4px;
+                @children
+            }
+            if root.track-count > 5: HorizontalLayout {
+                alignment: start;
+                padding-top: 4px;
+                Action {
+                    text: root.show-all-songs ? I18n.tr("Згорнути") : I18n.tr("Показати все");
+                    outlined: true;
+                    comfortable: root.mobile;
+                    clicked => { root.show-all-songs = !root.show-all-songs; }
+                }
+            }
+        }
+
+        // 3. Albums, Singles & EPs, Videos, Artist Playlists, Similar Artists shelves
+        if root.shelves.length > 0: Rectangle {
+            height: artist-shelves.preferred-height;
+            artist-shelves := HomeFeed {
+                x: root.mobile ? 4px : 6px;
+                width: max(0px, parent.width - (root.mobile ? 8px : 12px));
+                shelves: root.shelves;
+                compact: true;
+                mobile: root.mobile;
+                tablet: root.tablet;
+                current-key: root.current-key;
+                open-item(shelf, key) => { root.open-item(shelf, key); }
+                play-shelf(key) => { root.play-shelf(key); }
+            }
+        }
+
+        // 4. About artist bio (collapsible, unobtrusive at bottom)
+        if root.description != "": Rectangle {
+            border-radius: 18px;
+            background: Tokens.neutral-100;
+            VerticalLayout {
+                padding: root.mobile ? 14px : 18px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: I18n.tr("Про виконавця");
+                        color: Tokens.ink-100;
+                        font-size: root.mobile ? 1rem : 1.1429rem;
+                        font-weight: 700;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: bio-btn-txt.preferred-width + 14px; height: 28px; border-radius: 14px;
+                        background: bio-btn-hit.pressed ? Tokens.ink-100.with-alpha(0.14) : bio-btn-hit.has-hover ? Tokens.ink-100.with-alpha(0.08) : transparent;
+                        animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        bio-btn-txt := Text {
+                            text: root.description-expanded ? I18n.tr("Згорнути") : I18n.tr("Показати більше");
+                            color: Tokens.brand-300; font-size: 0.8571rem; font-weight: 600;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        bio-btn-hit := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.description-expanded = !root.description-expanded; }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: root.description-expanded ? bio-txt.preferred-height : min(bio-txt.preferred-height, 60px);
+                    animate height { duration: Motion.panel; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    clip: true;
+                    bio-txt := Text {
+                        width: parent.width;
+                        text: root.description;
+                        color: Tokens.ink-200;
+                        font-size: 0.9286rem;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

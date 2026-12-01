@@ -1,0 +1,61 @@
+// Generated from assets/design-tokens.json.
+import { PlayerTheme } from "../theme/player-theme.slint";
+export global Tokens {
+    in-out property <color> neutral-0: #000000;
+    in-out property <color> neutral-50: #050505;
+    in-out property <color> neutral-100: #0a0a0a;
+    in-out property <color> neutral-150: #111111;
+    in-out property <color> neutral-200: #1b1b1b;
+    in-out property <color> neutral-300: #2a2a2a;
+    in-out property <color> ink-100: #f5f5f5;
+    in-out property <color> ink-150: #dddddd;
+    in-out property <color> ink-200: #bdbdbd;
+    in-out property <color> ink-300: #999999;
+    in-out property <color> brand-300: #75b4ff;
+    in-out property <color> brand-500: #3b82f6;
+    in-out property <color> brand-600: #2563eb;
+    in-out property <color> brand-ink: #000000;
+    in-out property <color> primary-container: #0d1b2a;
+    in-out property <color> secondary-container: #111111;
+    in-out property <color> tertiary-container: #141820;
+    out property <color> status-ok: #34d399;
+    out property <color> status-warn: #fbbf24;
+    out property <color> status-danger: #f87171;
+    // Keyboard focus indicator. Kept in the brand ramp so it reads on every
+    // surface in the dark theme.
+    in-out property <color> focus-ring: #75b4ff;
+    // Type scale in px. Kept as a plain scale because rem is not allowed in a
+    // global; the UI uses rem values derived from the 14px baseline instead.
+    out property <length> font-micro: 11px;
+    out property <length> font-xs: 12px;
+    out property <length> font-sm: 13px;
+    out property <length> font-md: 14px;
+    out property <length> font-card: 15px;
+    out property <length> font-lg: 16px;
+    out property <length> font-xl: 20px;
+    out property <length> font-2xl: 24px;
+    out property <length> font-3xl: 28px;
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-5: 20px;
+    out property <length> space-6: 24px;
+    out property <length> space-8: 32px;
+    out property <length> space-10: 48px;
+    out property <length> radius-xs: 4px;
+    out property <length> radius-sm: 8px;
+    out property <length> radius-md: 12px;
+    out property <length> radius-lg: 16px;
+    out property <length> radius-pill: PlayerTheme.control-corner * 1px;
+    out property <length> metric-sidebar-width: 240px;
+    out property <length> metric-sidebar-rail: 72px;
+    out property <length> metric-topbar-height: 64px;
+    out property <length> metric-player-height: 80px;
+    out property <length> metric-control-2xs: 24px;
+    out property <length> metric-control-xs: 28px;
+    out property <length> metric-control-sm: 32px;
+    out property <length> metric-control-md: 36px;
+    out property <length> metric-control-lg: 40px;
+    out property <length> metric-control-xl: 44px;
+}

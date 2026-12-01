@@ -1,0 +1,1092 @@
+use super::*;
+pub(super) fn base(value: &str) -> Result<String, String> {
+    let u = reqwest::Url::parse(value.trim()).map_err(|_| "Укажіть адресу API Vey".to_string())?;
+    let local = matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    if (u.scheme() != "https" && !(local && u.scheme() == "http"))
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.query().is_some()
+        || u.fragment().is_some()
+    {
+        return Err("Потрібна HTTPS-адреса API без паролів і параметрів".into());
+    }
+    Ok(u.as_str().trim_end_matches('/').to_string())
+}
+pub(crate) fn recommendation_catalog_base() -> Option<String> {
+    let session = load_session();
+    let api = if session.api.trim().is_empty() {
+        "https://vey.superstilist.workers.dev"
+    } else {
+        session.api.trim()
+    };
+    base(api).ok()
+}
+pub(super) async fn request(
+    s: &Session,
+    path: &str,
+    method: &str,
+    body: Option<Value>,
+) -> Result<Value, String> {
+    let url = format!("{}/vey/{}", base(&s.api)?, path);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(45))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| "Не вдалося створити запит".to_string())?;
+        let mut req = client.request(
+            method.parse().map_err(|_| "Невідомий запит".to_string())?,
+            url,
+        );
+        if !s.token.is_empty() {
+            req = req.bearer_auth(&s.token);
+        }
+        if let Some(data) = body {
+            req = req.json(&data);
+        }
+        let mut response = req
+            .send()
+            .await
+            .map_err(|e| format!("Помилка мережі: {}", e.without_url()))?;
+        let status = response.status().as_u16();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| "Відповідь API перервана".to_string())?
+        {
+            if bytes.len() + chunk.len() > 2 * 1024 * 1024 {
+                return Err("Відповідь API завелика".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let data: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| format!("API повернув помилкову відповідь ({status})"))?;
+        if status == 401 && !s.token.is_empty() {
+            return Err("Сесія завершилася. Увійдіть знову.".into());
+        }
+        if status == 400
+            && path == "oauth/token"
+            && matches!(
+                data["error"].as_str(),
+                Some("authorization_pending" | "slow_down")
+            )
+        {
+            return Ok(data);
+        }
+        if status >= 300 {
+            if let Some(description) = data["error_description"].as_str() {
+                return Err(description.into());
+            }
+            return Err(data["error"]["message"]
+                .as_str()
+                .unwrap_or("Запит відхилено")
+                .to_string());
+        }
+        Ok(data)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let data = wasm_bindgen_futures::JsFuture::from(browser_request(
+            &url,
+            method,
+            &s.token,
+            &body.map(|b| b.to_string()).unwrap_or_default(),
+        ))
+        .await
+        .map_err(|e| e.as_string().unwrap_or_else(|| "Помилка мережі".into()))?;
+        serde_json::from_str(&data.as_string().unwrap_or_default())
+            .map_err(|_| "Некоректна відповідь API".into())
+    }
+}
+pub(super) async fn request_binary_json(
+    s: &Session,
+    path: &str,
+    content_type: &str,
+    bytes: &[u8],
+) -> Result<Value, String> {
+    if bytes.is_empty() || bytes.len() > 2 * 1024 * 1024 {
+        return Err("Аватар має бути розміром до 2 MiB".into());
+    }
+    let url = format!("{}/vey/{}", base(&s.api)?, path);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(45))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| "Не вдалося створити запит".to_string())?;
+        let mut req = client
+            .put(url)
+            .header(reqwest::header::CONTENT_TYPE, content_type);
+        if !s.token.is_empty() {
+            req = req.bearer_auth(&s.token);
+        }
+        let response = req
+            .body(bytes.to_vec())
+            .send()
+            .await
+            .map_err(|e| format!("Помилка мережі: {}", e.without_url()))?;
+        let status = response.status().as_u16();
+        let body = response
+            .bytes()
+            .await
+            .map_err(|_| "Відповідь API перервана".to_string())?;
+        if body.len() > 2 * 1024 * 1024 {
+            return Err("Відповідь API завелика".into());
+        }
+        let data: Value = serde_json::from_slice(&body)
+            .map_err(|_| format!("API повернув помилкову відповідь ({status})"))?;
+        if status == 401 {
+            return Err("Сесія завершилася. Увійдіть знову.".into());
+        }
+        if status >= 300 {
+            return Err(data["error"]["message"]
+                .as_str()
+                .unwrap_or("Запит відхилено")
+                .to_string());
+        }
+        Ok(data)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let payload = js_sys::Uint8Array::new_with_length(bytes.len() as u32);
+        payload.copy_from(bytes);
+        let data = wasm_bindgen_futures::JsFuture::from(browser_binary_request(
+            &url,
+            "PUT",
+            &s.token,
+            content_type,
+            &payload,
+        ))
+        .await
+        .map_err(|e| e.as_string().unwrap_or_else(|| "Помилка мережі".into()))?;
+        serde_json::from_str(&data.as_string().unwrap_or_default())
+            .map_err(|_| "Некоректна відповідь API".into())
+    }
+}
+pub(super) async fn request_avatar(s: &Session) -> Result<Vec<u8>, String> {
+    let url = format!("{}/vey/account/avatar", base(&s.api)?);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(45))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| "Не вдалося створити запит".to_string())?;
+        let mut req = client.get(url);
+        if !s.token.is_empty() {
+            req = req.bearer_auth(&s.token);
+        }
+        let mut response = req
+            .send()
+            .await
+            .map_err(|e| format!("Помилка мережі: {}", e.without_url()))?;
+        let status = response.status().as_u16();
+        if status == 404 {
+            return Ok(Vec::new());
+        }
+        if status == 401 {
+            return Err("Сесія завершилася. Увійдіть знову.".into());
+        }
+        if status >= 300 {
+            return Err("Не вдалося завантажити аватар".into());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| "Відповідь API перервана".to_string())?
+        {
+            if bytes.len() + chunk.len() > 2 * 1024 * 1024 {
+                return Err("Аватар завеликий".into());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let data = wasm_bindgen_futures::JsFuture::from(browser_avatar_request(&url, &s.token))
+            .await
+            .map_err(|e| e.as_string().unwrap_or_else(|| "Помилка мережі".into()))?;
+        let bytes = js_sys::Uint8Array::new(&data);
+        if bytes.length() > 2 * 1024 * 1024 {
+            return Err("Аватар завеликий".into());
+        }
+        Ok(bytes.to_vec())
+    }
+}
+pub(super) fn decode_avatar(bytes: &[u8]) -> Option<image::RgbaImage> {
+    if bytes.is_empty() {
+        None
+    } else {
+        crate::artwork::decode(bytes).ok()
+    }
+}
+pub(super) async fn load_account(s: &Session) -> Result<Output, String> {
+    let profile = request(s, "account", "GET", None).await?;
+    let avatar = if profile["avatar_url"]
+        .as_str()
+        .is_some_and(|value| !value.is_empty())
+    {
+        decode_avatar(&request_avatar(s).await?)
+    } else {
+        None
+    };
+    Ok(Output::Account(profile, avatar))
+}
+pub(super) async fn upload_avatar(s: &Session, bytes: Vec<u8>) -> Result<Output, String> {
+    let format = image::guess_format(&bytes)
+        .map_err(|_| "Оберіть JPEG, PNG або WebP зображення".to_string())?;
+    let content_type = match format {
+        image::ImageFormat::Jpeg => "image/jpeg",
+        image::ImageFormat::Png => "image/png",
+        image::ImageFormat::WebP => "image/webp",
+        _ => return Err("Оберіть JPEG, PNG або WebP зображення".into()),
+    };
+    if crate::artwork::decode(&bytes).is_err() {
+        return Err("Не вдалося прочитати це зображення".into());
+    }
+    let profile = request_binary_json(s, "account/avatar", content_type, &bytes).await?;
+    let avatar = decode_avatar(&request_avatar(s).await?);
+    Ok(Output::Avatar(profile, avatar))
+}
+pub(super) fn login_result(mut s: Session, value: Value) -> Result<Session, String> {
+    s.token = value
+        .get("access_token")
+        .or_else(|| value.get("token"))
+        .and_then(Value::as_str)
+        .filter(|v| v.starts_with("vey_"))
+        .ok_or("Відсутня сесія")?
+        .into();
+    s.id = value["user"]["id"]
+        .as_str()
+        .ok_or("Відсутній акаунт")?
+        .into();
+    s.email = value["user"]["email"].as_str().unwrap_or_default().into();
+    s.name = value["user"]["display_name"]
+        .as_str()
+        .unwrap_or_default()
+        .into();
+    s.expires_at = value["expires_at"]
+        .as_u64()
+        .ok_or("Відсутній термін сесії")?;
+    s.premium = value["premium"].as_bool().unwrap_or(false);
+    s.revision = None;
+    s.uploaded.clear();
+    Ok(s)
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn select_local_youtube_match(local: &Track, candidates: Vec<Track>) -> Option<Track> {
+    if recording_type(&local.title) != "unknown" || crate::services::track_video_id(local).is_some()
+    {
+        return None;
+    }
+    let mut matches = BTreeMap::new();
+    for candidate in candidates {
+        let Some(id) = crate::services::track_video_id(&candidate) else {
+            continue;
+        };
+        if recording_type(&candidate.title) == "unknown"
+            && crate::services::same_track_identity(local, &candidate)
+        {
+            matches.entry(id.to_string()).or_insert(candidate);
+        }
+    }
+    (matches.len() == 1)
+        .then(|| matches.into_values().next())
+        .flatten()
+}
+pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
+    match action {
+        Action::PreparePush(store, auto_upload) => Ok(Output::PreparedPush(CloudLibrary::capture(
+            &store,
+            auto_upload,
+        ))),
+        Action::PrepareInitialSnapshot(store, auto_upload) => Ok(Output::PreparedInitialSnapshot(
+            serde_json::to_string(&CloudLibrary::capture(&store, auto_upload)).unwrap_or_default(),
+            auto_upload,
+        )),
+        #[cfg(not(target_arch = "wasm32"))]
+        Action::PrepareRestore {
+            mut store,
+            cloud,
+            cloud_revision,
+            store_revision,
+            last_snapshot,
+            force,
+        } => {
+            let auto_upload = cloud.auto_upload;
+            let conflict = !force
+                && last_snapshot
+                    != serde_json::to_string(&CloudLibrary::capture(&store, s.auto_upload))
+                        .unwrap_or_default();
+            let restored = if conflict {
+                None
+            } else {
+                cloud.restore(&mut store);
+                store.migrate_identities();
+                let snapshot = if cloud_revision == 0 && s.auto_sync {
+                    String::new()
+                } else {
+                    serde_json::to_string(&CloudLibrary::capture(&store, auto_upload))
+                        .unwrap_or_default()
+                };
+                Some((store, snapshot))
+            };
+            Ok(Output::PreparedRestore {
+                store_revision,
+                cloud_revision,
+                prior_revision: s.revision,
+                auto_sync: s.auto_sync,
+                prior_auto_upload: s.auto_upload,
+                auto_upload,
+                restored,
+            })
+        }
+        Action::Prepare {
+            store,
+            last_snapshot,
+            verified,
+            check_due,
+            #[cfg(not(target_arch = "wasm32"))]
+            match_attempts,
+            #[cfg(not(target_arch = "wasm32"))]
+            match_busy,
+        } => {
+            let action = if !verified {
+                Some(Action::Account)
+            } else if s.revision.is_none() && s.auto_sync {
+                check_due.then_some(Action::Check)
+            } else {
+                let changed = if s.auto_sync {
+                    let current = CloudLibrary::capture(&store, s.auto_upload);
+                    let text = serde_json::to_string(&current).unwrap_or_default();
+                    (last_snapshot != text).then_some(Action::Push(current))
+                } else {
+                    None
+                };
+                if changed.is_some() {
+                    changed
+                } else if check_due {
+                    let pending = if s.auto_sync {
+                        catalog_candidates(&store, &s.catalog_uploaded)
+                    } else {
+                        Vec::new()
+                    };
+                    if pending.len() >= 10 {
+                        Some(Action::CatalogImport(pending))
+                    } else {
+                        let analysis = if s.auto_sync {
+                            analysis_candidates(&store, &s.analysis_uploaded)
+                        } else {
+                            Vec::new()
+                        };
+                        if analysis.len() >= 10 {
+                            Some(Action::AnalysisBatch(analysis))
+                        } else {
+                            let history = if s.auto_sync && s.share_listening_history {
+                                history_candidates(&store, &s.history_uploaded)
+                            } else {
+                                Vec::new()
+                            };
+                            if history.len() >= 10 {
+                                Some(Action::HistoryBatch(history))
+                            } else if s.auto_sync
+                                && s.server_model_version > store.recommendations.model_version
+                            {
+                                Some(Action::FetchMiniModel)
+                            } else {
+                                let fallback = || {
+                                    if s.auto_upload && s.premium {
+                                        Some(Action::Auto(
+                                            store
+                                                .tracks
+                                                .iter()
+                                                .filter(|t| !cloud_key(&t.path))
+                                                .map(|t| t.path.clone())
+                                                .collect(),
+                                        ))
+                                    } else if s.auto_sync {
+                                        Some(Action::Check)
+                                    } else {
+                                        None
+                                    }
+                                };
+                                #[cfg(not(target_arch = "wasm32"))]
+                                {
+                                    let identities = CloudIdentities::new(&store);
+                                    let now = crate::services::now_ms();
+                                    let local = (s.auto_sync && !match_busy)
+                                        .then(|| {
+                                            catalog_sources(&store)
+                                                .into_iter()
+                                                .filter_map(|track| {
+                                                    if crate::services::key_is_remote(&track.path)
+                                                        || identities
+                                                            .identity(&track.path)
+                                                            .is_some()
+                                                        || !track.duration_secs.is_finite()
+                                                        || track.duration_secs <= 0.0
+                                                        || recording_type(&track.title) != "unknown"
+                                                    {
+                                                        return None;
+                                                    }
+                                                    let key = local_catalog_track(&track)?;
+                                                    let retry_at = match_attempts
+                                                        .get(&key.path)
+                                                        .copied()
+                                                        .unwrap_or(0);
+                                                    (retry_at <= now).then_some((retry_at, track))
+                                                })
+                                                .min_by_key(|(retry_at, _)| *retry_at)
+                                                .map(|(_, track)| track.clone())
+                                        })
+                                        .flatten();
+                                    local.map(Action::MatchLocal).or_else(fallback)
+                                }
+                                #[cfg(target_arch = "wasm32")]
+                                {
+                                    fallback()
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    None
+                }
+            };
+            Ok(Output::Prepared(
+                action.map(Box::new),
+                s.auto_sync,
+                s.auto_upload,
+                s.revision,
+            ))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Action::MatchLocal(local) => {
+            let query = format!("{} {}", local.artist, local.title);
+            let results = tokio::time::timeout(
+                Duration::from_secs(20),
+                crate::native::ytm_match_candidates(query, Some(24)),
+            )
+            .await;
+            let (candidates, mut retry_ms) = match results {
+                Ok(Ok(songs)) => (
+                    songs
+                        .into_iter()
+                        .filter(|song| song.kind == "song" && !song.has_video)
+                        .map(|song| Track {
+                            path: format!("yt://{}", song.video_id),
+                            video_id: Some(song.video_id),
+                            title: song.title,
+                            artist: song.artist,
+                            album: song.album,
+                            duration_secs: song.duration_secs as f64,
+                            thumbnail_url: song.thumbnail_url,
+                            clip_video_id: (!song.clip_video_id.is_empty())
+                                .then_some(song.clip_video_id),
+                            catalog_metadata: None,
+                        })
+                        .collect(),
+                    6 * 60 * 60 * 1000,
+                ),
+                _ => (Vec::new(), 5 * 60 * 1000),
+            };
+            let mut matched = select_local_youtube_match(&local, candidates);
+            if let Some(candidate) = &matched {
+                let id = candidate.video_id.clone().unwrap_or_default();
+                let playable = tokio::time::timeout(
+                    Duration::from_secs(12),
+                    crate::native::ytm_stream_url(id),
+                )
+                .await;
+                if !matches!(playable, Ok(Ok(Some(ref stream))) if stream.duration_secs == 0
+                    || (stream.duration_secs as f64 - local.duration_secs).abs() <= 5.0)
+                {
+                    matched = None;
+                    retry_ms = 5 * 60 * 1000;
+                }
+            }
+            Ok(Output::LocalMatched(local, matched, retry_ms))
+        }
+        Action::Login {
+            email,
+            password,
+            name,
+            register,
+        } => {
+            let value = request(
+                &Session {
+                    token: String::new(),
+                    ..s.clone()
+                },
+                if register {
+                    "auth/register"
+                } else {
+                    "auth/login"
+                },
+                "POST",
+                Some(json!({"email":email,"password":password,"display_name":name})),
+            )
+            .await?;
+            Ok(Output::Session(login_result(s, value)?))
+        }
+        Action::Push(data) => {
+            let revision = match s.revision {
+                Some(r) => r,
+                None => request(&s, "library", "GET", None).await?["revision"]
+                    .as_u64()
+                    .ok_or("Немає версії бібліотеки")?,
+            };
+            let sent =
+                serde_json::to_string(&data).map_err(|_| "Помилка бібліотеки".to_string())?;
+            let sent_value =
+                serde_json::to_value(&data).map_err(|_| "Помилка бібліотеки".to_string())?;
+            let result = request(
+                &s,
+                "library",
+                "PUT",
+                Some(json!({"revision":revision,"library":data.clone()})),
+            )
+            .await;
+            // Older Workers reject unknown library fields. Keep ordinary library
+            // sync working until the Worker supports recommendation snapshots.
+            let v = match result {
+                Err(ref e) if e.contains("Unsupported library field") => {
+                    let mut legacy = serde_json::to_value(&data)
+                        .map_err(|_| "Помилка бібліотеки".to_string())?;
+                    if let Some(object) = legacy.as_object_mut() {
+                        object.remove("recommendations");
+                        object.remove("catalogLibraryKeys");
+                    }
+                    request(
+                        &s,
+                        "library",
+                        "PUT",
+                        Some(json!({"revision":revision,"library":legacy})),
+                    )
+                    .await?
+                }
+                Err(error) => {
+                    // The server can commit a PUT and lose its response. Read
+                    // back before treating a retry's revision conflict as a
+                    // real two-device edit.
+                    match request(&s, "library", "GET", None).await {
+                        Ok(remote) if remote["library"] == sent_value => remote,
+                        _ => return Err(error),
+                    }
+                }
+                Ok(value) => value,
+            };
+            Ok(Output::Pushed(
+                v["revision"].as_u64().ok_or("Немає версії бібліотеки")?,
+                sent,
+            ))
+        }
+        Action::Pull => {
+            let v = request(&s, "library", "GET", None).await?;
+            let revision = v["revision"].as_u64().ok_or("Немає версії бібліотеки")?;
+            if revision == 0 {
+                return Err("Хмарна бібліотека порожня. Збережіть дані цього пристрою.".into());
+            }
+            let data = serde_json::from_value(v["library"].clone())
+                .map_err(|_| "Непідтримувана бібліотека".to_string())?;
+            Ok(Output::Pulled(revision, data, true))
+        }
+        Action::Account => load_account(&s).await,
+        Action::SetHistoryPrivacy(enabled) => {
+            let value = request(
+                &s,
+                "privacy",
+                "PUT",
+                Some(json!({"share_listening_history":enabled})),
+            )
+            .await?;
+            Ok(Output::Privacy(
+                value["share_listening_history"].as_bool().unwrap_or(false),
+            ))
+        }
+        Action::SaveProfile {
+            email,
+            name,
+            nickname,
+            bio,
+            discord,
+            current_password,
+        } => {
+            let value = request(
+                &s,
+                "account",
+                "PATCH",
+                Some(json!({
+                    "email": email,
+                    "display_name": name,
+                    "nickname": nickname,
+                    "bio": bio,
+                    "discord": discord,
+                    "current_password": current_password,
+                })),
+            )
+            .await?;
+            Ok(Output::Profile(value))
+        }
+        Action::ChangePassword {
+            current_password,
+            new_password,
+        } => {
+            request(
+                &s,
+                "account/password",
+                "POST",
+                Some(json!({
+                    "current_password": current_password,
+                    "new_password": new_password,
+                })),
+            )
+            .await?;
+            Ok(Output::Password)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Action::UploadAvatar(path) => {
+            let metadata = std::fs::metadata(&path)
+                .map_err(|_| "Не вдалося відкрити зображення".to_string())?;
+            if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 2 * 1024 * 1024 {
+                return Err("Аватар має бути розміром до 2 MiB".into());
+            }
+            let bytes =
+                std::fs::read(path).map_err(|_| "Не вдалося прочитати зображення".to_string())?;
+            upload_avatar(&s, bytes).await
+        }
+        #[cfg(target_arch = "wasm32")]
+        Action::UploadAvatar(bytes) => upload_avatar(&s, bytes).await,
+        Action::DeleteAvatar => {
+            request(&s, "account/avatar", "DELETE", None).await?;
+            load_account(&s).await
+        }
+        Action::Files => {
+            let v = request(&s, "files", "GET", None).await?;
+            Ok(Output::Files(
+                serde_json::from_value(v["items"].clone())
+                    .map_err(|_| "Непідтримуваний список файлів".to_string())?,
+            ))
+        }
+        Action::Device => Ok(Output::Device(
+            request(
+                &Session {
+                    token: String::new(),
+                    ..s
+                },
+                "oauth/device_authorization",
+                "POST",
+                Some(json!({"client_id":"vey","scope":"vey"})),
+            )
+            .await?,
+        )),
+        Action::Poll(code) => {
+            let v = request(
+                &Session {
+                    token: String::new(),
+                    ..s.clone()
+                },
+                "oauth/token",
+                "POST",
+                Some(json!({"client_id":"vey","grant_type":"urn:ietf:params:oauth:grant-type:device_code","device_code":code})),
+            )
+            .await?;
+            if matches!(
+                v["error"].as_str(),
+                Some("authorization_pending" | "slow_down")
+            ) {
+                Ok(Output::Pending(if v["error"] == "slow_down" {
+                    5000
+                } else {
+                    0
+                }))
+            } else {
+                Ok(Output::Session(login_result(s, v)?))
+            }
+        }
+        Action::Logout => {
+            request(&s, "auth/logout", "POST", Some(json!({}))).await?;
+            Ok(Output::Logout)
+        }
+        Action::Upload(path) => upload_file(&s, path).await,
+        Action::Check => check_library(&s).await,
+        Action::Auto(paths) => {
+            for path in paths {
+                let stamp = fingerprint(&path);
+                if !stamp.is_empty() && !s.uploaded.contains(&stamp) {
+                    return upload_file(&s, path).await;
+                }
+            }
+            if s.auto_sync && s.revision.is_some() {
+                check_library(&s).await
+            } else {
+                Ok(Output::Unchanged)
+            }
+        }
+        Action::CatalogImport(items) => {
+            let mut acknowledged = Vec::new();
+            let mut accepted = 0usize;
+            let mut failure = None;
+            let mut packed_items: Vec<(usize, String, String, Vec<CatalogImportTrack>)> =
+                Vec::with_capacity(items.len());
+            for (id, fingerprint, item) in items {
+                match split_catalog_track(&item) {
+                    Ok(parts) => {
+                        let total_size: usize = parts
+                            .iter()
+                            .map(|p| serde_json::to_vec(p).map(|b| b.len() + 1).unwrap_or(0))
+                            .sum();
+                        packed_items.push((total_size, id, fingerprint, parts));
+                    }
+                    Err(error) => {
+                        failure = Some(error);
+                        break;
+                    }
+                }
+            }
+            packed_items.sort_by_key(|(size, _, _, parts)| (parts.len() > 1, *size));
+            let padding = packed_items
+                .iter()
+                .filter_map(|(_, id, fingerprint, parts)| {
+                    let mut item = parts.first()?.clone();
+                    item.lyrics_text.clear();
+                    item.lyrics_tracks.clear();
+                    item.lyrics_variants.clear();
+                    item.lyrics_provider = None;
+                    item.lyrics_sync_type = None;
+                    item.lyrics_language = None;
+                    item.lyrics_line_count = None;
+                    item.lyrics_has_romanization = None;
+                    item.lyrics_has_translation = None;
+                    Some((id.clone(), fingerprint.clone(), item))
+                })
+                .collect::<Vec<_>>();
+            let max_parts = packed_items
+                .iter()
+                .map(|(_, _, _, parts)| parts.len())
+                .max()
+                .unwrap_or(0);
+            let mut batches =
+                Vec::<(Vec<(String, String, CatalogImportTrack, bool)>, usize)>::new();
+            'fragments: for part_index in 0..max_parts {
+                for (_, id, fingerprint, parts) in &packed_items {
+                    let Some(part) = parts.get(part_index) else {
+                        continue;
+                    };
+                    let size = serde_json::to_vec(part)
+                        .map_err(|_| "Помилка каталогу".to_string())?
+                        .len()
+                        + 1;
+                    if size + 32 > 880_000 {
+                        failure =
+                            Some("Один фрагмент тексту перевищує ліміт пакета каталогу".into());
+                        break 'fragments;
+                    }
+                    let target = batches.iter().position(|(batch, bytes)| {
+                        batch.len() < 50
+                            && *bytes + size <= 880_000
+                            && !batch.iter().any(|(path, _, _, _)| path == id)
+                    });
+                    let index = target.unwrap_or_else(|| {
+                        batches.push((Vec::new(), 32));
+                        batches.len() - 1
+                    });
+                    let batch = &mut batches[index];
+                    batch.1 += size;
+                    batch.0.push((
+                        id.clone(),
+                        fingerprint.clone(),
+                        part.clone(),
+                        part_index + 1 == parts.len(),
+                    ));
+                }
+            }
+            for (batch, bytes) in &mut batches {
+                for (id, fingerprint, item) in &padding {
+                    if batch.len() >= 10 {
+                        break;
+                    }
+                    if batch.iter().any(|(path, _, _, _)| path == id) {
+                        continue;
+                    }
+                    let size = serde_json::to_vec(item)
+                        .map_err(|_| "Помилка каталогу".to_string())?
+                        .len()
+                        + 1;
+                    if *bytes + size > 880_000 {
+                        continue;
+                    }
+                    batch.push((id.clone(), fingerprint.clone(), item.clone(), false));
+                    *bytes += size;
+                }
+                if batch.len() < 10 {
+                    failure = Some("Для пакета фрагментів потрібно 10 різних пісень".into());
+                    break;
+                }
+            }
+            if failure.is_none() {
+                for (request_index, (batch, _)) in batches.into_iter().enumerate() {
+                    if request_index == 10 {
+                        failure =
+                            Some("Ліміт 10 пакетів за синхронізацію; решту буде повторено".into());
+                        break;
+                    }
+                    match send_catalog_batch(&s, &batch).await {
+                        Ok(()) => {
+                            for (id, fingerprint, _, last) in batch {
+                                if last {
+                                    acknowledged.push((id, fingerprint));
+                                    accepted += 1;
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            failure = Some(error);
+                            break;
+                        }
+                    }
+                }
+            }
+            Ok(Output::CatalogQueued(acknowledged, accepted, failure))
+        }
+        Action::HistoryBatch(items) => {
+            let mut acknowledged = Vec::new();
+            let mut accepted = 0usize;
+            let mut failure = None;
+            let mut packed_items = Vec::with_capacity(items.len());
+            for (id, fingerprint, entry) in items {
+                let size = serde_json::to_vec(&entry)
+                    .map_err(|_| "Помилка пакета історії".to_string())?
+                    .len();
+                packed_items.push((size, id, fingerprint, entry));
+            }
+            let batches =
+                match pack_batches(packed_items, "Один запис історії перевищує ліміт пакета")
+                {
+                    Ok(batches) => batches,
+                    Err(error) => {
+                        failure = Some(error);
+                        Vec::new()
+                    }
+                };
+            let mut requests = 0usize;
+            if failure.is_none() {
+                for (request_index, batch) in batches.into_iter().enumerate() {
+                    if request_index == 10 {
+                        failure =
+                            Some("Ліміт 10 пакетів за синхронізацію; решту буде повторено".into());
+                        break;
+                    }
+                    match send_history_batch(&s, &batch).await {
+                        Ok(()) => {
+                            requests += 1;
+                            for (id, fingerprint, _, _) in batch {
+                                acknowledged.push((id, fingerprint));
+                                accepted += 1;
+                            }
+                        }
+                        Err(error) => {
+                            failure = Some(error);
+                            break;
+                        }
+                    }
+                }
+                if failure.is_none() && requests == 0 {
+                    failure = Some("Очікування ще записів для пакета історії".into());
+                }
+            }
+            Ok(Output::HistoryQueued(acknowledged, accepted, failure))
+        }
+        Action::AnalysisBatch(items) => {
+            let mut acknowledged = Vec::new();
+            let mut accepted = 0usize;
+            let mut server_model_version = None;
+            let mut failure = None;
+            let mut packed_items = Vec::with_capacity(items.len());
+            for (id, fingerprint, item) in items {
+                let size = serde_json::to_vec(&item)
+                    .map_err(|_| "Помилка пакета аналізу".to_string())?
+                    .len();
+                packed_items.push((size, id, fingerprint, item));
+            }
+            let batches =
+                match pack_batches(packed_items, "Одна пісня перевищує ліміт пакета аналізу")
+                {
+                    Ok(batches) => batches,
+                    Err(error) => {
+                        failure = Some(error);
+                        Vec::new()
+                    }
+                };
+            let mut requests = 0usize;
+            if failure.is_none() {
+                for (request_index, batch) in batches.into_iter().enumerate() {
+                    if request_index == 10 {
+                        failure =
+                            Some("Ліміт 10 пакетів за синхронізацію; решту буде повторено".into());
+                        break;
+                    }
+                    match send_analysis_batch(&s, &batch).await {
+                        Ok(version) => {
+                            requests += 1;
+                            if let Some(v) = version {
+                                server_model_version =
+                                    Some(server_model_version.map_or(v, |prev: u32| prev.max(v)));
+                            }
+                            for (id, fingerprint, _, _) in batch {
+                                acknowledged.push((id, fingerprint));
+                                accepted += 1;
+                            }
+                        }
+                        Err(error) => {
+                            failure = Some(error);
+                            break;
+                        }
+                    }
+                }
+                if failure.is_none() && requests == 0 {
+                    failure = Some("Очікування ще пісень для пакета аналізу".into());
+                }
+            }
+            Ok(Output::AnalysisQueued(
+                acknowledged,
+                accepted,
+                server_model_version,
+                failure,
+            ))
+        }
+        Action::FetchMiniModel => {
+            let value = request(&s, "model", "GET", None).await?;
+            Ok(Output::MiniModel(value))
+        }
+        Action::Download(file) => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                tokio::select! {
+                    result=download_file(&s,file)=>result,
+                    _=async {while !CANCEL_UPLOAD.load(std::sync::atomic::Ordering::Relaxed){tokio::time::sleep(Duration::from_millis(100)).await;}}=>Err("Завантаження скасовано".into())
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                download_file(&s, file).await
+            }
+        }
+    }
+}
+pub(super) fn pack_batches<T>(
+    mut items: Vec<(usize, String, String, T)>,
+    overflow_error: &str,
+) -> Result<Vec<Vec<(String, String, T, bool)>>, String> {
+    const MAX_PAYLOAD: usize = 880_000;
+    const BASE_OVERHEAD: usize = 32;
+    if items
+        .iter()
+        .any(|(size, ..)| *size + 1 + BASE_OVERHEAD > MAX_PAYLOAD)
+    {
+        return Err(overflow_error.into());
+    }
+    items.sort_by_key(|(size, ..)| *size);
+    let mut queue = std::collections::VecDeque::from(items);
+    let mut batches = Vec::new();
+    while queue.len() >= 10 {
+        let mut bytes = BASE_OVERHEAD;
+        let mut end = 0usize;
+        while end < queue.len() && end < 50 && bytes + queue[end].0 + 1 <= MAX_PAYLOAD {
+            bytes += queue[end].0 + 1;
+            end += 1;
+        }
+        if end < 10 {
+            break;
+        }
+        let remaining = queue.len() - end;
+        if remaining > 0 && remaining < 10 {
+            let pull = 10 - remaining;
+            if end >= 10 + pull {
+                let tail_bytes: usize = queue
+                    .iter()
+                    .skip(end - pull)
+                    .map(|(size, ..)| *size + 1)
+                    .sum();
+                if BASE_OVERHEAD + tail_bytes <= MAX_PAYLOAD {
+                    end -= pull;
+                }
+            }
+        }
+        batches.push(
+            queue
+                .drain(..end)
+                .map(|(_, id, fingerprint, item)| (id, fingerprint, item, true))
+                .collect(),
+        );
+    }
+    Ok(batches)
+}
+pub(super) async fn check_library(s: &Session) -> Result<Output, String> {
+    let route = match s.revision {
+        Some(rev) => format!("library?ifRevision={rev}"),
+        None => "library".to_string(),
+    };
+    let v = request(s, &route, "GET", None).await?;
+    if v["unchanged"].as_bool() == Some(true) {
+        return Ok(Output::Unchanged);
+    }
+    let revision = v["revision"].as_u64().ok_or("Відсутня версія бібліотеки")?;
+    if Some(revision) == s.revision {
+        return Ok(Output::Unchanged);
+    }
+    let cloud = serde_json::from_value(v["library"].clone())
+        .map_err(|_| "Непідтримувана бібліотека".to_string())?;
+    Ok(Output::Pulled(revision, cloud, false))
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn fingerprint(path: &str) -> String {
+    use sha1::{Digest, Sha1};
+    let Ok(meta) = std::fs::metadata(path) else {
+        return String::new();
+    };
+    if !meta.is_file() {
+        return String::new();
+    }
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|v| v.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|v| v.as_millis())
+        .unwrap_or(0);
+    format!(
+        "{:x}",
+        Sha1::digest(format!("{path}:{}:{modified}", meta.len()).as_bytes())
+    )
+}
+#[cfg(target_arch = "wasm32")]
+pub(super) fn fingerprint(path: &str) -> String {
+    path.to_string()
+}
+pub(super) static TRANSFER_DONE: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+pub(super) static TRANSFER_TOTAL: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+pub(super) static CANCEL_UPLOAD: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+pub(crate) fn snapshot(store: &Store) -> Store {
+    Store {
+        settings: store.settings.clone(),
+        tracks: store.tracks.clone(),
+        likes: store.likes.clone(),
+        playlists: store.playlists.clone(),
+        history: store.history.clone(),
+        recommendations: store.recommendations.clone(),
+        offsets: store.offsets.clone(),
+        downloads: store.downloads.clone(),
+        library_excluded: store.library_excluded.clone(),
+        lyrics_choices: store.lyrics_choices.clone(),
+        lyrics_cache: store.lyrics_cache.clone(),
+        ..Store::default()
+    }
+}

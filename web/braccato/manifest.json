@@ -11,12 +11,12 @@
   "bundledModules": 98,
   "assets": {
     "widget.js": {
-      "bytes": 514817,
-      "sha256": "ac47b7035cf3730d4656143d40e36c7f42ae1ac00abd22b08847eac85df3e07d"
+      "bytes": 541022,
+      "sha256": "7f784f9285445af70ad8d00f181349e4faef3bada52487470efde150b913e807"
     },
     "widget.css": {
-      "bytes": 675441,
-      "sha256": "2aed6d0ace94c26c38df674e80a974e3b41a53c9039dbe8d3028dbdbe8fa0eab"
+      "bytes": 676242,
+      "sha256": "5501f7aa7e2eb52f15f6ed684664a5a8171230faf78bf95ef01921ddcd3d7dd7"
     },
     "LICENSES.txt": {
       "bytes": 18808,

@@ -1,0 +1,390 @@
+import { Action, SeekBar, TonalSlider, Transport } from "../shared/controls.slint";
+import { Gloss } from "../shared/gloss.slint";
+import { I18n } from "../shared/i18n.slint";
+import { MediaSlot } from "../shared/media-slot.slint";
+import { Motion } from "../shared/motion.slint";
+import { Tokens } from "../shared/tokens.slint";
+import { DockIdentity } from "dock-identity.slint";
+
+export component DesktopLibraryHeader inherits HorizontalLayout {
+    in property <length> available-width: 600px;
+    callback settings();
+    height: 44px;
+    spacing: 8px;
+    Text {
+        text: I18n.tr("Бібліотека"); color: Tokens.ink-100;
+        font-size: root.available-width < 300px ? 1.2857rem : 1.7143rem; font-weight: 600;
+        min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
+    }
+    Action { icon: @image-url("../../assets/icons/Settings.svg"); label: I18n.tr("Налаштування бібліотеки"); comfortable: true; clicked => { root.settings(); } }
+}
+
+export component DesktopPlaybackBar inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> artist;
+    in property <string> time-label;
+    in property <image> art;
+    in property <bool> playing;
+    in property <bool> liked;
+    in property <bool> shuffle-active;
+    in property <bool> repeat-active;
+    in property <bool> on-stage;
+    in property <string> route;
+    in property <string> player-tab;
+    in property <bool> wide;
+    in property <bool> show-modes;
+    in property <bool> show-download;
+    in property <bool> downloaded;
+    in property <bool> downloading;
+    in property <image> download-icon;
+    in property <string> download-label;
+    in property <bool> artist-clickable;
+    in-out property <float> volume;
+    callback open();
+    callback open-artist();
+    callback previous();
+    callback toggle();
+    callback next();
+    callback like();
+    callback lyrics();
+    callback queue();
+    callback add();
+    callback volume-changed(float);
+    callback repeat();
+    callback shuffle();
+    callback download();
+    callback expand();
+    // Give the track the remaining width. Drop secondary display details before controls.
+    private property <bool> narrow: root.width < 560px;
+    private property <length> action-width: clamp(28px + (root.width - 320px) * 0.06, 28px, 40px);
+    padding-left: root.narrow ? 8px : 20px;
+    padding-right: root.padding-left;
+    padding-top: 4px; padding-bottom: 4px;
+    spacing: root.narrow ? 3px : 10px;
+    DockIdentity {
+        title: root.title; artist: root.artist; art: root.art; art-size: root.width < 420px ? 0px : root.narrow ? 40px : 48px;
+        artist-clickable: root.artist-clickable;
+        open => { root.open(); }
+        open-artist => { root.open-artist(); }
+    }
+    Action { width: root.action-width; icon: @image-url("../../assets/icons/SkipBack.svg"); label: I18n.tr("Попередня композиція"); clicked => { root.previous(); } }
+    Transport { width: 40px; height: 40px; playing: root.playing; brand: true; clicked => { root.toggle(); } }
+    Action { width: root.action-width; icon: @image-url("../../assets/icons/SkipForward.svg"); label: I18n.tr("Наступна композиція"); clicked => { root.next(); } }
+    if root.width >= 680px: Text {
+        text: root.time-label; color: Tokens.ink-300; font-size: 0.9286rem; font-weight: 500;
+        width: 108px; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+    }
+    if root.width >= 560px: Action { width: root.action-width; icon: @image-url("../../assets/icons/Heart.svg"); label: I18n.tr("Подобається"); selected: root.liked; clicked => { root.like(); } }
+    if !root.on-stage: Action { width: root.action-width; icon: @image-url("../../assets/icons/Captions.svg"); label: I18n.tr("Слова пісні"); selected: root.route == "lyrics" && root.player-tab != "queue"; clicked => { root.lyrics(); } }
+    if root.wide: Action { width: root.action-width; icon: @image-url("../../assets/icons/ListMusic.svg"); label: I18n.tr("Черга відтворення"); selected: root.on-stage && root.player-tab == "queue"; clicked => { root.queue(); } }
+    if root.wide: Action { width: root.action-width; icon: @image-url("../../assets/icons/Plus.svg"); label: I18n.tr("Додати до плейлиста"); clicked => { root.add(); } }
+    // A narrow window has no room for the track title and a volume pair; volume
+    // stays reachable through the system mixer instead of crushing the row.
+    if root.width >= 640px: Action { width: root.action-width; icon: @image-url("../../assets/icons/Volume2.svg"); label: I18n.tr("Гучність"); clicked => { root.volume = root.volume > 0 ? 0 : 1; root.volume-changed(root.volume); } }
+    if root.width >= 640px: TonalSlider { label: I18n.tr("Гучність"); width: root.narrow ? 48px : root.wide ? 104px : 80px; minimum: 0; maximum: 1; value <=> root.volume; changed(value) => { root.volume-changed(value); } }
+    if root.show-modes: Action { width: root.action-width; icon: @image-url("../../assets/icons/Repeat.svg"); label: I18n.tr("Повтор"); selected: root.repeat-active; clicked => { root.repeat(); } }
+    if root.show-modes: Action { width: root.action-width; icon: @image-url("../../assets/icons/Shuffle.svg"); label: I18n.tr("Перемішати"); selected: root.shuffle-active; clicked => { root.shuffle(); } }
+    if !root.on-stage && root.show-download: Action {
+        width: root.action-width;
+        icon: root.download-icon; label: root.download-label; selected: root.downloaded || root.downloading;
+        clicked => { if !root.downloaded { root.download(); } }
+    }
+    Action {
+        width: root.action-width;
+        icon: root.route == "lyrics" ? @image-url("../../assets/icons/ChevronDown.svg") : @image-url("../../assets/icons/ChevronUp.svg");
+        label: root.route == "lyrics" ? I18n.tr("Згорнути програвач") : I18n.tr("Розгорнути програвач");
+        clicked => { root.expand(); }
+    }
+}
+
+component DesktopPlayerButton inherits Action {
+    surface: true;
+    keyboard := FocusScope {
+        x: 0px; y: 0px; width: 100%; height: 100%; focus-on-click: false;
+        key-pressed(event) => {
+            if root.enabled && (event.text == Key.Return || event.text == Key.Space) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    if keyboard.has-focus: Rectangle {
+        x: 0px; y: 0px; width: 100%; height: 100%; border-radius: Tokens.radius-pill;
+        background: transparent; border-width: 1px; border-color: Tokens.focus-ring;
+    }
+}
+
+export component DesktopPlayerHeader inherits HorizontalLayout {
+    in property <bool> compact;
+    in property <bool> expanded;
+    in property <bool> immersive;
+    in property <bool> player-tools;
+    in property <bool> show-download;
+    in property <bool> current-downloaded;
+    in property <bool> current-downloading;
+    in property <image> offline-download-icon;
+    in property <string> offline-download-label;
+    in property <string> art-mode;
+    in property <bool> show-art-mode: true;
+    callback close();
+    callback change-art-mode();
+    callback cycle-mode();
+    callback download();
+    callback toggle-player-tools();
+    height: 44px;
+    spacing: 10px;
+    DesktopPlayerButton {
+        icon: @image-url("../../assets/icons/ChevronDown.svg");
+        label: I18n.tr("Згорнути програвач"); comfortable: true;
+        clicked => { root.close(); }
+    }
+    Text {
+        text: I18n.tr("Зараз грає"); color: Tokens.ink-200; font-size: 1rem; font-weight: 700;
+        horizontal-stretch: 1; min-width: 0px; vertical-alignment: center; overflow: elide;
+    }
+    // Cover / Clip Pill Switcher. Below the compact width the two
+    // segments stop fitting, so it becomes a single labelled toggle.
+    if !root.compact && root.show-art-mode: Rectangle {
+        height: 40px; width: 184px;
+        border-radius: 20px;
+        background: Tokens.ink-100.with-alpha(0.08);
+        HorizontalLayout {
+            padding: 4px; spacing: 4px;
+            Rectangle {
+                horizontal-stretch: 1; border-radius: 16px;
+                background: root.art-mode == "cover" ? Tokens.ink-100.with-alpha(0.18) : cover-touch.has-hover ? Tokens.ink-100.with-alpha(0.08) : transparent;
+                animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                Text { text: I18n.tr("Обкладинка"); color: root.art-mode == "cover" ? Tokens.ink-100 : Tokens.ink-200; font-size: 0.8571rem; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; animate color { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); } }
+                cover-focus := FocusScope {
+                    width: 100%; height: 100%;
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if event.text == Key.Return || event.text == Key.Space {
+                            if root.art-mode != "cover" { root.change-art-mode(); }
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                if cover-focus.has-focus: Rectangle { width: 100%; height: 100%; border-radius: 16px; border-width: 1px; border-color: Tokens.focus-ring; background: transparent; }
+                cover-touch := TouchArea { mouse-cursor: pointer; clicked => { cover-focus.focus(); if root.art-mode != "cover" { root.change-art-mode(); } } }
+                accessible-role: button; accessible-label: I18n.tr("Обкладинка");
+                accessible-action-default => { if root.art-mode != "cover" { root.change-art-mode(); } }
+            }
+            Rectangle {
+                horizontal-stretch: 1; border-radius: 16px;
+                background: root.art-mode != "cover" ? Tokens.ink-100.with-alpha(0.18) : clip-touch.has-hover ? Tokens.ink-100.with-alpha(0.08) : transparent;
+                animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                Text { text: I18n.tr("Кліп"); color: root.art-mode != "cover" ? Tokens.ink-100 : Tokens.ink-200; font-size: 0.8571rem; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; animate color { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); } }
+                clip-focus := FocusScope {
+                    width: 100%; height: 100%;
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if event.text == Key.Return || event.text == Key.Space {
+                            if root.art-mode == "cover" { root.change-art-mode(); }
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                if clip-focus.has-focus: Rectangle { width: 100%; height: 100%; border-radius: 16px; border-width: 1px; border-color: Tokens.focus-ring; background: transparent; }
+                clip-touch := TouchArea { mouse-cursor: pointer; clicked => { clip-focus.focus(); if root.art-mode == "cover" { root.change-art-mode(); } } }
+                accessible-role: button; accessible-label: I18n.tr("Кліп");
+                accessible-action-default => { if root.art-mode == "cover" { root.change-art-mode(); } }
+            }
+        }
+    }
+    if root.compact && root.show-art-mode: DesktopPlayerButton {
+        text: root.art-mode == "cover" ? I18n.tr("Кліп") : I18n.tr("Обкладинка");
+        label: I18n.tr("Режим зображення");
+        comfortable: true;
+        selected: root.art-mode == "clip";
+        clicked => { root.change-art-mode(); }
+    }
+    DesktopPlayerButton {
+        icon: @image-url("../../assets/icons/MonitorPlay.svg");
+        label: root.immersive ? I18n.tr("Звичайний вигляд") : root.expanded ? I18n.tr("Режим фокусування") : I18n.tr("Розгорнути програвач");
+        comfortable: true;
+        clicked => { root.cycle-mode(); }
+    }
+    if root.show-download: DesktopPlayerButton {
+        icon: root.offline-download-icon;
+        label: root.offline-download-label;
+        comfortable: true;
+        selected: root.current-downloaded || root.current-downloading;
+        clicked => { if !root.current-downloaded { root.download(); } }
+    }
+    DesktopPlayerButton {
+        icon: @image-url("../../assets/icons/Settings.svg");
+        label: I18n.tr("Інструменти слів пісні");
+        comfortable: true;
+        selected: root.player-tools;
+        clicked => { root.toggle-player-tools(); }
+    }
+}
+
+export component DesktopPlayerMedia inherits Rectangle {
+    in property <image> cover;
+    in property <image> frame;
+    in property <bool> clip-mode;
+    in property <bool> video-active;
+    in property <string> artwork-motion;
+    in property <bool> artwork-playing;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <bool> show-track-actions;
+    in property <bool> liked;
+    in property <bool> disliked;
+    in property <bool> focus-mode;
+    in property <bool> playing;
+    in property <bool> shuffle-active;
+    in property <bool> repeat-active;
+    in property <float> position;
+    in property <float> duration;
+    in property <string> elapsed;
+    in property <string> total;
+    callback media-geometry(float, float, float, float);
+    callback open-artist();
+    callback like();
+    callback dislike();
+    callback add();
+    callback seek(float);
+    callback previous();
+    callback toggle();
+    callback next();
+    callback shuffle();
+    callback repeat();
+
+    // Artwork yields first in a short window. Use the allocated column height,
+    // which already excludes the header and dock, to keep controls in bounds.
+    private property <length> gap: 10px;
+    private property <length> details-height: 54px;
+    private property <length> track-actions-height: 44px;
+    private property <length> playback-height: 108px;
+    private property <float> art-aspect: root.clip-mode ? 16.0 / 9.0 : 1;
+    private property <length> art-height-limit: max(1px, root.height - root.details-height - root.gap
+        - (root.show-track-actions ? root.track-actions-height + root.gap : 0px)
+        - (root.focus-mode ? root.playback-height + root.gap : 0px));
+    // Always leave 16px of breathing room on each side. A narrow window must
+    // shrink the cover instead of overflowing the stage and cropping it.
+    private property <length> art-width: min(max(1px, root.width - 32px) * (root.clip-mode ? 0.9 : 0.8), root.art-height-limit * root.art-aspect);
+    private property <length> stack-width: min(max(1px, root.width - 16px), max(root.art-width, 200px));
+    private property <bool> show-playback-modes: root.stack-width >= 236px;
+    private property <bool> compact-playback: root.stack-width < 148px;
+    vertical-stretch: 1;
+    min-height: 0px;
+
+    VerticalLayout {
+        x: (root.width - self.width) / 2; y: 0px; width: root.stack-width; height: 100%;
+        alignment: center; spacing: root.gap;
+        HorizontalLayout {
+            alignment: center;
+            MediaSlot {
+                width: root.art-width; height: root.art-width / root.art-aspect;
+                cover: root.cover; frame: root.frame; active: root.video-active;
+                motion-mode: root.artwork-motion; playing: root.artwork-playing; position: root.position;
+                geometry(x, y, width, height) => { root.media-geometry(x, y, width, height); }
+            }
+        }
+        VerticalLayout {
+            height: root.details-height; alignment: center; spacing: 3px;
+            Text {
+                text: root.title; color: Tokens.ink-100; font-size: 1.5714rem; font-weight: 700;
+                horizontal-alignment: center; overflow: elide; min-width: 0px;
+            }
+            HorizontalLayout {
+                alignment: center; spacing: 0px;
+                artist-link := Rectangle {
+                    property <bool> linkable: root.artist != "";
+                    width: min(root.stack-width, artist-label.preferred-width + 8px);
+                    height: 24px; border-radius: 6px;
+                    background: self.linkable && artist-touch.pressed ? Tokens.ink-100.with-alpha(0.08) : transparent;
+                    artist-label := Text {
+                        width: 100%; height: 100%;
+                        text: (root.artist == "" ? I18n.tr("Невідомий артист") : root.artist)
+                            + (root.album == "" ? "" : " · " + root.album);
+                        color: artist-link.linkable && (artist-touch.has-hover || artist-touch.pressed || artist-focus.has-focus) ? Tokens.brand-300 : Tokens.ink-200;
+                        font-size: 1rem; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+                        animate color { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    }
+                    if artist-link.linkable && (artist-touch.has-hover || artist-focus.has-focus): Rectangle {
+                        x: 4px; y: parent.height - 2px; width: max(0px, parent.width - 8px); height: 1px;
+                        background: Tokens.brand-300;
+                    }
+                    artist-focus := FocusScope {
+                        enabled: artist-link.linkable; focus-on-click: false;
+                        key-pressed(event) => {
+                            if event.text == Key.Return || event.text == Key.Space { root.open-artist(); return accept; }
+                            reject
+                        }
+                    }
+                    artist-touch := TouchArea {
+                        enabled: artist-link.linkable;
+                        mouse-cursor: artist-link.linkable ? pointer : default;
+                        clicked => { root.open-artist(); }
+                    }
+                    accessible-role: button;
+                    accessible-enabled: self.linkable;
+                    accessible-label: I18n.tr("Перейти до виконавця") + ": " + root.artist;
+                    accessible-action-default => { if self.linkable { root.open-artist(); } }
+                }
+            }
+        }
+        if root.show-track-actions: HorizontalLayout {
+            height: 44px; alignment: center; spacing: 10px;
+            DesktopPlayerButton { comfortable: true; icon: @image-url("../../assets/icons/Heart.svg"); label: I18n.tr("Подобається"); selected: root.liked; clicked => { root.like(); } }
+            DesktopPlayerButton { comfortable: true; icon: @image-url("../../assets/icons/Plus.svg"); label: I18n.tr("Додати до плейлиста"); clicked => { root.add(); } }
+            DesktopPlayerButton { comfortable: true; icon: @image-url("../../assets/icons/ThumbDown.svg"); label: I18n.tr("Не рекомендувати"); selected: root.disliked; clicked => { root.dislike(); } }
+        }
+        if root.focus-mode: VerticalLayout {
+            height: root.playback-height; spacing: 4px;
+            seek-focus := FocusScope {
+                width: 100%; height: 24px; focus-on-click: false;
+                key-pressed(event) => {
+                    if root.duration <= 0 { return reject; }
+                    if event.text == Key.LeftArrow || event.text == Key.DownArrow { root.seek(clamp(root.position - 5, 0, root.duration)); return accept; }
+                    if event.text == Key.RightArrow || event.text == Key.UpArrow { root.seek(clamp(root.position + 5, 0, root.duration)); return accept; }
+                    if event.text == Key.Home { root.seek(0); return accept; }
+                    if event.text == Key.End { root.seek(root.duration); return accept; }
+                    reject
+                }
+                SeekBar {
+                    x: 0px; y: 0px; width: 100%; height: 100%; accent: true;
+                    position: root.position; duration: root.duration;
+                    seek(value) => { root.seek(value); }
+                }
+                if seek-focus.has-focus: Rectangle {
+                    x: 0px; y: (parent.height - self.height) / 2; width: 100%; height: 14px;
+                    border-radius: 7px; background: transparent; border-width: 1px; border-color: Tokens.focus-ring;
+                }
+            }
+            HorizontalLayout {
+                height: 16px;
+                Text { text: root.elapsed; color: Tokens.ink-200; font-size: 0.8571rem; font-weight: 600; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: root.total; color: Tokens.ink-300; font-size: 0.8571rem; font-weight: 600; }
+            }
+            HorizontalLayout {
+                height: 60px; alignment: center; spacing: root.compact-playback ? 4px : 10px;
+                if root.show-playback-modes: DesktopPlayerButton { surface: false; comfortable: true; icon: @image-url("../../assets/icons/Shuffle.svg"); label: I18n.tr("Перемішати"); selected: root.shuffle-active; clicked => { root.shuffle(); } }
+                DesktopPlayerButton { surface: false; comfortable: true; icon: @image-url("../../assets/icons/SkipBack.svg"); label: I18n.tr("Попередня композиція"); clicked => { root.previous(); } }
+                play-focus := FocusScope {
+                    width: root.compact-playback ? 44px : 60px; height: self.width; focus-on-click: false;
+                    key-pressed(event) => {
+                        if event.text == Key.Return || event.text == Key.Space { root.toggle(); return accept; }
+                        reject
+                    }
+                    Transport { x: 0px; y: 0px; width: 100%; height: 100%; brand: root.compact-playback; playing: root.playing; clicked => { root.toggle(); } }
+                    if play-focus.has-focus: Rectangle {
+                        x: 0px; y: 0px; width: 100%; height: 100%; border-radius: Tokens.radius-pill;
+                        background: transparent; border-width: 1px; border-color: Tokens.focus-ring;
+                    }
+                }
+                DesktopPlayerButton { surface: false; comfortable: true; icon: @image-url("../../assets/icons/SkipForward.svg"); label: I18n.tr("Наступна композиція"); clicked => { root.next(); } }
+                if root.show-playback-modes: DesktopPlayerButton { surface: false; comfortable: true; icon: @image-url("../../assets/icons/Repeat.svg"); label: I18n.tr("Повтор"); selected: root.repeat-active; clicked => { root.repeat(); } }
+            }
+        }
+    }
+}

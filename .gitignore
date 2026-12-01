@@ -22,6 +22,11 @@ live-ytm.txt
 /tools/braccato-widget/target/
 
 /.claude/
+/.agent/
+/.agents/
+/AI-NOTES.md
+/AGENTS.md
+/.cargo/
 *.pid
 *.keystore
 *.jks

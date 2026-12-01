@@ -1,13 +1,29 @@
 [package]
 name = "vey"
-version = "0.1.49"
+version = "0.1.50"
 edition = "2021"
 build = "build.rs"
 
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+
+[profile.dev.package.vey-ui]
+debug = 0
+codegen-units = 256
+
+[profile.dev.package."*"]
+debug = 0
+opt-level = 1
+
+[profile.dev.build-override]
+opt-level = 2
+
 [profile.release]
-lto = "thin"
-codegen-units = 8
-strip = "debuginfo"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
 
 [[bin]]
 name = "vey"
@@ -31,7 +47,7 @@ unicode-segmentation = "1"
 unicode-script = "0.5"
 html-escape = "0.2"
 web-time = "1"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 qrcode = { version = "0.14.1", default-features = false }
 futures-util = { version = "0.3", features = ["sink"] }
 
@@ -75,6 +91,13 @@ build_targets = ["aarch64-linux-android"]
 [package.metadata.android.application]
 label = "Vey"
 icon = "@drawable/vey_logo"
+# Java bridge and foreground-service classes are packaged in classes.dex.
+has_code = true
+# Handle configuration changes in-process. Without these, Android destroys and
+# re-creates the activity on rotation/theme/font/density changes, re-enters
+# android_main and panics on Slint's already-initialized platform context.
+[package.metadata.android.application.activity]
+config_changes = "orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|locale|layoutDirection|fontScale|density|colorMode"
 
 [package.metadata.android.sdk]
 min_sdk_version = 26
@@ -86,6 +109,205 @@ name = "android.permission.READ_MEDIA_AUDIO"
 [[package.metadata.android.uses_permission]]
 name = "android.permission.READ_EXTERNAL_STORAGE"
 max_sdk_version = 32
+# Android 13+ hides the media notification until the user grants it.
+[[package.metadata.android.uses_permission]]
+name = "android.permission.POST_NOTIFICATIONS"
+[[package.metadata.android.uses_permission]]
+name = "android.permission.FOREGROUND_SERVICE"
+[[package.metadata.android.uses_permission]]
+name = "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle = "0.6"
 wry = { version = "0.57.1", default-features = false }
+
+[[example]]
+name = "ambient_navigation"
+path = "examples/ui/ambient_navigation.rs"
+
+[[example]]
+name = "android_layout"
+path = "examples/ui/android_layout.rs"
+
+[[example]]
+name = "home_library"
+path = "examples/ui/home_library.rs"
+
+[[example]]
+name = "library_loading"
+path = "examples/ui/library_loading.rs"
+
+[[example]]
+name = "lyric_appearance"
+path = "examples/lyrics/lyric_appearance.rs"
+
+[[example]]
+name = "lyric_syllables"
+path = "examples/lyrics/lyric_syllables.rs"
+
+[[example]]
+name = "lyric_themes"
+path = "examples/lyrics/lyric_themes.rs"
+
+[[example]]
+name = "lyrics_bench"
+path = "examples/lyrics/lyrics_bench.rs"
+
+[[example]]
+name = "lyrics_settings_preview"
+path = "examples/lyrics/lyrics_settings_preview.rs"
+
+[[example]]
+name = "music_library_layout"
+path = "examples/ui/music_library_layout.rs"
+
+[[example]]
+name = "native_autoscroll"
+path = "examples/lyrics/native_autoscroll.rs"
+
+[[example]]
+name = "native_fill_continuity"
+path = "examples/lyrics/native_fill_continuity.rs"
+
+[[example]]
+name = "native_fill_effects"
+path = "examples/lyrics/native_fill_effects.rs"
+
+[[example]]
+name = "native_fill_spatial"
+path = "examples/lyrics/native_fill_spatial.rs"
+
+[[example]]
+name = "native_filled_glow"
+path = "examples/lyrics/native_filled_glow.rs"
+
+[[example]]
+name = "native_ink_artifacts"
+path = "examples/lyrics/native_ink_artifacts.rs"
+
+[[example]]
+name = "native_line_flow"
+path = "examples/lyrics/native_line_flow.rs"
+
+[[example]]
+name = "native_lyric_backing"
+path = "examples/lyrics/native_lyric_backing.rs"
+
+[[example]]
+name = "native_lyric_boundary"
+path = "examples/lyrics/native_lyric_boundary.rs"
+
+[[example]]
+name = "native_lyric_custom"
+path = "examples/lyrics/native_lyric_custom.rs"
+
+[[example]]
+name = "native_lyric_effects"
+path = "examples/lyrics/native_lyric_effects.rs"
+
+[[example]]
+name = "native_lyric_gap"
+path = "examples/lyrics/native_lyric_gap.rs"
+
+[[example]]
+name = "native_lyric_handoff"
+path = "examples/lyrics/native_lyric_handoff.rs"
+
+[[example]]
+name = "native_lyric_motion"
+path = "examples/lyrics/native_lyric_motion.rs"
+
+[[example]]
+name = "native_lyric_origin"
+path = "examples/lyrics/native_lyric_origin.rs"
+
+[[example]]
+name = "native_lyric_overflow"
+path = "examples/lyrics/native_lyric_overflow.rs"
+
+[[example]]
+name = "native_lyric_performance"
+path = "examples/lyrics/native_lyric_performance.rs"
+
+[[example]]
+name = "native_lyric_quality"
+path = "examples/lyrics/native_lyric_quality.rs"
+
+[[example]]
+name = "native_lyric_song"
+path = "examples/lyrics/native_lyric_song.rs"
+
+[[example]]
+name = "native_lyric_stutter"
+path = "examples/lyrics/native_lyric_stutter.rs"
+
+[[example]]
+name = "native_lyric_timing"
+path = "examples/lyrics/native_lyric_timing.rs"
+
+[[example]]
+name = "native_lyric_wobble"
+path = "examples/lyrics/native_lyric_wobble.rs"
+
+[[example]]
+name = "native_lyric_wrapped_boundary"
+path = "examples/lyrics/native_lyric_wrapped_boundary.rs"
+
+[[example]]
+name = "native_lyrics"
+path = "examples/lyrics/native_lyrics.rs"
+
+[[example]]
+name = "navigation_latency"
+path = "examples/ui/navigation_latency.rs"
+
+[[example]]
+name = "navigation_transition"
+path = "examples/ui/navigation_transition.rs"
+
+[[example]]
+name = "player_layout_reference"
+path = "examples/ui/player_layout_reference.rs"
+
+[[example]]
+name = "player_performance"
+path = "examples/ui/player_performance.rs"
+
+[[example]]
+name = "player_themes"
+path = "examples/ui/player_themes.rs"
+
+[[example]]
+name = "playlist_import"
+path = "examples/network/playlist_import.rs"
+
+[[example]]
+name = "search_input"
+path = "examples/network/search_input.rs"
+
+[[example]]
+name = "shared_playback_shell"
+path = "examples/ui/shared_playback_shell.rs"
+
+[[example]]
+name = "song_layout_preview"
+path = "examples/ui/song_layout_preview.rs"
+
+[[example]]
+name = "stream_probe"
+path = "examples/network/stream_probe.rs"
+
+[[example]]
+name = "video_surface"
+path = "examples/ui/video_surface.rs"
+
+[[example]]
+name = "volume_fill"
+path = "examples/ui/volume_fill.rs"
+
+[[example]]
+name = "youtube_browser_login"
+path = "examples/network/youtube_browser_login.rs"
+
+[[example]]
+name = "yt_music_check"
+path = "examples/network/yt_music_check.rs"

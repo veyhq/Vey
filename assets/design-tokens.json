@@ -10,29 +10,29 @@
   "primitive": {
     "color": {
       "neutral": {
-        "0": { "$value": "#101110", "$type": "color" },
-        "50": { "$value": "#161716", "$type": "color" },
-        "100": { "$value": "#1e1f1e", "$type": "color" },
-        "150": { "$value": "#292a28", "$type": "color" },
-        "200": { "$value": "#363734", "$type": "color" },
-        "300": { "$value": "#4d4e4b", "$type": "color" }
+        "0": { "$value": "#000000", "$type": "color" },
+        "50": { "$value": "#050505", "$type": "color" },
+        "100": { "$value": "#0a0a0a", "$type": "color" },
+        "150": { "$value": "#111111", "$type": "color" },
+        "200": { "$value": "#1b1b1b", "$type": "color" },
+        "300": { "$value": "#2a2a2a", "$type": "color" }
       },
       "ink": {
-        "100": { "$value": "#f0f0ef", "$type": "color" },
-        "150": { "$value": "#d4d5d3", "$type": "color" },
-        "200": { "$value": "#bdbeba", "$type": "color" },
-        "300": { "$value": "#a3a5a1", "$type": "color" }
+        "100": { "$value": "#f5f5f5", "$type": "color" },
+        "150": { "$value": "#dddddd", "$type": "color" },
+        "200": { "$value": "#bdbdbd", "$type": "color" },
+        "300": { "$value": "#999999", "$type": "color" }
       },
       "brand": {
-        "300": { "$value": "#d4edaf", "$type": "color" },
-        "500": { "$value": "#bfdc96", "$type": "color" },
-        "600": { "$value": "#8da970", "$type": "color" },
-        "ink": { "$value": "#172508", "$type": "color" }
+        "300": { "$value": "#75b4ff", "$type": "color" },
+        "500": { "$value": "#3b82f6", "$type": "color" },
+        "600": { "$value": "#2563eb", "$type": "color" },
+        "ink": { "$value": "#000000", "$type": "color" }
       },
       "container": {
-        "primary": { "$value": "#303528", "$type": "color" },
-        "secondary": { "$value": "#292a28", "$type": "color" },
-        "tertiary": { "$value": "#292a28", "$type": "color" }
+        "primary": { "$value": "#0d1b2a", "$type": "color" },
+        "secondary": { "$value": "#111111", "$type": "color" },
+        "tertiary": { "$value": "#141820", "$type": "color" }
       },
       "status": {
         "ok": { "$value": "#34d399", "$type": "color" },
@@ -48,12 +48,12 @@
         "24": { "$value": "rgba(255, 255, 255, 0.24)", "$type": "color" },
         "40": { "$value": "rgba(255, 255, 255, 0.4)", "$type": "color" },
         "60": { "$value": "rgba(255, 255, 255, 0.6)", "$type": "color" },
-        "brand-08": { "$value": "rgba(191, 220, 150, 0.08)", "$type": "color" },
-        "brand-16": { "$value": "rgba(191, 220, 150, 0.16)", "$type": "color" },
-        "brand-32": { "$value": "rgba(191, 220, 150, 0.32)", "$type": "color" },
-        "brand-48": { "$value": "rgba(191, 220, 150, 0.48)", "$type": "color" },
+        "brand-08": { "$value": "rgba(59, 130, 246, 0.08)", "$type": "color" },
+        "brand-16": { "$value": "rgba(59, 130, 246, 0.16)", "$type": "color" },
+        "brand-32": { "$value": "rgba(59, 130, 246, 0.32)", "$type": "color" },
+        "brand-48": { "$value": "rgba(59, 130, 246, 0.48)", "$type": "color" },
         "danger-40": { "$value": "rgba(248, 113, 113, 0.4)", "$type": "color" },
-        "scrim": { "$value": "rgba(8, 8, 12, 0.9)", "$type": "color" }
+        "scrim": { "$value": "rgba(0, 0, 0, 0.9)", "$type": "color" }
       }
     },
     "fontSize": {
@@ -62,7 +62,7 @@
       "sm": { "$value": "13px", "$type": "dimension" },
       "md": { "$value": "14px", "$type": "dimension" },
       "card": { "$value": "15px", "$type": "dimension" },
-      "lg": { "$value": "28px", "$type": "dimension" },
+      "lg": { "$value": "16px", "$type": "dimension" },
       "xl": { "$value": "20px", "$type": "dimension" },
       "2xl": { "$value": "24px", "$type": "dimension" },
       "3xl": { "$value": "28px", "$type": "dimension" }
@@ -80,8 +80,8 @@
     "radius": {
       "xs": { "$value": "4px", "$type": "dimension" },
       "sm": { "$value": "8px", "$type": "dimension" },
-      "md": { "$value": "20px", "$type": "dimension" },
-      "lg": { "$value": "28px", "$type": "dimension" },
+      "md": { "$value": "12px", "$type": "dimension" },
+      "lg": { "$value": "16px", "$type": "dimension" },
       "pill": { "$value": "999px", "$type": "dimension" }
     },
     "duration": {
@@ -105,7 +105,7 @@
       "sidebar-width": { "$value": "240px", "$type": "dimension" },
       "sidebar-rail": { "$value": "72px", "$type": "dimension" },
       "topbar-height": { "$value": "64px", "$type": "dimension" },
-      "player-height": { "$value": "72px", "$type": "dimension" },
+      "player-height": { "$value": "80px", "$type": "dimension" },
       "control-2xs": { "$value": "24px", "$type": "dimension" },
       "control-xs": { "$value": "28px", "$type": "dimension" },
       "control-sm": { "$value": "32px", "$type": "dimension" },

@@ -1,0 +1,236 @@
+import { Action, SettingsRow, Transport } from "../shared/controls.slint";
+import { I18n } from "../shared/i18n.slint";
+import { MediaSlot } from "../shared/media-slot.slint";
+import { PlayerTheme } from "../theme/player-theme.slint";
+import { Tokens } from "../shared/tokens.slint";
+import { DockIdentity } from "dock-identity.slint";
+
+export component AndroidMiniPlayer inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> artist;
+    in property <image> art;
+    in property <bool> playing;
+    in property <bool> show-art;
+    in property <bool> show-queue;
+    in property <bool> queue-active;
+    callback open();
+    callback previous();
+    callback toggle();
+    callback next();
+    callback queue();
+    padding-left: 8px; padding-right: 8px; padding-top: 2px; padding-bottom: 2px;
+    spacing: 2px;
+    DockIdentity { title: root.title; artist: root.artist; art: root.art; art-size: root.show-art ? 36px : 0px; open => { root.open(); } }
+    Action { comfortable: true; icon: @image-url("../../assets/icons/SkipBack.svg"); label: I18n.tr("Попередня композиція"); clicked => { root.previous(); } }
+    Transport { playing: root.playing; brand: true; clicked => { root.toggle(); } }
+    Action { comfortable: true; icon: @image-url("../../assets/icons/SkipForward.svg"); label: I18n.tr("Наступна композиція"); clicked => { root.next(); } }
+    if root.show-queue: Action { comfortable: true; icon: @image-url("../../assets/icons/ListMusic.svg"); label: I18n.tr("Черга відтворення"); selected: root.queue-active; clicked => { root.queue(); } }
+}
+
+export component AndroidLibraryHeader inherits HorizontalLayout {
+    in property <bool> narrow;
+    callback settings();
+    callback search();
+    height: 44px;
+    spacing: 2px;
+    Text {
+        text: I18n.tr("Бібліотека");
+        color: Tokens.ink-100;
+        font-size: root.narrow ? 1.2857rem : 1.4286rem;
+        font-weight: 600;
+        horizontal-stretch: 1;
+        min-width: 0px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Action { icon: @image-url("../../assets/icons/Search.svg"); label: I18n.tr("Пошук музики"); comfortable: true; clicked => { root.search(); } }
+    Action { icon: @image-url("../../assets/icons/Settings.svg"); label: I18n.tr("Налаштування бібліотеки"); comfortable: true; clicked => { root.settings(); } }
+}
+
+component AndroidNavItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked();
+    horizontal-stretch: 1;
+    min-width: 44px;
+    border-radius: Tokens.radius-sm;
+    background: touch.pressed ? Tokens.neutral-150 : transparent;
+    border-width: keyboard.has-focus ? 1px : 0px;
+    border-color: Tokens.focus-ring;
+    VerticalLayout {
+        alignment: center; spacing: 2px;
+        padding-left: 2px; padding-right: 2px;
+        Rectangle {
+            height: 18px;
+            Image {
+                source: root.icon; width: 18px; height: 18px;
+                x: (parent.width - self.width) / 2;
+                colorize: root.selected ? Tokens.ink-100 : Tokens.ink-300;
+            }
+        }
+        Text {
+            text: root.text; color: root.selected ? Tokens.ink-100 : Tokens.ink-300;
+            font-size: Tokens.font-micro; font-weight: root.selected ? 700 : 500;
+            min-width: 0px; horizontal-alignment: center; overflow: elide;
+        }
+    }
+    keyboard := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+}
+
+export component AndroidNavigation inherits HorizontalLayout {
+    in property <string> active;
+    in property <length> item-height: 52px;
+    callback navigate(string);
+    padding-left: 4px; padding-right: 4px;
+    AndroidNavItem { height: root.item-height; text: I18n.tr("Головна"); icon: @image-url("../../assets/icons/House.svg"); selected: root.active == "home"; clicked => { root.navigate("home"); } }
+    AndroidNavItem { height: root.item-height; text: I18n.tr("Огляд"); icon: @image-url("../../assets/icons/Compass.svg"); selected: root.active == "explore"; clicked => { root.navigate("explore"); } }
+    AndroidNavItem { height: root.item-height; text: I18n.tr("Бібліотека"); icon: @image-url("../../assets/icons/Library.svg"); selected: root.active == "library"; clicked => { root.navigate("library"); } }
+    AndroidNavItem { height: root.item-height; text: I18n.tr("Улюблене"); icon: @image-url("../../assets/icons/Heart.svg"); selected: root.active == "liked"; clicked => { root.navigate("liked"); } }
+}
+
+export component AndroidPlayerHeader inherits HorizontalLayout {
+    in property <bool> cover-visible;
+    in property <bool> volume-open;
+    in property <bool> menu-open;
+    callback close();
+    callback volume();
+    callback switch-tab();
+    callback menu();
+    height: 44px;
+    spacing: 2px;
+    Action { icon: @image-url("../../assets/icons/ChevronDown.svg"); label: I18n.tr("Згорнути програвач"); comfortable: true; clicked => { root.close(); } }
+    Rectangle { horizontal-stretch: 1; }
+    Action { icon: @image-url("../../assets/icons/Volume2.svg"); label: I18n.tr("Гучність"); comfortable: true; selected: root.volume-open; clicked => { root.volume(); } }
+    Action {
+        icon: root.cover-visible ? @image-url("../../assets/icons/Captions.svg") : @image-url("../../assets/icons/Music2.svg");
+        label: root.cover-visible ? I18n.tr("Слова пісні") : I18n.tr("Обкладинка");
+        comfortable: true; clicked => { root.switch-tab(); }
+    }
+    Action { icon: @image-url("../../assets/icons/Ellipsis.svg"); label: I18n.tr("Дії з композицією"); comfortable: true; selected: root.menu-open; clicked => { root.menu(); } }
+}
+
+component AndroidPlayerMenuRow inherits SettingsRow {
+    height: 48px;
+    chevron: false;
+    opacity: root.clickable ? 1 : 0.45;
+}
+
+export component AndroidPlayerMenu inherits Rectangle {
+    in property <bool> clip-mode;
+    in property <image> download-icon;
+    in property <string> download-label;
+    in property <bool> can-download;
+    in property <bool> has-download;
+    callback switch-media();
+    callback lyrics-tools();
+    callback download();
+    height: menu.preferred-height;
+    border-radius: 24px;
+    background: Tokens.neutral-100;
+    clip: true;
+    TouchArea {}
+    menu := VerticalLayout {
+        padding: 6px; spacing: 0px;
+        AndroidPlayerMenuRow {
+            text: root.clip-mode ? I18n.tr("Обкладинка") : I18n.tr("Кліп");
+            icon: root.clip-mode ? @image-url("../../assets/icons/Music2.svg") : @image-url("../../assets/icons/MonitorPlay.svg");
+            accessible-label: I18n.tr("Режим зображення") + ": " + self.text;
+            clicked => { root.switch-media(); }
+        }
+        AndroidPlayerMenuRow {
+            text: I18n.tr("Інструменти слів пісні"); icon: @image-url("../../assets/icons/Captions.svg");
+            clicked => { root.lyrics-tools(); }
+        }
+        if root.has-download: AndroidPlayerMenuRow {
+            text: root.download-label; icon: root.download-icon;
+            clickable: root.can-download;
+            clicked => { root.download(); }
+        }
+    }
+}
+
+export component AndroidCoverStage inherits Rectangle {
+    in property <length> viewport-width;
+    in property <length> viewport-height;
+    in property <bool> compact;
+    in property <bool> volume-open;
+    in property <bool> show-clip;
+    in property <bool> playing;
+    in property <bool> liked;
+    in property <float> position;
+    in property <image> cover;
+    in property <image> frame;
+    in property <string> motion-mode;
+    in property <string> title;
+    in property <string> detail;
+    callback geometry(float, float, float, float);
+    callback queue();
+    callback like();
+    callback add();
+    private property <length> stage-width: max(0px, root.viewport-width - 32px);
+    private property <length> gap: root.compact ? 4px : 8px;
+    private property <length> top-inset: root.compact ? 0px : 12px;
+    private property <length> details-height: 52px;
+    private property <length> actions-height: 48px;
+    private property <float> media-aspect: root.show-clip ? 16.0 / 9.0 : 1;
+    // Leave space for the track and its actions even when the allocated stage is short.
+    private property <length> media-height-limit: max(0px,
+        root.viewport-height - (root.compact ? 205px : 320px) - (root.volume-open ? 54px : 0px));
+    private property <length> media-width: min(root.media-height-limit * root.media-aspect,
+        root.show-clip ? min(root.stage-width * 0.92, 440px) : min(root.stage-width * 0.64, 336px));
+    vertical-stretch: 1;
+    min-width: 0px; preferred-width: 0px;
+    min-height: 0px; preferred-height: 0px;
+    clip: true;
+    Rectangle {
+        width: 100%; height: 100%;
+        background: @linear-gradient(180deg, transparent 0%, Tokens.primary-container.with-alpha(0.22) 76%, transparent 100%);
+    }
+    VerticalLayout {
+        width: 100%; height: 100%;
+        padding-top: root.top-inset; spacing: root.gap;
+        Rectangle {
+            height: root.media-width / root.media-aspect;
+            MediaSlot {
+                x: (parent.width - self.width) / 2;
+                width: root.media-width; height: 100%;
+                motion-mode: root.motion-mode; playing: root.playing; position: root.position;
+                cover: root.cover; frame: root.frame; active: root.show-clip;
+                border-radius: PlayerTheme.artwork-corner * 1px;
+                geometry(x, y, w, h) => { root.geometry(x, y, w, h); }
+            }
+        }
+        if !root.compact: VerticalLayout {
+            height: root.details-height; alignment: center;
+            padding-left: 16px; padding-right: 16px; spacing: 3px;
+            Text {
+                text: root.title; color: Tokens.ink-100;
+                font-size: root.stage-width < 300px ? 1.4286rem : 1.7143rem; font-weight: 700;
+                min-width: 0px; horizontal-alignment: center; overflow: elide;
+            }
+            Text { text: root.detail; color: Tokens.ink-300; font-size: 1rem; min-width: 0px; horizontal-alignment: center; overflow: elide; }
+        }
+        Rectangle { vertical-stretch: 1; min-height: 0px; }
+        if !root.compact: HorizontalLayout {
+            height: root.actions-height; padding-left: 24px; padding-right: 24px;
+            Action { icon: @image-url("../../assets/icons/ListMusic.svg"); label: I18n.tr("Черга відтворення"); comfortable: true; clicked => { root.queue(); } }
+            Rectangle { horizontal-stretch: 1; }
+            Action { icon: @image-url("../../assets/icons/Heart.svg"); label: I18n.tr("Подобається"); comfortable: true; selected: root.liked; clicked => { root.like(); } }
+            Rectangle { horizontal-stretch: 1; }
+            Action { icon: @image-url("../../assets/icons/Plus.svg"); label: I18n.tr("Додати до плейлиста"); comfortable: true; clicked => { root.add(); } }
+        }
+    }
+}

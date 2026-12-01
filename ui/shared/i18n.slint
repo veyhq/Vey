@@ -1,0 +1,24 @@
+// The original Ukrainian copy is also the stable lookup key.
+export global I18n {
+    in-out property <string> language: "uk";
+    pure callback translate(string, string) -> string;
+    // Picks the locale-appropriate plural form and translates it. The three
+    // arguments are the Ukrainian one/few/many spellings.
+    pure callback plural(int, string, string, string) -> string;
+    public pure function tr(text: string) -> string {
+        return self.language == "uk" ? text : self.translate(self.language, text);
+    }
+    // `tr` short-circuits Ukrainian, so the default locale needs its own plural
+    // rule here; every other locale defers to the catalog-backed callback.
+    // Returns "<count> <form>" so call sites never assemble the suffix by hand.
+    public pure function np(count: int, one: string, few: string, many: string) -> string {
+        if self.language == "uk" {
+            let form = Math.mod(count, 10) == 1 && Math.mod(count, 100) != 11 ? one
+                     : Math.mod(count, 10) >= 2 && Math.mod(count, 10) <= 4 && (Math.mod(count, 100) < 12 || Math.mod(count, 100) > 14) ? few
+                     : many;
+            return count + " " + form;
+        }
+        return self.plural(count, one, few, many);
+    }
+}
+

@@ -1,0 +1,278 @@
+import { ComboBox } from "../shared/choices.slint";
+import { I18n } from "../shared/i18n.slint";
+import { Motion } from "../shared/motion.slint";
+import { Tokens } from "../shared/tokens.slint";
+import { TonalSlider, TouchStyle } from "../shared/controls.slint";
+
+component LyricGroup inherits Rectangle {
+    min-width: 0px;
+    height: rows.preferred-height;
+    border-radius: Tokens.radius-lg;
+    background: Tokens.neutral-150;
+    clip: true;
+    rows := VerticalLayout {
+        padding: 2px;
+        @children
+    }
+}
+
+component LyricCaption inherits Text {
+    color: Tokens.ink-300;
+    font-size: 0.8571rem;
+    wrap: word-wrap;
+    min-width: 0px;
+}
+
+component LyricRow inherits Rectangle {
+    in property <string> text;
+    in property <string> detail;
+    in property <image> icon;
+    in property <bool> chevron;
+    in property <bool> expandable;
+    in property <bool> expanded;
+    in property <bool> separator;
+    in property <bool> compact;
+    in property <bool> switch-control;
+    in property <bool> checked;
+    callback clicked();
+
+    min-width: 0px;
+    height: max(root.compact ? Tokens.metric-control-xl : 48px, row.preferred-height);
+    border-radius: Tokens.radius-md;
+    forward-focus: keys;
+    Rectangle {
+        border-radius: root.border-radius;
+        background: Tokens.ink-100;
+        opacity: hit.pressed ? 0.12 : hit.has-hover ? 0.06 : 0;
+        animate opacity { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+    row := HorizontalLayout {
+        padding-left: Tokens.space-3; padding-right: Tokens.space-3;
+        padding-top: Tokens.space-2; padding-bottom: Tokens.space-2;
+        spacing: Tokens.space-3;
+        if root.icon.width > 0: VerticalLayout {
+            width: 18px; alignment: center;
+            Image { source: root.icon; width: 18px; height: 18px; colorize: Tokens.ink-200; accessible-role: none; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
+            Text {
+                text: root.text; color: Tokens.ink-100; font-size: 1.0714rem; font-weight: 500;
+                wrap: word-wrap; min-width: 0px; accessible-role: none;
+            }
+            if root.detail != "": LyricCaption { text: root.detail; accessible-role: none; }
+        }
+        if root.switch-control: VerticalLayout {
+            width: 38px; alignment: center;
+            Rectangle {
+                width: 38px; height: 22px; border-radius: self.height / 2;
+                background: root.checked ? Tokens.brand-500 : Tokens.neutral-300;
+                animate background { duration: Motion.feedback; easing: ease-out; }
+                Rectangle {
+                    width: 16px; height: 16px; y: 3px;
+                    x: root.checked ? parent.width - self.width - 3px : 3px;
+                    border-radius: self.height / 2;
+                    background: root.checked ? Tokens.brand-ink : Tokens.ink-100;
+                    animate x, background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                }
+            }
+        }
+        if root.chevron || root.expandable: VerticalLayout {
+            width: 16px; alignment: center;
+            Image {
+                source: root.expandable ? @image-url("../../assets/icons/ChevronDown.svg") : @image-url("../../assets/icons/ChevronRight.svg");
+                colorize: root.expanded ? Tokens.brand-300 : Tokens.ink-200;
+                width: 16px; height: 16px; accessible-role: none;
+                transform-rotation: root.expanded ? 180deg : 0deg;
+                animate transform-rotation { duration: Motion.feedback; easing: ease-out; }
+            }
+        }
+    }
+    if root.separator: Rectangle {
+        x: root.icon.width > 0 ? 42px : Tokens.space-3; y: parent.height - 1px;
+        width: max(0px, parent.width - self.x - Tokens.space-3); height: 1px;
+        background: Tokens.ink-100.with-alpha(0.09);
+    }
+    if keys.has-focus: Rectangle {
+        border-radius: root.border-radius; border-width: 2px; border-color: Tokens.focus-ring;
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { keys.focus(); root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.detail;
+    accessible-expandable: root.expandable;
+    accessible-expanded: root.expanded;
+    accessible-action-default => { root.clicked(); }
+}
+
+component LyricSwitchRow inherits LyricRow {
+    switch-control: true;
+    accessible-role: switch;
+    accessible-checked: root.checked;
+}
+
+component LyricLayerOptions inherits VerticalLayout {
+    in property <bool> translation;
+    in-out property <float> secondary-gap;
+    in-out property <string> language;
+    callback display-changed();
+    private property <[string]> languages: ["auto", "uk", "en", "cs", "pl", "de", "es", "fr", "ja"];
+    private property <int> saved-index: root.language == "uk" ? 1 : root.language == "en" ? 2
+        : root.language == "cs" ? 3 : root.language == "pl" ? 4 : root.language == "de" ? 5
+        : root.language == "es" ? 6 : root.language == "fr" ? 7 : root.language == "ja" ? 8 : 0;
+    private property <int> language-index: root.saved-index;
+    changed saved-index => { root.language-index = root.saved-index; }
+
+    padding: Tokens.space-3; spacing: Tokens.space-1;
+    HorizontalLayout {
+        spacing: Tokens.space-2;
+        LyricCaption {
+            text: I18n.tr("Відстань до романізації та перекладу");
+            color: Tokens.ink-200; font-size: 0.9286rem; horizontal-stretch: 1;
+        }
+        Text { text: round(root.secondary-gap * 100) + "%"; color: Tokens.ink-300; font-size: 0.9286rem; }
+    }
+    TonalSlider {
+        height: Tokens.metric-control-xl; minimum: 0; maximum: 1.5;
+        value <=> root.secondary-gap;
+        label: I18n.tr("Відстань до романізації та перекладу");
+        changed(value) => { root.display-changed(); }
+    }
+    if root.translation: LyricCaption { text: I18n.tr("Мова перекладу"); }
+    if root.translation: ComboBox {
+        height: Tokens.metric-control-xl;
+        model: [I18n.tr("Мова інтерфейсу"), "Українська", "English", "Čeština", "Polski", "Deutsch", "Español", "Français", "日本語"];
+        current-index <=> root.language-index;
+        accessible-label: I18n.tr("Мова перекладу");
+        selected(value) => { root.language = root.languages[self.current-index]; root.display-changed(); }
+    }
+}
+
+export component LyricsSettings inherits Rectangle {
+    in property <bool> embedded;
+    in property <bool> show-title: root.embedded;
+    in property <bool> minimal;
+    in-out property <string> provider: "auto";
+    in-out property <bool> romanization: true;
+    in-out property <bool> translation: true;
+    in-out property <string> language: "auto";
+    in-out property <float> secondary-gap: 0.65;
+    in property <string> status;
+    in property <string> auth-status;
+    in-out property <bool> reduced-motion;
+    in-out property <bool> stage;
+    in-out property <bool> passive;
+    private property <bool> advanced;
+    private property <[string]> provider-ids: ["auto", "betterlyrics", "dacubeking", "unison", "lrclib", "youtube", "kugou"];
+    private property <int> saved-provider-index: root.provider == "betterlyrics" ? 1 : root.provider == "dacubeking" ? 2
+        : root.provider == "unison" ? 3 : root.provider == "lrclib" ? 4 : root.provider == "youtube" ? 5
+        : root.provider == "kugou" ? 6 : 0;
+    private property <int> provider-index: root.saved-provider-index;
+    changed saved-provider-index => { root.provider-index = root.saved-provider-index; }
+    callback provider-changed(string);
+    callback display-changed();
+    callback appearance();
+    callback request-auth();
+    callback mode-changed();
+    min-width: 0px;
+    max-width: 520px;
+    height: body.preferred-height;
+    vertical-stretch: 0;
+    body := VerticalLayout {
+        padding: root.embedded ? 0px : Tokens.space-3;
+        spacing: root.minimal ? Tokens.space-2 : Tokens.space-3;
+        if root.show-title: Text {
+            text: I18n.tr("Слова пісень"); color: Tokens.ink-100;
+            font-size: 1.2857rem; font-weight: 700; wrap: word-wrap;
+        }
+        LyricGroup {
+            LyricSwitchRow {
+                text: I18n.tr("Романізація"); compact: root.minimal; separator: true;
+                detail: !root.minimal && root.romanization ? I18n.tr("Автоматична романізація: Unison / Google") : "";
+                checked: root.romanization;
+                clicked => { root.romanization = !root.romanization; root.display-changed(); }
+            }
+            LyricSwitchRow {
+                text: I18n.tr("Переклад"); compact: root.minimal; separator: !root.minimal;
+                detail: !root.minimal && root.translation ? I18n.tr("Автоматичний переклад: Unison / Google Translate") : "";
+                checked: root.translation;
+                clicked => { root.translation = !root.translation; root.display-changed(); }
+            }
+            if !root.minimal: LyricLayerOptions {
+                translation: root.translation;
+                secondary-gap <=> root.secondary-gap;
+                language <=> root.language;
+                display-changed => { root.display-changed(); }
+            }
+        }
+        if root.status != "": HorizontalLayout {
+            padding-left: Tokens.space-3; padding-right: Tokens.space-3;
+            LyricCaption { text: I18n.tr(root.status); }
+        }
+        LyricGroup {
+            LyricRow {
+                text: I18n.tr("Вигляд слів"); icon: @image-url("../../assets/icons/Palette.svg");
+                compact: root.minimal; separator: true; chevron: true;
+                clicked => { root.appearance(); }
+            }
+            LyricRow {
+                text: I18n.tr("Додатково"); icon: @image-url("../../assets/icons/Settings.svg");
+                compact: root.minimal; expandable: true; expanded: root.advanced;
+                clicked => { root.advanced = !root.advanced; }
+            }
+        }
+        if root.minimal && root.advanced: LyricGroup {
+            LyricLayerOptions {
+                translation: root.translation;
+                secondary-gap <=> root.secondary-gap;
+                language <=> root.language;
+                display-changed => { root.display-changed(); }
+            }
+        }
+        if root.advanced: LyricGroup {
+            VerticalLayout {
+                padding: Tokens.space-3; spacing: Tokens.space-1;
+                LyricCaption { text: I18n.tr("Джерело за замовчуванням"); }
+                ComboBox {
+                    height: Tokens.metric-control-xl;
+                    model: [I18n.tr("Автоматично"), "Better Lyrics", "Dacubeking", "Unison", "LRCLIB", "YouTube", "KuGou"];
+                    current-index <=> root.provider-index;
+                    accessible-label: I18n.tr("Джерело за замовчуванням");
+                    selected(value) => {
+                        root.provider = root.provider-ids[self.current-index];
+                        root.provider-changed(root.provider);
+                    }
+                }
+                LyricCaption { text: I18n.tr("Вибір джерела зберігається для кожної пісні."); }
+            }
+            LyricRow {
+                text: I18n.tr("Оновити доступ до слів");
+                detail: root.auth-status == "" ? "" : I18n.tr(root.auth-status);
+                icon: @image-url("../../assets/icons/RefreshCw.svg");
+                compact: root.minimal;
+                clicked => { root.request-auth(); }
+            }
+        }
+        if root.advanced: LyricGroup {
+            LyricSwitchRow {
+                text: I18n.tr("Менше руху"); compact: root.minimal; separator: true; checked: root.reduced-motion;
+                clicked => { root.reduced-motion = !root.reduced-motion; root.mode-changed(); }
+            }
+            LyricSwitchRow {
+                text: I18n.tr("Сцена для дуетів"); compact: root.minimal; separator: true; checked: root.stage;
+                clicked => { root.stage = !root.stage; root.mode-changed(); }
+            }
+            LyricSwitchRow {
+                text: I18n.tr("Автопрокручування"); compact: root.minimal; checked: root.passive;
+                clicked => { root.passive = !root.passive; root.mode-changed(); }
+            }
+        }
+    }
+}

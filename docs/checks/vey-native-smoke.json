@@ -1,0 +1,21 @@
+{
+  "date": "2026-10-19",
+  "version": "0.1.4",
+  "binary": "vey.exe (release)",
+  "exitCode": 0,
+  "samples": 20,
+  "last": {
+    "status": "rendering",
+    "lineCount": 7,
+    "ambientWidth": 256,
+    "layout": "scroll",
+    "mode": "lyrics",
+    "hostBounds": {
+      "height": 484,
+      "width": 342,
+      "x": 24,
+      "y": 298
+    },
+    "builds": 5
+  }
+}

@@ -1,0 +1,71 @@
+import { ComboBox } from "../shared/choices.slint";
+import { I18n } from "../shared/i18n.slint";
+import { Tokens } from "../shared/tokens.slint";
+import { Action, TouchStyle } from "../shared/controls.slint";
+
+export struct LyricThemePreset {
+    name: string, description: string, attribution: string, css: string,
+    active: color, inactive: color, glow: color, family: string, weight: int,
+}
+
+export component LyricThemePicker inherits Rectangle {
+    in property <[LyricThemePreset]> presets;
+    in property <[string]> names;
+    in property <string> source;
+    in property <string> font-family;
+    in property <int> preset-index;
+    in property <bool> entire-player: false;
+    in property <color> active: root.preview.active;
+    in property <color> inactive: root.preview.inactive;
+    in property <color> glow: root.preview.glow;
+    min-width: 0px;
+    callback picked(int);
+    private property <int> selected: root.preset-index >= 0 && root.preset-index < root.presets.length
+        && root.presets[root.preset-index].css == root.source ? root.preset-index : max(0, root.presets.length - 1);
+    private property <int> selector-index: root.selected;
+    changed selected => { root.selector-index = root.selected; }
+    private property <LyricThemePreset> preview: root.presets[root.selected];
+    height: content.preferred-height;
+    vertical-stretch: 0;
+    border-radius: Tokens.radius-lg;
+    background: Tokens.neutral-150;
+    content := VerticalLayout {
+        padding: Tokens.space-2;
+        spacing: Tokens.space-2; alignment: start;
+        HorizontalLayout {
+            spacing: Tokens.space-2;
+            Text {
+                text: root.entire-player ? I18n.tr("Теми плеєра") : I18n.tr("Тема слів");
+                color: Tokens.ink-100; font-size: 1rem; font-weight: 600;
+                horizontal-stretch: 1; min-width: 0px; wrap: word-wrap;
+            }
+            Text {
+                text: root.presets.length == 0 ? "0 / 0" : (root.selected + 1) + " / " + root.presets.length;
+                color: Tokens.ink-300; font-size: 0.8571rem; vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: Tokens.space-1;
+            Action { icon: @image-url("../../assets/icons/ChevronLeft.svg"); label: I18n.tr("Попередня тема"); comfortable: true;
+                enabled: root.selected > 0; clicked => { root.picked(root.selected - 1); }
+            }
+            ComboBox {
+                height: Tokens.metric-control-xl;
+                model: root.names; current-index <=> root.selector-index;
+                accessible-label: root.entire-player ? I18n.tr("Теми плеєра") : I18n.tr("Тема слів");
+                selected(value) => { root.picked(self.current-index); }
+            }
+            Action { icon: @image-url("../../assets/icons/ChevronRight.svg"); label: I18n.tr("Наступна тема"); comfortable: true;
+                enabled: root.selected + 1 < root.presets.length; clicked => { root.picked(root.selected + 1); }
+            }
+        }
+        if root.preview.description != "": Text { text: root.preview.description; color: Tokens.ink-200; font-size: 0.9286rem; wrap: word-wrap; }
+        if root.presets.length > 0: HorizontalLayout {
+            spacing: Tokens.space-1;
+            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.active; }
+            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.inactive; }
+            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.glow; }
+            Text { text: root.preview.attribution; color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap; min-width: 0px; horizontal-stretch: 1; }
+        }
+    }
+}

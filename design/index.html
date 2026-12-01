@@ -1,0 +1,1194 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vey — Design system</title>
+<style>
+  /* ============================================================
+     Vey design tokens — mirrored from assets/design-tokens.json
+     ============================================================ */
+  :root {
+    color-scheme: dark;
+
+    --neutral-0: #101110;
+    --neutral-50: #161716;
+    --neutral-100: #1e1f1e;
+    --neutral-150: #292a28;
+    --neutral-200: #363734;
+    --neutral-300: #4d4e4b;
+
+    --ink-100: #f0f0ef;
+    --ink-150: #d4d5d3;
+    --ink-200: #bdbeba;
+    --ink-300: #a3a5a1;
+
+    --brand-300: #d4edaf;
+    --brand-500: #bfdc96;
+    --brand-600: #8da970;
+    --brand-ink: #172508;
+
+    --primary-container: #303528;
+    --secondary-container: #292a28;
+    --tertiary-container: #292a28;
+
+    --status-ok: #34d399;
+    --status-warn: #fbbf24;
+    --status-danger: #f87171;
+
+    --alpha-04: rgba(255, 255, 255, 0.04);
+    --alpha-06: rgba(255, 255, 255, 0.06);
+    --alpha-08: rgba(255, 255, 255, 0.08);
+    --alpha-12: rgba(255, 255, 255, 0.12);
+    --alpha-16: rgba(255, 255, 255, 0.16);
+    --alpha-24: rgba(255, 255, 255, 0.24);
+    --alpha-40: rgba(255, 255, 255, 0.4);
+    --alpha-60: rgba(255, 255, 255, 0.6);
+    --brand-alpha-08: rgba(191, 220, 150, 0.08);
+    --brand-alpha-16: rgba(191, 220, 150, 0.16);
+    --brand-alpha-32: rgba(191, 220, 150, 0.32);
+    --brand-alpha-48: rgba(191, 220, 150, 0.48);
+    --danger-alpha-40: rgba(248, 113, 113, 0.4);
+    --scrim: rgba(8, 8, 12, 0.9);
+
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-8: 32px;
+    --space-10: 48px;
+
+    --radius-xs: 4px;
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-pill: 999px;
+
+    --dur-fast: 120ms;
+    --dur-base: 180ms;
+    --dur-slow: 280ms;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+    --ease-travel: cubic-bezier(0.45, 0, 0.55, 1);
+
+    --font-ui: "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "DM Mono", ui-monospace, monospace;
+
+    --sidebar-width: 240px;
+    --topbar-height: 64px;
+    --player-height: 72px;
+    --control-lg: 40px;
+    --control-xl: 44px;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--neutral-0);
+    color: var(--ink-100);
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  code { font-family: var(--font-mono); font-size: 0.92em; }
+
+  /* ============================================================
+     Ambient artwork — slow rotation, like the shipped backdrop
+     ============================================================ */
+  .ambient {
+    position: fixed;
+    inset: -25%;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(40% 40% at 18% 22%, var(--brand-alpha-16), transparent 62%),
+      radial-gradient(34% 34% at 82% 28%, rgba(141, 169, 112, 0.10), transparent 62%),
+      radial-gradient(46% 46% at 62% 82%, var(--brand-alpha-08), transparent 62%);
+    animation: ambient-rotate 28s linear infinite;
+  }
+  @keyframes ambient-rotate {
+    from { transform: rotate(0deg) scale(1); }
+    to { transform: rotate(360deg) scale(1.12); }
+  }
+
+  /* ============================================================
+     Chrome
+     ============================================================ */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    padding: 12px var(--space-8);
+    background: rgba(16, 17, 16, 0.82);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--alpha-08);
+  }
+  .brand { display: flex; align-items: center; gap: var(--space-3); font-weight: 700; font-size: 16px; }
+  .brand img { width: 26px; height: 26px; }
+  .nav { display: flex; gap: var(--space-4); margin-left: auto; flex-wrap: wrap; }
+  .nav a {
+    color: var(--ink-200);
+    text-decoration: none;
+    font-size: 13px;
+    transition: color var(--dur-fast) var(--ease);
+  }
+  .nav a:hover { color: var(--ink-100); }
+
+  main { padding-bottom: 96px; }
+  section { max-width: 1120px; margin: 0 auto; padding: var(--space-10) var(--space-8) 0; }
+  h1 { font-size: 32px; margin: 0 0 var(--space-2); letter-spacing: -0.4px; }
+  h2 {
+    font-size: 13px;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    color: var(--ink-200);
+    margin: 0 0 var(--space-4);
+  }
+  h3 { font-size: 16px; margin: 0 0 var(--space-3); }
+  p { color: var(--ink-200); margin: 0 0 var(--space-3); max-width: 72ch; }
+  .lede { font-size: 16px; color: var(--ink-150); }
+  .desc { font-size: 12px; color: var(--ink-300); margin-top: var(--space-2); }
+
+  .panel {
+    background: var(--neutral-100);
+    border: 1px solid var(--alpha-08);
+    border-radius: var(--radius-md);
+    padding: var(--space-6);
+    margin-bottom: var(--space-4);
+  }
+  .panel-row + .panel-row { margin-top: var(--space-6); }
+
+  /* ============================================================
+     Color swatches
+     ============================================================ */
+  .swatches { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .swatch {
+    width: 132px;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    border: 1px solid var(--alpha-08);
+    cursor: pointer;
+    background: none;
+    padding: 0;
+    font: inherit;
+    text-align: left;
+    transition: transform var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease);
+  }
+  .swatch:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); }
+  .swatch:focus-visible { outline: 2px solid var(--brand-300); outline-offset: 2px; }
+  .swatch .chip { height: 64px; }
+  .swatch .meta { padding: 6px 8px; font-size: 11px; color: var(--ink-200); background: var(--neutral-100); }
+  .swatch .meta code { color: var(--ink-100); }
+  .group-label { font-size: 12px; color: var(--ink-300); margin: var(--space-4) 0 var(--space-2); }
+
+  /* ============================================================
+     Type / space / radii / metrics
+     ============================================================ */
+  .type-row { display: flex; align-items: baseline; gap: var(--space-4); margin: var(--space-2) 0; }
+  .type-row .name { width: 64px; color: var(--ink-300); font-size: 12px; }
+  .type-row .value { color: var(--ink-100); }
+  .bar-row { display: flex; align-items: center; gap: var(--space-3); margin: 6px 0; font-size: 13px; }
+  .bar-row .name { width: 110px; color: var(--ink-200); }
+  .bar { height: 12px; background: var(--brand-500); border-radius: var(--radius-xs); }
+  .radius-row { display: flex; align-items: center; gap: var(--space-3); margin: 8px 0; font-size: 13px; }
+  .radius-row .name { width: 110px; color: var(--ink-200); }
+  .radius-box { width: 56px; height: 28px; background: var(--neutral-200); border: 1px solid var(--alpha-24); }
+
+  /* ============================================================
+     Components
+     ============================================================ */
+  .icon {
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    background-color: currentColor;
+    -webkit-mask-image: var(--icon);
+    mask-image: var(--icon);
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+  }
+
+  .btn {
+    height: var(--control-lg);
+    min-width: 84px;
+    padding: 0 18px;
+    border-radius: var(--radius-pill);
+    border: 1px solid transparent;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--ink-100);
+    background: transparent;
+    transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  }
+  .btn:hover { background: var(--neutral-200); }
+  .btn:active { transform: scale(0.97); }
+  .btn-primary { background: var(--brand-500); color: var(--brand-ink); font-weight: 700; }
+  .btn-primary:hover { background: var(--brand-300); }
+  .btn-bordered { border-color: var(--alpha-24); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible, .row:focus-visible {
+    outline: 2px solid var(--brand-300);
+    outline-offset: 2px;
+  }
+
+  .icon-btn {
+    width: var(--control-xl);
+    height: var(--control-xl);
+    border-radius: var(--radius-pill);
+    border: none;
+    background: transparent;
+    color: var(--ink-200);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  }
+  .icon-btn:hover { background: var(--neutral-200); color: var(--ink-100); }
+
+  .chip {
+    height: 32px;
+    padding: 0 16px;
+    border-radius: var(--radius-pill);
+    border: none;
+    background: var(--neutral-150);
+    color: var(--ink-100);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  }
+  .chip:hover { background: var(--neutral-200); }
+  .chip-active { background: var(--brand-500); color: var(--brand-ink); }
+  .chip-active:hover { background: var(--brand-300); }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    height: var(--control-xl);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-lg);
+    color: var(--ink-150);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .nav-item .icon { color: var(--ink-200); }
+  .nav-item-active { background: var(--primary-container); color: var(--brand-300); font-weight: 700; }
+  .nav-item-active .icon { color: var(--brand-300); }
+
+  .section-label {
+    height: 44px;
+    display: flex;
+    align-items: flex-end;
+    padding: 0 12px var(--space-2);
+    color: var(--ink-200);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+  }
+
+  .row-item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    height: 56px;
+    padding: 0 12px;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease);
+  }
+  .row-item:hover { background: var(--neutral-100); }
+  .row-item .title { flex: 1; font-size: 15px; font-weight: 500; }
+  .row-item .detail { font-size: 12px; color: var(--ink-300); margin-top: 2px; }
+  .row-item .value { color: var(--ink-300); font-size: 13px; }
+  .row-item:focus-visible { outline: 2px solid var(--brand-300); outline-offset: 2px; }
+
+  .toggle {
+    position: relative;
+    width: 40px;
+    height: 24px;
+    border-radius: var(--radius-md);
+    background: var(--neutral-300);
+    border: none;
+    cursor: pointer;
+    transition: background var(--dur-base) var(--ease);
+    flex: none;
+  }
+  .toggle::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: var(--ink-150);
+    transition: transform var(--dur-base) var(--ease), background var(--dur-base) var(--ease);
+  }
+  .toggle[aria-checked="true"] { background: var(--brand-500); }
+  .toggle[aria-checked="true"]::after { transform: translateX(16px); background: var(--brand-ink); }
+  .toggle:focus-visible { outline: 2px solid var(--brand-300); outline-offset: 2px; }
+
+  .card {
+    width: 200px;
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--neutral-150);
+    border: 1px solid var(--alpha-08);
+  }
+  .card .art { width: 100%; height: 116px; border-radius: var(--radius-sm); background: var(--neutral-300); }
+  .card .title { margin-top: var(--space-2); font-size: 14px; font-weight: 600; }
+  .card .subtitle { font-size: 12px; color: var(--ink-300); }
+
+  .song-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 72px;
+    padding: 0 10px;
+    border-radius: var(--radius-lg);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease);
+  }
+  .song-row:hover { background: var(--neutral-100); }
+  .song-row .cover { width: 52px; height: 52px; border-radius: var(--radius-md); background: var(--neutral-150); flex: none; }
+  .song-row .meta { flex: 1; min-width: 0; }
+  .song-row .title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .song-row .artist { font-size: 12px; color: var(--ink-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .song-row .duration { color: var(--ink-300); font-size: 12px; width: 42px; text-align: right; }
+  .song-row-current { background: rgba(48, 53, 40, 0.5); }
+  .song-row-current .title { color: var(--brand-300); }
+  .song-row:focus-visible { outline: 2px solid var(--brand-300); outline-offset: 2px; }
+
+  .transport {
+    width: var(--control-xl);
+    height: var(--control-xl);
+    border-radius: 50%;
+    border: none;
+    background: var(--brand-500);
+    color: var(--brand-ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    animation: pulse 2.4s var(--ease) infinite;
+  }
+  .transport:hover { background: var(--brand-300); }
+  .transport:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 var(--brand-alpha-32); }
+    50% { transform: scale(1.05); box-shadow: 0 0 0 14px transparent; }
+  }
+
+  .seek {
+    position: relative;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+  .seek .track { width: 100%; height: 6px; border-radius: var(--radius-xs); background: var(--neutral-200); overflow: hidden; }
+  .seek .fill { height: 100%; width: 0; background: var(--brand-500); animation: seek-fill 6s var(--ease) infinite; }
+  @keyframes seek-fill {
+    0% { width: 0; }
+    60% { width: 68%; }
+    100% { width: 100%; }
+  }
+  .seek .thumb {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--brand-ink);
+    border: 2px solid var(--brand-300);
+    transform: translate(-50%, -50%);
+    animation: seek-thumb 6s var(--ease) infinite;
+  }
+  @keyframes seek-thumb {
+    0% { left: 0; }
+    60% { left: 68%; }
+    100% { left: 100%; }
+  }
+
+  /* ============================================================
+     Motion demos
+     ============================================================ */
+  .motion-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-4); }
+  .motion-demo { background: var(--neutral-100); border: 1px solid var(--alpha-08); border-radius: var(--radius-md); padding: var(--space-5); }
+  .motion-demo .stage { position: relative; height: 120px; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: var(--radius-sm); background: var(--neutral-0); }
+  .motion-demo h4 { margin: 0 0 4px; font-size: 14px; }
+  .motion-demo p { font-size: 12px; color: var(--ink-300); margin: var(--space-3) 0 0; }
+
+  .fade-card {
+    width: 120px;
+    height: 72px;
+    border-radius: var(--radius-md);
+    background: var(--neutral-100);
+  }
+  .fade-card.play { animation: palette-fade 2s var(--ease) infinite alternate; }
+  @keyframes palette-fade {
+    from { background: var(--neutral-100); }
+    to { background: var(--brand-500); }
+  }
+
+  .travel-stage { position: relative; width: 100%; height: 100%; }
+  .travel-panel {
+    position: absolute;
+    inset: 12px;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--ink-200);
+  }
+  .travel-panel.a { background: var(--neutral-150); animation: travel-a 2.4s var(--ease-travel) infinite; }
+  .travel-panel.b { background: var(--neutral-200); animation: travel-b 2.4s var(--ease-travel) infinite; }
+  @keyframes travel-a {
+    0%, 12% { transform: translateX(0); opacity: 1; }
+    50%, 88% { transform: translateX(-46%); opacity: 0; }
+    100% { transform: translateX(0); opacity: 1; }
+  }
+  @keyframes travel-b {
+    0%, 12% { transform: translateX(46%); opacity: 0; }
+    50%, 88% { transform: translateX(0); opacity: 1; }
+    100% { transform: translateX(46%); opacity: 0; }
+  }
+
+  .focus-demo { display: flex; gap: var(--space-3); align-items: center; }
+  .focus-demo input {
+    height: var(--control-lg);
+    padding: 0 16px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--alpha-24);
+    background: var(--neutral-0);
+    color: var(--ink-100);
+    font: inherit;
+  }
+  .focus-demo input:focus { outline: 2px solid var(--brand-300); outline-offset: 2px; border-color: transparent; }
+
+  .wobble { width: 56px; height: 56px; border-radius: var(--radius-md); background: var(--brand-500); animation: wobble 1.8s var(--ease) infinite; }
+  @keyframes wobble {
+    0%, 100% { transform: scale(1, 1); }
+    50% { transform: scale(1.06, 0.94); }
+  }
+
+  /* ============================================================
+     Boot splash + mockup illustrations
+     ============================================================ */
+  .splash-grid { display: flex; gap: var(--space-4); flex-wrap: wrap; align-items: flex-end; }
+  .splash-grid figure { margin: 0; }
+  .splash-grid figcaption { font-size: 12px; color: var(--ink-300); margin-top: var(--space-2); }
+  .splash-grid img { border-radius: var(--radius-md); border: 1px solid var(--alpha-08); display: block; }
+  .splash-square { width: 220px; height: 220px; }
+  .splash-wide { width: 360px; height: auto; }
+
+  .mockups { display: flex; gap: var(--space-6); flex-wrap: wrap; }
+  .mockup { background: var(--neutral-0); border: 1px solid var(--alpha-08); border-radius: var(--radius-md); overflow: hidden; }
+  .mockup .mockup-bar { height: 28px; background: var(--neutral-100); border-bottom: 1px solid var(--alpha-08); display: flex; align-items: center; gap: 6px; padding: 0 10px; }
+  .mockup .mockup-bar span { width: 8px; height: 8px; border-radius: 50%; background: var(--neutral-300); }
+  .mockup-label { font-size: 12px; color: var(--ink-300); margin-top: var(--space-2); }
+
+  .mock-home { width: 420px; height: 260px; display: flex; }
+  .mock-home .side { width: 92px; background: var(--neutral-100); border-right: 1px solid var(--alpha-08); padding: 10px; }
+  .mock-home .side .logo { width: 18px; height: 18px; border-radius: 4px; background: var(--brand-500); margin-bottom: 10px; }
+  .mock-home .side .line { height: 20px; border-radius: 4px; background: var(--neutral-200); margin-bottom: 6px; }
+  .mock-home .side .line.active { background: var(--primary-container); }
+  .mock-home .main { flex: 1; display: flex; flex-direction: column; }
+  .mock-home .head { height: 36px; display: flex; align-items: center; padding: 0 10px; }
+  .mock-home .head .search { flex: 1; height: 22px; border-radius: 999px; background: var(--neutral-100); }
+  .mock-home .content { flex: 1; padding: 10px; }
+  .mock-home .cards { display: flex; gap: 8px; margin-bottom: 10px; }
+  .mock-home .cards span { width: 72px; height: 40px; border-radius: 6px; background: var(--neutral-150); }
+  .mock-home .list { display: flex; flex-direction: column; gap: 6px; }
+  .mock-home .list .item { display: flex; align-items: center; gap: 8px; }
+  .mock-home .list .item .cover { width: 28px; height: 28px; border-radius: 6px; background: var(--neutral-150); }
+  .mock-home .list .item .text { flex: 1; height: 8px; border-radius: 4px; background: var(--neutral-200); }
+  .mock-home .dock { height: 40px; background: var(--neutral-100); border-top: 1px solid var(--alpha-08); display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 10px; }
+  .mock-home .dock .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--neutral-200); }
+  .mock-home .dock .dot.play { background: var(--brand-500); }
+
+  .mock-player { width: 420px; height: 260px; display: flex; flex-direction: column; }
+  .mock-player .head { height: 28px; display: flex; align-items: center; padding: 0 10px; gap: 8px; }
+  .mock-player .head .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--neutral-200); }
+  .mock-player .head .text { flex: 1; height: 8px; border-radius: 4px; background: var(--neutral-200); }
+  .mock-player .body { flex: 1; display: flex; gap: 10px; padding: 10px; }
+  .mock-player .art { width: 130px; border-radius: 8px; background: linear-gradient(135deg, var(--neutral-150), var(--neutral-300)); }
+  .mock-player .lyrics { flex: 1; display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+  .mock-player .lyrics .line { height: 10px; border-radius: 4px; background: var(--alpha-40); }
+  .mock-player .lyrics .line.active { height: 14px; background: var(--ink-100); }
+  .mock-player .transport { height: 44px; border-top: 1px solid var(--alpha-08); display: flex; align-items: center; justify-content: center; gap: 12px; }
+  .mock-player .transport .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--neutral-200); }
+  .mock-player .transport .dot.play { background: var(--brand-500); }
+
+  .mock-settings { width: 300px; height: 260px; display: flex; flex-direction: column; align-items: center; padding-top: 8px; }
+  .mock-settings .head { width: 80%; height: 24px; display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .mock-settings .head .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--neutral-200); }
+  .mock-settings .head .text { flex: 1; height: 8px; border-radius: 4px; background: var(--neutral-200); }
+  .mock-settings .column { width: 80%; display: flex; flex-direction: column; gap: 6px; }
+  .mock-settings .label { height: 8px; width: 56px; border-radius: 4px; background: var(--neutral-300); margin-bottom: 2px; }
+  .mock-settings .row { display: flex; align-items: center; height: 28px; border-radius: 6px; padding: 0 8px; }
+  .mock-settings .row .text { flex: 1; height: 8px; border-radius: 4px; background: var(--neutral-200); }
+  .mock-settings .row .pill { width: 26px; height: 14px; border-radius: 999px; background: var(--brand-500); }
+
+  /* ============================================================
+     Toast + footer
+     ============================================================ */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 28px;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--neutral-200);
+    color: var(--ink-100);
+    padding: 8px 16px;
+    border-radius: var(--radius-pill);
+    font-size: 13px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  footer {
+    max-width: 1120px;
+    margin: var(--space-10) auto 0;
+    padding: var(--space-6) var(--space-8);
+    border-top: 1px solid var(--alpha-08);
+    color: var(--ink-300);
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="ambient" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <img src="assets/logo/vey-logo-transparent.png" alt="Vey logo">
+    <span>Vey design system</span>
+  </div>
+  <nav class="nav">
+    <a href="#guidelines">Guidelines</a>
+    <a href="#color">Color</a>
+    <a href="#type">Type</a>
+    <a href="#space">Space</a>
+    <a href="#motion">Motion</a>
+    <a href="#components">Components</a>
+    <a href="#boot">Boot splash</a>
+    <a href="#mockups">Mockups</a>
+  </nav>
+</header>
+
+<main>
+  <!-- ===================== Hero ===================== -->
+  <section>
+    <h1>Vey design system</h1>
+    <p class="lede">
+      A dark, tonal interface for a music player: an open canvas, restrained
+      near-neutral surfaces and one lime accent. This page is the live
+      specimen — tokens, components, motion and illustrations in one place.
+    </p>
+    <p>
+      Every value below comes from <code>assets/design-tokens.json</code>. The
+      shipped UI uses the same scale in <code>ui/tokens.slint</code> and the web
+      mirror in <code>assets/design-tokens.css</code>, checked by
+      <code>src/design_tokens.rs</code>. Click any swatch to copy its value.
+    </p>
+  </section>
+
+  <!-- ===================== Guidelines ===================== -->
+  <section id="guidelines">
+    <h2>Guidelines</h2>
+    <div class="panel">
+      <div class="panel-row">
+        <h3>Canvas and surfaces</h3>
+        <p>
+          Dark-only. Page canvases stay flat and uncarded; only interaction
+          boundaries — search fields, the mobile dock and modal surfaces — carry
+          a surface fill. One accent: the brand lime ramp is the only saturated
+          color. Static blue is the default fixed accent; Dynamic derives the
+          accent from artwork.
+        </p>
+      </div>
+      <div class="panel-row">
+        <h3>Typography</h3>
+        <p>
+          Roboto for the interface, Noto Sans JP for Japanese glyphs, Satoshi
+          for lyric display, DM Mono for code. Shipped sizes are rem-based on a
+          14 px baseline so the Android system font scale applies.
+        </p>
+      </div>
+      <div class="panel-row">
+        <h3>Focus and input</h3>
+        <p>
+          Every interactive control owns a focus scope, activates on Enter or
+          Space, and shows the brand focus ring. Keyboard traversal is complete;
+          back is an in-app stack action. When the soft keyboard is visible, the
+          viewport, dock and dialogs stay above it.
+        </p>
+      </div>
+      <div class="panel-row">
+        <h3>Layout</h3>
+        <p>
+          Desktop header collapses below 1180 px; the sidebar auto-collapses
+          below 1180 px; the player header collapses below 1120 px. Settings is
+          one centered column capped at 840 px. Landscape is an explicit layout,
+          not a compact phone.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Color ===================== -->
+  <section id="color">
+    <h2>Color</h2>
+
+    <div class="group-label">Neutral ramp</div>
+    <div class="swatches" id="neutral"></div>
+
+    <div class="group-label">Ink ramp</div>
+    <div class="swatches" id="ink"></div>
+
+    <div class="group-label">Brand ramp</div>
+    <div class="swatches" id="brand"></div>
+
+    <div class="group-label">Containers and status</div>
+    <div class="swatches" id="containers"></div>
+
+    <div class="group-label">Alpha ladder</div>
+    <div class="swatches" id="alpha"></div>
+
+    <div class="group-label">Semantic roles</div>
+    <div class="swatches" id="semantic"></div>
+  </section>
+
+  <!-- ===================== Type ===================== -->
+  <section id="type">
+    <h2>Typography</h2>
+    <div class="panel">
+      <div id="type-scale"></div>
+      <p class="desc">
+        Interface font: <code>"Roboto", "Segoe UI", system-ui, sans-serif</code>.
+        Monospace: <code>"DM Mono", ui-monospace, monospace</code>.
+      </p>
+    </div>
+  </section>
+
+  <!-- ===================== Space ===================== -->
+  <section id="space">
+    <h2>Space, radii and metrics</h2>
+    <div class="panel">
+      <div class="panel-row">
+        <h3>Spacing</h3>
+        <div id="space-scale"></div>
+      </div>
+      <div class="panel-row">
+        <h3>Radii</h3>
+        <div id="radius-scale"></div>
+      </div>
+      <div class="panel-row">
+        <h3>Metrics</h3>
+        <div id="metric-scale"></div>
+        <p class="desc">Control heights run 24 → 44 px; 44 px is the touch minimum.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Motion ===================== -->
+  <section id="motion">
+    <h2>Motion</h2>
+    <p>
+      One easing family: <code>cubic-bezier(0.2, 0, 0, 1)</code> standard,
+      120/180/280 ms. Page travel uses
+      <code>cubic-bezier(0.45, 0, 0.55, 1)</code> over 240–520 ms. Palette fades
+      run one second with smootherstep. Reduced motion applies changes
+      immediately.
+    </p>
+    <div class="motion-grid">
+      <div class="motion-demo">
+        <h4>Palette fade</h4>
+        <div class="stage"><div class="fade-card play"></div></div>
+        <p>One-second palette transition between surfaces.</p>
+      </div>
+      <div class="motion-demo">
+        <h4>Page travel</h4>
+        <div class="stage">
+          <div class="travel-stage">
+            <div class="travel-panel a">Попередня</div>
+            <div class="travel-panel b">Наступна</div>
+          </div>
+        </div>
+        <p>Interruptible camera travel between page surfaces.</p>
+      </div>
+      <div class="motion-demo">
+        <h4>Focus ring</h4>
+        <div class="stage">
+          <div class="focus-demo">
+            <input type="text" placeholder="Фокус — Tab" aria-label="Focus demo">
+            <button class="btn btn-bordered">Enter</button>
+          </div>
+        </div>
+        <p>Visible brand ring on keyboard focus.</p>
+      </div>
+      <div class="motion-demo">
+        <h4>Seek fill</h4>
+        <div class="stage">
+          <div class="seek" style="width: 180px">
+            <div class="track"><div class="fill"></div></div>
+            <div class="thumb"></div>
+          </div>
+        </div>
+        <p>Cue-bounded fill with a left-anchored progress edge.</p>
+      </div>
+      <div class="motion-demo">
+        <h4>Transport</h4>
+        <div class="stage">
+          <button class="transport" aria-label="Відтворити">
+            <span class="icon" style="--icon: url('assets/icons/Play.svg')"></span>
+          </button>
+        </div>
+        <p>Primary transport with a soft brand pulse.</p>
+      </div>
+      <div class="motion-demo">
+        <h4>Word wobble</h4>
+        <div class="stage"><div class="wobble"></div></div>
+        <p>Whole-word lyric motion settles within the cue.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Components ===================== -->
+  <section id="components">
+    <h2>Components</h2>
+
+    <div class="panel">
+      <div class="panel-row">
+        <h3>Buttons</h3>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <button class="btn btn-primary">Відтворити</button>
+          <button class="btn btn-bordered">Обрати</button>
+          <button class="btn">Третина</button>
+          <button class="btn" disabled>Вимкнено</button>
+        </div>
+        <p class="desc">Primary: brand-500 fill, brand-ink label. Bordered: alpha-24 edge.</p>
+      </div>
+
+      <div class="panel-row">
+        <h3>Icon buttons</h3>
+        <div style="display:flex;gap:12px">
+          <button class="icon-btn" aria-label="Пошук"><span class="icon" style="--icon: url('assets/icons/Search.svg')"></span></button>
+          <button class="icon-btn" aria-label="Улюблені"><span class="icon" style="--icon: url('assets/icons/Heart.svg')"></span></button>
+          <button class="icon-btn" aria-label="Налаштування"><span class="icon" style="--icon: url('assets/icons/Settings.svg')"></span></button>
+          <button class="icon-btn" aria-label="Мова"><span class="icon" style="--icon: url('assets/icons/Languages.svg')"></span></button>
+        </div>
+        <p class="desc">44 px circular targets; hover raises ink from ink-200 to ink-100.</p>
+      </div>
+
+      <div class="panel-row">
+        <h3>Chips</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="chip chip-active">Усі</button>
+          <button class="chip">Альбоми</button>
+          <button class="chip">Виконавці</button>
+          <button class="chip">Списки</button>
+        </div>
+        <p class="desc">Filter choices; the active chip uses brand-500 with brand-ink text.</p>
+      </div>
+
+      <div class="panel-row">
+        <h3>Navigation</h3>
+        <div style="display:flex;flex-direction:column;gap:4px;max-width:280px">
+          <div class="nav-item nav-item-active"><span class="icon" style="--icon: url('assets/icons/House.svg')"></span>Головна</div>
+          <div class="nav-item"><span class="icon" style="--icon: url('assets/icons/Compass.svg')"></span>Огляд</div>
+          <div class="nav-item"><span class="icon" style="--icon: url('assets/icons/Search.svg')"></span>Пошук</div>
+          <div class="nav-item"><span class="icon" style="--icon: url('assets/icons/Library.svg')"></span>Бібліотека</div>
+        </div>
+        <p class="desc">Selected item: primary-container fill, brand-300 label.</p>
+      </div>
+
+      <div class="panel-row">
+        <h3>Settings rows</h3>
+        <div style="max-width:520px">
+          <div class="section-label">Кольорова схема</div>
+          <div class="row-item" role="button" tabindex="0">
+            <div><div class="title">Динамічні</div><div class="detail">Палітра слідує за обкладинкою</div></div>
+            <div class="value">Обрано</div>
+          </div>
+          <div class="row-item" role="button" tabindex="0">
+            <div><div class="title">Статичні</div><div class="detail">Фіксована палітра</div></div>
+            <div class="value"></div>
+          </div>
+          <div class="section-label">Відображення</div>
+          <div class="row-item" role="button" tabindex="0">
+            <div><div class="title">Розмиття під час переходів</div></div>
+            <button class="toggle" role="switch" aria-checked="true" aria-label="Розмиття під час переходів"></button>
+          </div>
+          <div class="row-item" role="button" tabindex="0">
+            <div><div class="title">Вимкнути всі анімації</div></div>
+            <button class="toggle" role="switch" aria-checked="false" aria-label="Вимкнути всі анімації"></button>
+          </div>
+        </div>
+        <p class="desc">Borderless rows, section labels, a fixed subpage header. No card tiles.</p>
+      </div>
+
+      <div class="panel-row">
+        <h3>Song rows</h3>
+        <div style="max-width:520px">
+          <div class="song-row">
+            <div class="cover"></div>
+            <div class="meta"><div class="title">Приклад композиції</div><div class="artist">Виконавець</div></div>
+            <div class="duration">3:42</div>
+          </div>
+          <div class="song-row song-row-current">
+            <div class="cover"></div>
+            <div class="meta"><div class="title">Ще одна композиція</div><div class="artist">Інший виконавець</div></div>
+            <div class="duration">4:05</div>
+          </div>
+        </div>
+        <p class="desc">The current row tints the title brand-300 and lifts the surface.</p>
+      </div>
+
+      <div class="panel-row">
+        <h3>Cards</h3>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <div class="card"><div class="art"></div><div class="title">Альбом</div><div class="subtitle">Виконавець · 2026</div></div>
+          <div class="card"><div class="art"></div><div class="title">Список</div><div class="subtitle">12 композицій</div></div>
+        </div>
+        <p class="desc">Raised surface, alpha-08 border, radius-md corners.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Boot splash ===================== -->
+  <section id="boot">
+    <h2>Boot splash</h2>
+    <p>
+      Generated from the transparent logo on the <code>neutral-0</code> canvas at
+      38% width, centered. Square for mobile, wide for desktop. Regenerate with
+      <code>pwsh design/scripts/boot-splash.ps1</code>.
+    </p>
+    <div class="splash-grid">
+      <figure>
+        <img class="splash-square" src="assets/splash/vey-splash-square.png" alt="Vey boot splash, square 1024 by 1024">
+        <figcaption>vey-splash-square.png · 1024×1024</figcaption>
+      </figure>
+      <figure>
+        <img class="splash-wide" src="assets/splash/vey-splash-wide.png" alt="Vey boot splash, wide 1920 by 1080">
+        <figcaption>vey-splash-wide.png · 1920×1080</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ===================== Mockups ===================== -->
+  <section id="mockups">
+    <h2>Mockup illustrations</h2>
+    <p>
+      Static illustrations of the three primary surfaces. The full standalone
+      Slint mockups live in <code>design/slint/mockups/</code>.
+    </p>
+    <div class="mockups">
+      <div>
+        <div class="mockup">
+          <div class="mockup-bar"><span></span><span></span><span></span></div>
+          <div class="mock-home">
+            <div class="side">
+              <div class="logo"></div>
+              <div class="line active"></div>
+              <div class="line"></div>
+              <div class="line"></div>
+              <div class="line"></div>
+            </div>
+            <div class="main">
+              <div class="head"><div class="search"></div></div>
+              <div class="content">
+                <div class="cards"><span></span><span></span><span></span></div>
+                <div class="list">
+                  <div class="item"><div class="cover"></div><div class="text"></div></div>
+                  <div class="item"><div class="cover"></div><div class="text"></div></div>
+                </div>
+              </div>
+              <div class="dock"><div class="dot"></div><div class="dot play"></div><div class="dot"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="mockup-label">Home — sidebar, header, shelves, dock</div>
+      </div>
+
+      <div>
+        <div class="mockup">
+          <div class="mockup-bar"><span></span><span></span><span></span></div>
+          <div class="mock-player">
+            <div class="head"><div class="dot"></div><div class="text"></div><div class="dot"></div></div>
+            <div class="body">
+              <div class="art"></div>
+              <div class="lyrics">
+                <div class="line"></div>
+                <div class="line active"></div>
+                <div class="line"></div>
+                <div class="line"></div>
+              </div>
+            </div>
+            <div class="transport"><div class="dot"></div><div class="dot play"></div><div class="dot"></div></div>
+          </div>
+        </div>
+        <div class="mockup-label">Player — artwork, lyrics, transport</div>
+      </div>
+
+      <div>
+        <div class="mockup">
+          <div class="mockup-bar"><span></span><span></span><span></span></div>
+          <div class="mock-settings">
+            <div class="head"><div class="dot"></div><div class="text"></div></div>
+            <div class="column">
+              <div class="label"></div>
+              <div class="row"><div class="text"></div></div>
+              <div class="row"><div class="text"></div><div class="pill"></div></div>
+              <div class="row"><div class="text"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="mockup-label">Settings — centered column, groups</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Vey design specimen · tokens from <code>assets/design-tokens.json</code> ·
+  components mirror <code>ui/controls.slint</code> · splash and token preview
+  generated by <code>design/scripts/bootstrap.ps1</code>.
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  // ----------------------------------------------------------
+  // Token data — mirrors assets/design-tokens.json
+  // ----------------------------------------------------------
+  const colors = {
+    neutral: [
+      ["0", "#101110"], ["50", "#161716"], ["100", "#1e1f1e"],
+      ["150", "#292a28"], ["200", "#363734"], ["300", "#4d4e4b"]
+    ],
+    ink: [
+      ["100", "#f0f0ef"], ["150", "#d4d5d3"], ["200", "#bdbeba"], ["300", "#a3a5a1"]
+    ],
+    brand: [
+      ["300", "#d4edaf"], ["500", "#bfdc96"], ["600", "#8da970"], ["ink", "#172508"]
+    ],
+    containers: [
+      ["primary-container", "#303528"], ["secondary-container", "#292a28"],
+      ["tertiary-container", "#292a28"],
+      ["status-ok", "#34d399"], ["status-warn", "#fbbf24"], ["status-danger", "#f87171"]
+    ],
+    alpha: [
+      ["04", "rgba(255,255,255,0.04)"], ["06", "rgba(255,255,255,0.06)"],
+      ["08", "rgba(255,255,255,0.08)"], ["12", "rgba(255,255,255,0.12)"],
+      ["16", "rgba(255,255,255,0.16)"], ["24", "rgba(255,255,255,0.24)"],
+      ["40", "rgba(255,255,255,0.4)"], ["60", "rgba(255,255,255,0.6)"],
+      ["brand-08", "rgba(191,220,150,0.08)"], ["brand-16", "rgba(191,220,150,0.16)"],
+      ["brand-32", "rgba(191,220,150,0.32)"], ["brand-48", "rgba(191,220,150,0.48)"],
+      ["danger-40", "rgba(248,113,113,0.4)"], ["scrim", "rgba(8,8,12,0.9)"]
+    ],
+    semantic: [
+      ["canvas", "#101110"], ["surface", "#1e1f1e"], ["surface-raised", "#292a28"],
+      ["surface-overlay", "#363734"], ["surface-sunken", "#161716"],
+      ["surface-hover", "rgba(255,255,255,0.08)"], ["surface-press", "rgba(255,255,255,0.12)"],
+      ["surface-selected", "rgba(255,255,255,0.16)"], ["line", "rgba(255,255,255,0.08)"],
+      ["line-strong", "rgba(255,255,255,0.24)"], ["text", "#f0f0ef"],
+      ["text-muted", "#bdbeba"], ["text-soft", "#d4d5d3"], ["text-faint", "#a3a5a1"],
+      ["accent", "#bfdc96"], ["accent-hover", "#d4edaf"], ["accent-press", "#8da970"],
+      ["on-accent", "#172508"], ["focus-ring", "#d4edaf"]
+    ]
+  };
+
+  const typeScale = [
+    ["micro", "11px"], ["xs", "12px"], ["sm", "13px"], ["md", "14px"],
+    ["card", "15px"], ["lg", "16px"], ["xl", "20px"], ["2xl", "24px"], ["3xl", "28px"]
+  ];
+
+  const spaceScale = [
+    ["1", "4px"], ["2", "8px"], ["3", "12px"], ["4", "16px"], ["5", "20px"],
+    ["6", "24px"], ["8", "32px"], ["10", "48px"]
+  ];
+
+  const radiusScale = [
+    ["xs", "4px"], ["sm", "8px"], ["md", "12px"], ["lg", "16px"], ["pill", "999px"]
+  ];
+
+  const metricScale = [
+    ["sidebar-width", "240px"], ["sidebar-rail", "72px"], ["topbar-height", "64px"],
+    ["player-height", "72px"], ["control-2xs", "24px"], ["control-xs", "28px"],
+    ["control-sm", "32px"], ["control-md", "36px"], ["control-lg", "40px"],
+    ["control-xl", "44px"]
+  ];
+
+  // ----------------------------------------------------------
+  // Build swatch groups
+  // ----------------------------------------------------------
+  const toast = document.getElementById("toast");
+  let toastTimer = null;
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 1400);
+  }
+
+  function copyValue(value, label) {
+    const done = () => showToast(`${label} · ${value}`);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(done).catch(() => showToast(value));
+    } else {
+      showToast(value);
+    }
+  }
+
+  function buildSwatches(containerId, entries, labelPrefix) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    for (const [name, value] of entries) {
+      const button = document.createElement("button");
+      button.className = "swatch";
+      button.type = "button";
+      button.title = `Copy ${value}`;
+      const label = `${labelPrefix}/${name}`;
+      button.innerHTML =
+        `<div class="chip" style="background:${value}"></div>` +
+        `<div class="meta">${label}<br><code>${value}</code></div>`;
+      button.addEventListener("click", () => copyValue(value, label));
+      container.appendChild(button);
+    }
+  }
+
+  buildSwatches("neutral", colors.neutral, "neutral");
+  buildSwatches("ink", colors.ink, "ink");
+  buildSwatches("brand", colors.brand, "brand");
+  buildSwatches("containers", colors.containers, "container");
+  buildSwatches("alpha", colors.alpha, "alpha");
+  buildSwatches("semantic", colors.semantic, "semantic");
+
+  // ----------------------------------------------------------
+  // Build type / space / radius / metric rows
+  // ----------------------------------------------------------
+  function buildType() {
+    const host = document.getElementById("type-scale");
+    if (!host) return;
+    for (const [name, value] of typeScale) {
+      const row = document.createElement("div");
+      row.className = "type-row";
+      const size = parseInt(value, 10);
+      row.innerHTML =
+        `<span class="name">${name}</span>` +
+        `<span class="value" style="font-size:${size}px">${value} — Приклад тексту</span>`;
+      host.appendChild(row);
+    }
+  }
+
+  function buildBars(hostId, entries, max) {
+    const host = document.getElementById(hostId);
+    if (!host) return;
+    for (const [name, value] of entries) {
+      const px = parseInt(value, 10);
+      const width = Math.min(max, Math.max(2, px));
+      const row = document.createElement("div");
+      row.className = "bar-row";
+      row.innerHTML =
+        `<span class="name">${name}</span>` +
+        `<span class="bar" style="width:${width}px"></span>` +
+        `<code>${value}</code>`;
+      host.appendChild(row);
+    }
+  }
+
+  function buildRadii() {
+    const host = document.getElementById("radius-scale");
+    if (!host) return;
+    for (const [name, value] of radiusScale) {
+      const row = document.createElement("div");
+      row.className = "radius-row";
+      row.innerHTML =
+        `<span class="name">${name}</span>` +
+        `<span class="radius-box" style="border-radius:${value}"></span>` +
+        `<code>${value}</code>`;
+      host.appendChild(row);
+    }
+  }
+
+  buildType();
+  buildBars("space-scale", spaceScale, 200);
+  buildRadii();
+  buildBars("metric-scale", metricScale, 240);
+
+  // ----------------------------------------------------------
+  // Interactive components
+  // ----------------------------------------------------------
+  document.querySelectorAll(".toggle").forEach((toggle) => {
+    toggle.addEventListener("click", () => {
+      const next = toggle.getAttribute("aria-checked") !== "true";
+      toggle.setAttribute("aria-checked", String(next));
+      showToast(next ? "Увімкнено" : "Вимкнено");
+    });
+  });
+
+  document.querySelectorAll(".row-item").forEach((row) => {
+    row.addEventListener("click", (event) => {
+      if (event.target.closest(".toggle")) return;
+      const title = row.querySelector(".title");
+      showToast(title ? title.textContent : "Рядок обрано");
+    });
+    row.addEventListener("keydown", (event) => {
+      if (event.target !== row) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        row.click();
+      }
+    });
+  });
+
+  document.querySelectorAll(".chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll(".chip").forEach((item) => item.classList.remove("chip-active"));
+      chip.classList.add("chip-active");
+    });
+  });
+
+  document.querySelectorAll(".transport").forEach((button) => {
+    button.addEventListener("click", () => {
+      const play = button.dataset.play !== "false";
+      button.dataset.play = String(!play);
+      const icon = button.querySelector(".icon");
+      if (icon) {
+        icon.style.setProperty("--icon", `url('assets/icons/${play ? "Pause" : "Play"}.svg')`);
+      }
+      button.setAttribute("aria-label", play ? "Пауза" : "Відтворити");
+      showToast(play ? "Пауза" : "Відтворити");
+    });
+  });
+
+  document.querySelectorAll(".btn").forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.disabled) return;
+      showToast(button.textContent.trim());
+    });
+  });
+</script>
+</body>
+</html>
