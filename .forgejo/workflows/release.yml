@@ -64,49 +64,50 @@ jobs:
             Vey/dist/Vey-*-linux-*.deb
             Vey/dist/Vey-*-linux-*.deb.sha256
 
+  # Windows build: PRIMARY = cross from Linux, MSVC ABI via cargo-xwin
+  # (runs on linux-1 in the queue). Windows VM runner (windows-1) stays OFF
+  # and is only started manually for real native tests (windows-native.yml).
   build-windows:
     needs: [build-android]
     if: github.server_url != 'https://github.com'
-    runs-on: windows-1
+    runs-on: linux-1
+    container: node:22-bookworm
     defaults:
       run:
         working-directory: Vey
     steps:
       - name: Checkout sources via LAN Forgejo URL
         working-directory: ${{ github.workspace }}
-        shell: pwsh
         env:
           INPUT_TAG: ${{ inputs.release_tag }}
         run: |
-          $ErrorActionPreference = 'Stop'
+          set -euo pipefail
           git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
-          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
-          if ($tag) { git -C Vey fetch --depth 1 origin $tag; git -C Vey checkout FETCH_HEAD }
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME:-}}"
+          if [ -n "$TAG" ]; then git -C Vey fetch --depth 1 origin "$TAG" && git -C Vey checkout FETCH_HEAD || true; fi
           git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
           git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
-      - name: Install Rust if needed
-        shell: pwsh
+      - name: Install deps, Rust (MSVC target) and cargo-xwin
         run: |
-          if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-            Invoke-WebRequest https://win.rustup.rs -OutFile rustup-init.exe
-            .\rustup-init.exe -y --default-toolchain stable
-          }
-      - name: Build Windows release (native MSVC)
-        shell: pwsh
-        run: cargo build --locked --release --bin vey
+          apt-get update
+          apt-get install -y clang lld zip
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --target x86_64-pc-windows-msvc
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          cargo install cargo-xwin --locked
+      - name: Build Windows release (MSVC ABI, cross from Linux)
+        env:
+          CARGO_BUILD_JOBS: 4
+        run: cargo xwin build --locked --release --bin vey --target x86_64-pc-windows-msvc
       - name: Package Windows zip
-        shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
-          $name = "Vey-$version-windows-x64"
-          $stage = Join-Path dist $name
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item target/release/vey.exe (Join-Path $stage vey.exe)
-          git rev-parse HEAD | Out-File -FilePath (Join-Path $stage SOURCE-COMMIT.txt) -Encoding ascii
-          Compress-Archive -Path $stage -DestinationPath "dist/$name.zip" -Force
-          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
-          Set-Content -Path "dist/$name.zip.sha256" -Value "$hash  $name.zip" -Encoding ascii
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
+          name="Vey-$version-windows-x64"
+          stage="dist/$name"
+          mkdir -p "$stage"
+          cp target/x86_64-pc-windows-msvc/release/vey.exe "$stage/vey.exe"
+          git rev-parse HEAD > "$stage/SOURCE-COMMIT.txt"
+          (cd dist && zip -qr "$name.zip" "$name" && sha256sum "$name.zip" > "$name.zip.sha256")
       - uses: actions/upload-artifact@v4
         with:
           name: vey-windows-release-${{ github.ref_name }}
