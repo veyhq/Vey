@@ -5,6 +5,7 @@ jobs:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
+    if: github.server_url == 'https://github.com' || matrix.os == 'ubuntu-latest'
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -83,7 +84,21 @@ jobs:
       - run: |
           export ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358"
           export ANDROID_NDK_HOME="$ANDROID_NDK"
-          export CC_aarch64_linux_android="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
-          export AR_aarch64_linux_android="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          export CC_aarch64_linux_android="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
           cargo build --locked --lib --target aarch64-linux-android
+  sync-to-github:
+    needs: [desktop, wasm, android]
+    if: github.server_url != 'https://github.com' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Push verified main to GitHub
+        env:
+          GITHUB_PUSH_TOKEN: ${{ secrets.GITHUB_PUSH_TOKEN }}
+        run: |
+          test -n "$GITHUB_PUSH_TOKEN" || { echo "Missing secrets.GITHUB_PUSH_TOKEN in Forgejo/Gitea"; exit 1; }
+          git push "https://x-access-token:${GITHUB_PUSH_TOKEN}@github.com/veyhq/Vey.git" HEAD:refs/heads/main
