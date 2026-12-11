@@ -126,7 +126,26 @@ pub(super) fn ytm_row_song(renderer: &serde_json::Value, kind: &str) -> Option<Y
         .and_then(|overlay| overlay.get("content"))
         .and_then(|content| content.get("musicPlayButtonRenderer"))
         .and_then(|button| button.get("playNavigationEndpoint"))
-        .and_then(ytm_watch_id)?;
+        .and_then(ytm_watch_id)
+        .or_else(|| {
+            columns
+                .first()
+                .and_then(|c| c.pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs/0"))
+                .and_then(ytm_watch_id)
+        })
+        .or_else(|| ytm_watch_id(renderer))
+        .or_else(|| {
+            renderer
+                .pointer("/doubleTapCommand")
+                .and_then(ytm_watch_id)
+        })
+        .or_else(|| {
+            renderer
+                .pointer("/playlistItemData/videoId")
+                .and_then(|v| v.as_str())
+                .filter(|id| crate::services::video_id(id))
+                .map(str::to_string)
+        })?;
     let duration_secs = renderer
         .get("fixedColumns")
         .and_then(|columns| columns.as_array())
@@ -173,6 +192,13 @@ pub(super) fn ytm_tile_song(renderer: &serde_json::Value, kind: &str) -> Option<
             .and_then(|content| content.get("musicPlayButtonRenderer"))
             .and_then(|button| button.get("playNavigationEndpoint"))
             .and_then(ytm_watch_id)
+    })
+    .or_else(|| {
+        renderer
+            .pointer("/playlistItemData/videoId")
+            .and_then(|v| v.as_str())
+            .filter(|id| crate::services::video_id(id))
+            .map(str::to_string)
     })?;
     Some(YtmSong {
         video_id: id,

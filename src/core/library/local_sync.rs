@@ -224,11 +224,15 @@ fn check_writable(path: &Path) -> Result<(PathBuf, TagType), String> {
 /// Read the current tags of a local file (empty snapshot when untagged).
 
 pub async fn local_read_tags(path: String) -> Result<TagSnapshot, String> {
-    let path = Path::new(path.trim());
-    if !path.is_file() {
-        return Err("file not found".to_string());
-    }
-    read_snapshot(path)
+    tokio::task::spawn_blocking(move || {
+        let path = Path::new(path.trim());
+        if !path.is_file() {
+            return Err("file not found".to_string());
+        }
+        read_snapshot(path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Overwrite a local file's tags, writing a JSON backup of the originals
@@ -241,94 +245,106 @@ pub async fn local_write_tags(
     tags: TagSnapshot,
     backup: Option<bool>,
 ) -> Result<TagBackupMeta, String> {
-    let path = path.trim().to_string();
-    let (fs_path, tag_type) = check_writable(Path::new(&path))?;
-    let original = read_snapshot(&fs_path).unwrap_or_default();
-    let meta = if backup.unwrap_or(true) {
-        let dir = backups_dir(&app)?;
-        write_backup_file(&dir, &path, &original)?
-    } else {
-        TagBackupMeta {
-            id: String::new(),
-            path: path.clone(),
-            saved_at: now_nanos(),
+    tokio::task::spawn_blocking(move || {
+        let path = path.trim().to_string();
+        let (fs_path, tag_type) = check_writable(Path::new(&path))?;
+        let original = read_snapshot(&fs_path).unwrap_or_default();
+        let meta = if backup.unwrap_or(true) {
+            let dir = backups_dir(&app)?;
+            write_backup_file(&dir, &path, &original)?
+        } else {
+            TagBackupMeta {
+                id: String::new(),
+                path: path.clone(),
+                saved_at: now_nanos(),
+            }
+        };
+        let mut tagged = Probe::open(&fs_path)
+            .map_err(|e| format!("cannot open file: {e}"))?
+            .read()
+            .map_err(|e| format!("cannot read tags: {e}"))?;
+        if let Some(tag) = tagged.primary_tag_mut() {
+            apply_snapshot(tag, &tags);
+        } else {
+            let mut tag = Tag::new(tag_type);
+            apply_snapshot(&mut tag, &tags);
+            tagged.insert_tag(tag);
         }
-    };
-    let mut tagged = Probe::open(&fs_path)
-        .map_err(|e| format!("cannot open file: {e}"))?
-        .read()
-        .map_err(|e| format!("cannot read tags: {e}"))?;
-    if let Some(tag) = tagged.primary_tag_mut() {
-        apply_snapshot(tag, &tags);
-    } else {
-        let mut tag = Tag::new(tag_type);
-        apply_snapshot(&mut tag, &tags);
-        tagged.insert_tag(tag);
-    }
-    tagged
-        .save_to_path(&fs_path, WriteOptions::default())
-        .map_err(|e| format!("cannot save tags: {e}"))?;
-    Ok(meta)
+        tagged
+            .save_to_path(&fs_path, WriteOptions::default())
+            .map_err(|e| format!("cannot save tags: {e}"))?;
+        Ok(meta)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Restore the newest backup for a file and return the restored snapshot.
 
 pub async fn local_restore_tags(app: PathBuf, path: String) -> Result<TagSnapshot, String> {
-    let path = path.trim().to_string();
-    let (fs_path, tag_type) = check_writable(Path::new(&path))?;
-    let dir = backups_dir(&app)?;
-    let (_, file) =
-        latest_backup_for(&dir, &path)?.ok_or_else(|| "no backup for this file".to_string())?;
-    let mut tagged = Probe::open(&fs_path)
-        .map_err(|e| format!("cannot open file: {e}"))?
-        .read()
-        .map_err(|e| format!("cannot read tags: {e}"))?;
-    if let Some(tag) = tagged.primary_tag_mut() {
-        apply_snapshot(tag, &file.tags);
-    } else {
-        let mut tag = Tag::new(tag_type);
-        apply_snapshot(&mut tag, &file.tags);
-        tagged.insert_tag(tag);
-    }
-    tagged
-        .save_to_path(&fs_path, WriteOptions::default())
-        .map_err(|e| format!("cannot save tags: {e}"))?;
-    Ok(file.tags)
+    tokio::task::spawn_blocking(move || {
+        let path = path.trim().to_string();
+        let (fs_path, tag_type) = check_writable(Path::new(&path))?;
+        let dir = backups_dir(&app)?;
+        let (_, file) =
+            latest_backup_for(&dir, &path)?.ok_or_else(|| "no backup for this file".to_string())?;
+        let mut tagged = Probe::open(&fs_path)
+            .map_err(|e| format!("cannot open file: {e}"))?
+            .read()
+            .map_err(|e| format!("cannot read tags: {e}"))?;
+        if let Some(tag) = tagged.primary_tag_mut() {
+            apply_snapshot(tag, &file.tags);
+        } else {
+            let mut tag = Tag::new(tag_type);
+            apply_snapshot(&mut tag, &file.tags);
+            tagged.insert_tag(tag);
+        }
+        tagged
+            .save_to_path(&fs_path, WriteOptions::default())
+            .map_err(|e| format!("cannot save tags: {e}"))?;
+        Ok(file.tags)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Newest-first backup rows across all synced files.
 
 pub async fn local_list_backups(app: PathBuf) -> Result<Vec<TagBackupMeta>, String> {
-    let dir = backups_dir(&app)?;
-    let entries = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
-    let mut seen: std::collections::HashMap<String, TagBackupMeta> =
-        std::collections::HashMap::new();
-    for entry in entries.flatten().take(2000) {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let Some((_, _)) = parse_backup_id(&name) else {
-            continue;
-        };
-        let id = name.trim_end_matches(".json").to_string();
-        let Ok(file) = read_backup_file(&dir, &name) else {
-            continue;
-        };
-        let newer = seen
-            .get(&file.path)
-            .is_none_or(|current| file.saved_at > current.saved_at);
-        if newer {
-            seen.insert(
-                file.path.clone(),
-                TagBackupMeta {
-                    id,
-                    path: file.path,
-                    saved_at: file.saved_at,
-                },
-            );
+    tokio::task::spawn_blocking(move || {
+        let dir = backups_dir(&app)?;
+        let entries = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
+        let mut seen: std::collections::HashMap<String, TagBackupMeta> =
+            std::collections::HashMap::new();
+        for entry in entries.flatten().take(2000) {
+            let name = entry.file_name().to_string_lossy().to_string();
+            let Some((_, _)) = parse_backup_id(&name) else {
+                continue;
+            };
+            let id = name.trim_end_matches(".json").to_string();
+            let Ok(file) = read_backup_file(&dir, &name) else {
+                continue;
+            };
+            let newer = seen
+                .get(&file.path)
+                .is_none_or(|current| file.saved_at > current.saved_at);
+            if newer {
+                seen.insert(
+                    file.path.clone(),
+                    TagBackupMeta {
+                        id,
+                        path: file.path,
+                        saved_at: file.saved_at,
+                    },
+                );
+            }
         }
-    }
-    let mut metas: Vec<TagBackupMeta> = seen.into_values().collect();
-    metas.sort_by_key(|m| std::cmp::Reverse(m.saved_at));
-    Ok(metas)
+        let mut metas: Vec<TagBackupMeta> = seen.into_values().collect();
+        metas.sort_by_key(|m| std::cmp::Reverse(m.saved_at));
+        Ok(metas)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

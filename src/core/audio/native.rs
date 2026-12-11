@@ -20,8 +20,6 @@ use walkdir::WalkDir;
 
 #[path = "native/audio_engine.rs"]
 mod sub_audio_engine;
-#[path = "native/lyrics_client.rs"]
-mod sub_lyrics_client;
 #[path = "native/scan.rs"]
 mod sub_scan;
 #[path = "native/types.rs"]
@@ -46,9 +44,6 @@ mod sub_ytm_thumbnails;
 #[allow(unused_imports)]
 use sub_audio_engine::*;
 pub use sub_audio_engine::*;
-#[allow(unused_imports)]
-use sub_lyrics_client::*;
-pub use sub_lyrics_client::*;
 #[allow(unused_imports)]
 use sub_scan::*;
 pub use sub_scan::*;

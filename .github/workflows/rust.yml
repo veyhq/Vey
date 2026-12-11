@@ -6,27 +6,70 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: Vey
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Vey
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libxkbcommon-dev libdbus-1-dev
       - run: cargo test --locked
       - run: cargo build --locked
   wasm:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Vey
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Vey
       - run: cargo build --locked --lib --target wasm32-unknown-unknown
   android:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Vey
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -35,6 +78,8 @@ jobs:
           packages: platform-tools
       - run: sdkmanager 'ndk;28.2.13676358' 'platforms;android-35' 'build-tools;35.0.0'
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Vey
       - run: |
           export ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358"
           export ANDROID_NDK_HOME="$ANDROID_NDK"

@@ -76,7 +76,7 @@ pub(super) fn sung_stage(
 pub(super) fn part(p: crate::WordRow) -> LyricPart {
     LyricPart {
         start_time_ms: p.start_ms as f64,
-        duration_ms: (p.end_ms - p.start_ms).max(0) as f64,
+        duration_ms: p.end_ms.saturating_sub(p.start_ms).max(0) as f64,
         words: p.text.to_string(),
         is_background: Some(p.background),
         explicit: Some(p.explicit),
@@ -88,7 +88,7 @@ pub(super) fn document(source: &ModelRc<LyricRow>, disable_words: bool) -> Vec<L
         .filter_map(|i| source.row_data(i))
         .map(|r| Lyric {
             start_time_ms: r.start_ms as f64,
-            duration_ms: (r.end_ms - r.start_ms).max(0) as f64,
+            duration_ms: r.end_ms.saturating_sub(r.start_ms).max(0) as f64,
             words: r.text.to_string(),
             parts: (!disable_words && r.words.row_count() > 0).then(|| {
                 (0..r.words.row_count())
@@ -114,12 +114,12 @@ pub(super) fn document(source: &ModelRc<LyricRow>, disable_words: bool) -> Vec<L
         .collect()
 }
 
-pub(super) fn word(p: braccato_slint::LyricWord) -> BraccatoWord {
+pub(super) fn word(p: braccato_slint::LyricWord) -> VeyLrcWord {
     // Native Text trims trailing ASCII spaces from preferred-width. Preserve
     // supplied word boundaries in display runs without inserting syllable gaps.
     let text: slint::SharedString = p.text.replace(' ', "\u{a0}").into();
     let family = fonts::family(&text);
-    BraccatoWord {
+    VeyLrcWord {
         text,
         active: false,
         background: p.background,
@@ -139,7 +139,7 @@ pub(super) fn word(p: braccato_slint::LyricWord) -> BraccatoWord {
         glow_levels: p.glow_levels,
         glow_precolored: p.glow_precolored,
         sustain_blurred: p.sustain_blurred,
-        glyphs: ModelRc::<BraccatoGlyph>::default(),
+        glyphs: ModelRc::<VeyLrcGlyph>::default(),
     }
 }
 
@@ -151,7 +151,7 @@ pub(super) fn layout(
     size: f32,
     secondary_gap: f32,
     stage: bool,
-) -> (Vec<BraccatoRow>, Vec<f32>) {
+) -> (Vec<VeyLrcRow>, Vec<f32>) {
     styled_layout(
         source,
         lyrics,
@@ -271,6 +271,36 @@ pub(super) fn normalize_display_lyrics(lyrics: &[Lyric]) -> Vec<Lyric> {
         .collect()
 }
 
+fn wrap_plain_line(
+    text: &str,
+    max_width: f32,
+    size: f32,
+    family: &str,
+    weight: u16,
+) -> Vec<String> {
+    if text.is_empty() || fonts::measure_with(text, size, family, weight) <= max_width {
+        return vec![text.to_owned()];
+    }
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    let mut used = 0.0_f32;
+    for token in text.split_inclusive(|c: char| c.is_whitespace() || matches!(c, '-' | '\u{2010}'))
+    {
+        let w = fonts::measure_with(token, size, family, weight);
+        if !current.is_empty() && used + w > max_width {
+            lines.push(current.trim_end().to_owned());
+            current.clear();
+            used = 0.0;
+        }
+        current.push_str(token);
+        used += w;
+    }
+    if !current.trim().is_empty() || lines.is_empty() {
+        lines.push(current.trim_end().to_owned());
+    }
+    lines
+}
+
 pub(super) fn styled_layout(
     source: &ModelRc<LyricRow>,
     lyrics: &[Lyric],
@@ -281,7 +311,7 @@ pub(super) fn styled_layout(
     style: &crate::LyricStyle,
     weight: i32,
     timed: bool,
-) -> (Vec<BraccatoRow>, Vec<f32>) {
+) -> (Vec<VeyLrcRow>, Vec<f32>) {
     // Some timed providers include a trailing word space and a second
     // inter-span space. Collapse those display-only runs before measuring and
     // wrapping; source text and cue times remain untouched.
@@ -292,18 +322,25 @@ pub(super) fn styled_layout(
         let Some(mut row) = raw.row_data(i) else {
             continue;
         };
-        let original = source.row_data(row.source_index as usize).unwrap();
+        let Some(source_index) = usize::try_from(row.source_index).ok() else {
+            continue;
+        };
+        let (Some(original), Some(lyric), Some(raw_lyric)) = (
+            source.row_data(source_index),
+            display_lyrics.get(source_index),
+            lyrics.get(source_index),
+        ) else {
+            continue;
+        };
         // Timed line lyrics keep their canonical line cue but split into words so
         // every word and symbol can wobble. Plain lyrics stay one wrapping run.
-        let lyric = &display_lyrics[row.source_index as usize];
         let line_synced = timed
             && !row.secondary
             && !row.instrumental
             && lyric.parts.is_none()
             && lyric.sync_type() == LyricSyncType::Synced;
         if !row.instrumental
-            && (row.parts.row_count() == 0
-                || !row.secondary && lyrics[row.source_index as usize].parts.is_none())
+            && (row.parts.row_count() == 0 || !row.secondary && raw_lyric.parts.is_none())
         {
             row.parts = if line_synced {
                 model(line_synced_words(&row.text, row.start_ms))
@@ -331,10 +368,11 @@ pub(super) fn styled_layout(
             normalized.push(row);
         }
     }
+    let wrap_width = (width - if stage || size >= 40. { 72. } else { 48. }).max(80.);
     let wrapped = braccato_slint::wrap_rows(
         &model(normalized),
         LayoutOptions {
-            width: (width - if stage || size >= 40. { 80. } else { 56. }).max(80.),
+            width: wrap_width,
             font_size: size,
             line_spacing: style.line_spacing,
             background_font_scale: 0.72,
@@ -344,81 +382,92 @@ pub(super) fn styled_layout(
         },
         |text, size| fonts::measure_with(text, size, &style.family, weight as u16),
     );
-    let mut rows = (0..wrapped.rows.row_count())
-        .filter_map(|i| wrapped.rows.row_data(i))
-        .map(|r| {
-            let family = fonts::family_for(&r.text, &style.family);
-            let source_index = r.source_index;
-            let synthetic_line =
-                !r.romanization && r.parts.row_data(0).is_some_and(|p| p.line_synced);
-            let line_only = if r.romanization {
-                display_lyrics[source_index as usize]
-                    .timed_romanization
-                    .is_none()
-            } else {
-                !synthetic_line && display_lyrics[source_index as usize].parts.is_none()
-            };
-            BraccatoRow {
-                text: r.text,
-                active: false,
-                secondary: r.secondary,
-                translation: r.translation,
-                romanization: r.romanization,
-                agent: r.agent,
-                instrumental: r.instrumental,
-                stage_role: r.stage_role,
-                source_index,
-                // Plain/translation rows stay in a single shaping run. Timed
-                // line-synced tokens keep the line cue but render per word.
-                parts: if line_only || r.translation {
-                    ModelRc::default()
-                } else {
-                    model(
-                        (0..r.parts.row_count())
-                            .filter_map(|i| r.parts.row_data(i))
-                            .map(|p| {
-                                let mut mapped = word(p);
-                                mapped.font_family =
-                                    fonts::family_for(&mapped.text, &style.family).into();
-                                if r.romanization {
-                                    mapped.source_part = -2 - mapped.source_part;
-                                }
-                                mapped
-                            })
-                            .collect(),
-                    )
-                },
-                start_ms: r.start_ms,
-                end_ms: r.end_ms,
-                font_family: family.into(),
-                ..Default::default()
+    let mut rows = Vec::with_capacity(wrapped.rows.row_count());
+    for i in 0..wrapped.rows.row_count() {
+        let Some(r) = wrapped.rows.row_data(i) else {
+            continue;
+        };
+        let family = fonts::family_for(&r.text, &style.family);
+        let source_index = r.source_index;
+        let synthetic_line = !r.romanization && r.parts.row_data(0).is_some_and(|p| p.line_synced);
+        let display_lyric = usize::try_from(source_index)
+            .ok()
+            .and_then(|idx| display_lyrics.get(idx));
+        let line_only = if r.romanization {
+            display_lyric.is_none_or(|l| l.timed_romanization.is_none())
+        } else {
+            !synthetic_line && display_lyric.is_none_or(|l| l.parts.is_none())
+        };
+        if line_only || r.translation {
+            let line_size = size * if r.secondary { 0.48 } else { 1. };
+            let line_weight = if r.secondary { 500 } else { weight as u16 };
+            for chunk in wrap_plain_line(&r.text, wrap_width, line_size, &family, line_weight) {
+                rows.push(VeyLrcRow {
+                    text: chunk.into(),
+                    active: false,
+                    secondary: r.secondary,
+                    translation: r.translation,
+                    romanization: r.romanization,
+                    agent: r.agent.clone(),
+                    instrumental: r.instrumental,
+                    stage_role: r.stage_role.clone(),
+                    source_index,
+                    parts: ModelRc::default(),
+                    start_ms: r.start_ms,
+                    end_ms: r.end_ms,
+                    font_family: family.clone().into(),
+                    ..Default::default()
+                });
             }
-        })
-        .collect::<Vec<_>>();
-    for row in &mut rows {
-        if row.parts.row_count() == 0 {
             continue;
         }
-        let font_size = size
-            * if row.secondary {
-                0.48
-            } else if row.parts.row_data(0).is_some_and(|p| p.background) {
-                0.72
-            } else {
-                1.
-            };
-        let mut parts = (0..row.parts.row_count())
-            .filter_map(|i| row.parts.row_data(i))
-            .collect::<Vec<_>>();
-        plan_word_motion(&mut parts, font_size, weight as u16);
-        row.parts = model(parts);
+        let mut parts: Vec<VeyLrcWord> = (0..r.parts.row_count())
+            .filter_map(|i| r.parts.row_data(i))
+            .map(|p| {
+                let mut mapped = word(p);
+                mapped.font_family = fonts::family_for(&mapped.text, &style.family).into();
+                if r.romanization {
+                    mapped.source_part = -2 - mapped.source_part;
+                }
+                mapped
+            })
+            .collect();
+        if let Some(first_part) = parts.first() {
+            let font_size = size
+                * if r.secondary {
+                    0.48
+                } else if first_part.background {
+                    0.72
+                } else {
+                    1.
+                };
+            plan_word_motion(&mut parts, font_size, weight as u16);
+        }
+        rows.push(VeyLrcRow {
+            text: r.text,
+            active: false,
+            secondary: r.secondary,
+            translation: r.translation,
+            romanization: r.romanization,
+            agent: r.agent,
+            instrumental: r.instrumental,
+            stage_role: r.stage_role,
+            source_index,
+            parts: model(parts),
+            start_ms: r.start_ms,
+            end_ms: r.end_ms,
+            font_family: family.into(),
+            ..Default::default()
+        });
     }
+    let gap = secondary_gap.clamp(0., 1.5);
     let mut offset = 0.;
     let offsets = rows
         .iter()
         .enumerate()
         .map(|(i, r)| {
-            let before = if i == 0 || rows[i - 1].source_index != r.source_index {
+            let prev = i.checked_sub(1).and_then(|idx| rows.get(idx));
+            let before = if prev.is_none_or(|p| p.source_index != r.source_index) {
                 fonts::padding(size)
             } else {
                 0.
@@ -431,14 +480,35 @@ pub(super) fn styled_layout(
             } else {
                 0.
             };
+            let first_sec = r.secondary
+                && prev.is_none_or(|p| {
+                    p.source_index != r.source_index
+                        || p.translation != r.translation
+                        || p.romanization != r.romanization
+                });
+            let bg = r.parts.row_data(0).is_some_and(|p| p.background);
+            let first_bg = !r.secondary
+                && bg
+                && prev.is_none_or(|p| {
+                    p.source_index != r.source_index
+                        || !p.parts.row_data(0).is_some_and(|w| w.background)
+                });
             let at = offset + before;
             offset += before
                 + after
                 + size
                     * if r.secondary {
-                        1.15 + secondary_gap.clamp(0., 1.5)
-                    } else if r.parts.row_data(0).is_some_and(|p| p.background) {
-                        0.95
+                        if first_sec {
+                            0.68 + 0.24 * gap
+                        } else {
+                            0.68
+                        }
+                    } else if bg {
+                        if first_bg {
+                            1.03
+                        } else {
+                            0.95
+                        }
                     } else {
                         style.line_spacing
                     };
@@ -450,24 +520,33 @@ pub(super) fn styled_layout(
 
 // Presentation-only groups: separately timed syllables share one word transform.
 // Canonical cue times and fill fragments are deliberately not rewritten.
-pub(super) fn plan_word_motion(parts: &mut [BraccatoWord], size: f32, weight: u16) {
+pub(super) fn plan_word_motion(parts: &mut [VeyLrcWord], size: f32, weight: u16) {
     let boundary = |text: &str| text.ends_with(|c: char| c.is_whitespace() || c == '\u{200b}');
     let mut first = 0;
-    while first < parts.len() {
-        if parts[first].text.chars().all(char::is_whitespace) {
-            first += 1;
+    while let Some(first_part) = parts.get(first) {
+        if first_part.text.chars().all(char::is_whitespace) {
+            first = first.saturating_add(1);
             continue;
         }
-        let mut end = first + 1;
-        while end < parts.len()
-            && !boundary(&parts[end - 1].text)
-            && !parts[end].text.starts_with(char::is_whitespace)
-            && parts[end].background == parts[first].background
-        {
-            end += 1;
+        let first_background = first_part.background;
+        let mut end = first.saturating_add(1);
+        while let (Some(prev), Some(next)) = (parts.get(end - 1), parts.get(end)) {
+            if boundary(&prev.text)
+                || next.text.starts_with(char::is_whitespace)
+                || next.background != first_background
+            {
+                break;
+            }
+            end = end.saturating_add(1);
         }
-        let group = &mut parts[first..end];
-        let line_synced = group[0].line_synced;
+        let Some(group) = parts.get_mut(first..end) else {
+            break;
+        };
+        let Some(group_first) = group.first() else {
+            first = end;
+            continue;
+        };
+        let line_synced = group_first.line_synced;
         let timed = group.iter().any(|p| p.duration_ms > 0.);
         let start = if line_synced {
             group
@@ -495,7 +574,7 @@ pub(super) fn plan_word_motion(parts: &mut [BraccatoWord], size: f32, weight: u1
             (until - start).max(0.)
         };
         if start.is_finite() && duration > 0. {
-            let measure = |p: &BraccatoWord, text: &str| {
+            let measure = |p: &VeyLrcWord, text: &str| {
                 fonts::measure_with(
                     text,
                     size,
@@ -507,15 +586,16 @@ pub(super) fn plan_word_motion(parts: &mut [BraccatoWord], size: f32, weight: u1
                 .iter()
                 .map(|p| measure(p, &p.text))
                 .collect::<Vec<_>>();
-            let last = group.last().unwrap();
-            let trailing = widths.last().unwrap() - measure(last, last.text.trim_end());
-            let center = (widths.iter().sum::<f32>() - trailing) / 2.;
-            let mut offset = 0.;
-            for (part, width) in group.iter_mut().zip(widths) {
-                part.motion_start_ms = start;
-                part.motion_duration_ms = duration;
-                part.motion_origin_em = (center - offset) / size.max(1.);
-                offset += width;
+            if let (Some(last), Some(&last_width)) = (group.last(), widths.last()) {
+                let trailing = last_width - measure(last, last.text.trim_end());
+                let center = (widths.iter().sum::<f32>() - trailing) / 2.;
+                let mut offset = 0.;
+                for (part, width) in group.iter_mut().zip(widths) {
+                    part.motion_start_ms = start;
+                    part.motion_duration_ms = duration;
+                    part.motion_origin_em = (center - offset) / size.max(1.);
+                    offset += width;
+                }
             }
         }
         first = end;

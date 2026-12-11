@@ -434,7 +434,6 @@ pub(super) fn base(w: &MainWindow) {
     w.set_account_cloud_files(model(Vec::<slint::SharedString>::new()));
     w.set_account_local_index(-1);
     w.set_account_cloud_index(-1);
-    w.set_jwt_status("Слова недоступні".into());
     w.set_volume(0.72);
     w.set_color_mode("dynamic".into());
     w.set_color_hue(85.);
@@ -711,13 +710,6 @@ pub(super) fn s_dialog_add(w: &MainWindow) {
     w.set_track_action_route("library".into());
 }
 
-pub(super) fn s_dialog_auth(w: &MainWindow) {
-    base(w);
-    w.set_account_manual(true);
-    w.set_account_api("https://api.vey.example".into());
-    w.set_jwt_status("Вхід через сервер Vey".into());
-}
-
 pub(super) fn s_dialog_bulk_add(w: &MainWindow) {
     base(w);
     w.set_library_selected_count(3);
@@ -760,7 +752,7 @@ pub(super) fn s_dialog_lyric_style(w: &MainWindow) {
     w.set_lyric_font_applied("".into());
     w.set_lyric_draft_size(48.);
     w.set_lyric_draft_weight(700);
-    w.set_lyric_preview_rows(model(Vec::<BraccatoRow>::new()));
+    w.set_lyric_preview_rows(model(Vec::<VeyLrcRow>::new()));
 }
 
 pub(super) fn s_dialog_match(w: &MainWindow) {

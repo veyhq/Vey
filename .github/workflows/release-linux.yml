@@ -11,10 +11,22 @@ permissions:
 jobs:
   linux-x64:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: Vey
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_tag }}
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
       - uses: dtolnay/rust-toolchain@stable
       - name: Install native build and packaging dependencies
         run: |

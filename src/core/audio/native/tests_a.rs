@@ -502,32 +502,6 @@ fn falls_back_to_title_match_when_no_length_fits() {
 }
 
 #[test]
-fn extracts_caption_tracks_and_prefers_manual_english() {
-    let html = r#"{"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://example.com/asr?x=1","name":{"simpleText":"English (auto)"},"languageCode":"en","kind":"asr"},{"baseUrl":"https://example.com/en?x=1","name":{"runs":[{"text":"English"}]},"languageCode":"en","kind":""},{"baseUrl":"https://example.com/de?x=1","name":{"simpleText":"German"},"languageCode":"de","kind":""}]}}}"#;
-    let tracks = extract_caption_tracks(html).expect("caption tracks");
-    assert_eq!(tracks.len(), 3);
-    let (url, _name, lang, asr) = pick_caption_track(&tracks, Some("en")).expect("picked track");
-    assert_eq!(url, "https://example.com/en?x=1");
-    assert_eq!(lang, "en");
-    assert!(!asr);
-    // Unknown language falls back to the first manual track, not ASR.
-    let (url, _, _, asr) = pick_caption_track(&tracks, Some("uk")).expect("fallback");
-    assert_eq!(url, "https://example.com/en?x=1");
-    assert!(!asr);
-}
-
-#[test]
-fn parses_json3_caption_events() {
-    let body = r#"{"events":[{"tStartMs":1500,"dDurationMs":1200,"segs":[{"utf8":"Hello "},{"utf8":"world"}]},{"tStartMs":3000,"segs":[{"utf8":"   "}]},{"noSegs":true}]}"#;
-    let lines = parse_json3_captions(body);
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0].start_ms, 1500);
-    assert_eq!(lines[0].dur_ms, 1200);
-    assert_eq!(lines[0].text, "Hello world");
-    assert!(parse_json3_captions("not json").is_empty());
-}
-
-#[test]
 fn ranks_duration_fits_first_then_page_order_deduped() {
     let html = format!(
         "{}---{}---{}",

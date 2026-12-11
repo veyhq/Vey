@@ -181,6 +181,27 @@ mod tests {
             translate("en", "Помилка аудіо (4): Decoder failed"),
             "Audio error (4): Decoder failed"
         );
+        assert_eq!(translate("en", "Завантажити"), "Download");
+        assert_eq!(translate("en", "Вивантажити"), "Upload");
+        assert_eq!(translate("en", "Скасувати завантаження"), "Cancel download");
+        assert_eq!(translate("en", "Скасувати передачу"), "Cancel transfer");
+        assert_eq!(
+            translate("en", "Налаштування бібліотеки"),
+            "Library settings"
+        );
+        assert_eq!(translate("en", "Закрити меню"), "Close menu");
+        assert_eq!(
+            translate("en", "Сесія завершилася. Увійдіть знову."),
+            "Session expired. Sign in again."
+        );
+        assert_eq!(
+            translate("en", "Завантаження аудіо · 42%"),
+            "Audio transfer · 42%"
+        );
+        assert_eq!(
+            translate("en", "Пакет аналізу Blueberry не завершено: Помилка мережі"),
+            "Blueberry analysis batch incomplete: Network error"
+        );
         assert_eq!(language("future"), "uk");
         assert_eq!(translate("fr", "A song title"), "A song title");
     }
@@ -193,23 +214,30 @@ mod tests {
             assert!(fields.iter().all(|s| !s.is_empty()), "{line}");
             assert!(keys.insert(fields[0]), "duplicate: {}", fields[0]);
         }
-        for source in [
-            include_str!("../../ui/main.slint"),
-            include_str!("../../ui/views/home-feed.slint"),
-            include_str!("../../ui/views/artist-page.slint"),
-            include_str!("../../ui/views/home-preview.slint"),
-            include_str!("../../ui/shared/controls.slint"),
-            include_str!("../../ui/lyrics/braccato-lyrics.slint"),
-            include_str!("../../ui/shared/stage-navigator.slint"),
-            include_str!("../../ui/lyrics/native-lyrics.slint"),
-            include_str!("../../ui/lyrics/lyrics-settings.slint"),
-            include_str!("../../ui/lyrics/lyric-appearance.slint"),
-            include_str!("../../ui/lyrics/lyric-theme-picker.slint"),
-            include_str!("../../ui/shared/media-slot.slint"),
-        ] {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut dirs = vec![root.join("ui"), root.join("crates/vey-ui")];
+        let mut slint_files = Vec::new();
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().and_then(|e| e.to_str()) == Some("slint") {
+                    slint_files.push(path);
+                }
+            }
+        }
+        slint_files.sort();
+        assert!(!slint_files.is_empty());
+        for path in slint_files {
+            let source = std::fs::read_to_string(&path).unwrap();
             for part in source.split("I18n.tr(\"").skip(1) {
                 let key = part.split('"').next().unwrap();
-                assert!(keys.contains(key), "missing translation: {key}");
+                assert!(
+                    keys.contains(key),
+                    "missing translation in {}: {key}",
+                    path.display()
+                );
             }
             // `np(count, "one", "few", "many")` — every form is a lookup key.
             for part in source.split("I18n.np(").skip(1) {
@@ -221,7 +249,11 @@ mod tests {
                         break;
                     };
                     let key = &after[..end];
-                    assert!(keys.contains(key), "missing plural form: {key}");
+                    assert!(
+                        keys.contains(key),
+                        "missing plural form in {}: {key}",
+                        path.display()
+                    );
                     rest = &after[end + 1..];
                 }
             }

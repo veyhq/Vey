@@ -159,10 +159,6 @@ pub struct AudioHandle {
     pub(super) level: Arc<Mutex<LevelMeter>>,
 }
 
-// SAFETY: tx is Send; Arc<Mutex<>> is Send+Sync.
-unsafe impl Send for AudioHandle {}
-unsafe impl Sync for AudioHandle {}
-
 pub type CoreState = Mutex<AudioHandle>;
 
 // ── Audio thread ──────────────────────────────────────────────────────────────

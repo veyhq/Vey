@@ -5,7 +5,7 @@ import { I18n } from "../shared/i18n.slint";
 import { Action, PreferenceToggle, TonalSlider, TouchStyle } from "../shared/controls.slint";
 import { LyricThemePicker, LyricThemePreset } from "lyric-theme-picker.slint";
 import { NativeLyrics, LyricStyle } from "native-lyrics.slint";
-import { BraccatoRow } from "@braccato/lyrics.slint";
+import { VeyLrcRow } from "@vey-lrc/lyrics.slint";
 import { PlayerThemeStyle } from "../theme/player-theme.slint";
 
 component AppearanceSlider inherits VerticalLayout {
@@ -39,7 +39,7 @@ export component LyricAppearance inherits Rectangle {
     in property <int> weight;
     in property <color> active;
     in property <color> inactive;
-    in property <[BraccatoRow]> rows;
+    in property <[VeyLrcRow]> rows;
     in property <bool> reduced;
     in property <bool> native-text-gradients;
     in property <bool> stable-fill;

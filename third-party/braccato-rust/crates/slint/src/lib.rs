@@ -20,7 +20,7 @@ pub use layout::{LayoutOptions, ViewLayout, wrap_rows};
 pub use sweep::{LetterSweep, SwipeRamp, plan_letter_mask_sweep};
 
 slint::include_modules!();
-pub type LyricRow = BraccatoRow;
+pub type LyricRow = VeyLrcRow;
 
 pub const SLINT_LIBRARY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/ui/lyrics.slint");
 

@@ -47,7 +47,7 @@ export struct LyricWord {
     glyphs: [LyricGlyph],
 }
 
-export struct BraccatoRow {
+export struct VeyLrcRow {
     rendered: bool,
     text: string,
     active: bool,
@@ -168,19 +168,14 @@ export component LyricInk inherits Rectangle {
     in property <length> text-origin-x: 0px;
     in property <length> text-advance: 0px;
     // Kerning may make a cluster's advance narrower than its isolated ink.
-    // Keep that advance for placement/fill, but give Text enough paint bounds.
-    private property <length> paint-width: max(root.width, ink-metrics.preferred-width);
-    private property <length> text-width: root.text-origin-x + (root.text-advance > 0px ? root.text-advance : root.paint-width);
+    // Keep that advance for placement/fill, while text-advance covers overhang.
+    private property <length> paint-width: max(root.width, root.text-advance);
+    private property <length> text-width: root.text-origin-x + root.paint-width;
     private property <float> origin-span: root.text-origin-x / max(0.0001px, root.width);
     private property <float> paint-span: root.text-width / max(0.0001px, root.width);
     // Keep the shared GPU origin off exact half-pixel ties. Accumulated float
     // translations can otherwise round adjacent clusters in opposite directions.
     private property <length> origin-bias: root.native-text-gradients ? 0.001phx : 0px;
-    ink-metrics := Text {
-        visible: false; text: root.text;
-        font-family: root.font-family; font-size: root.font-size; font-weight: root.font-weight;
-        wrap: no-wrap;
-    }
     private property <angle> wave-angle: sin(root.wave-phase * 180deg)
         * min(0.12, root.wave-amplitude * 2 / max(1px, root.height)) * 57.2958deg;
     private property <float> span: max(0.0001, root.sweep-end - root.sweep-start);
@@ -347,7 +342,7 @@ component LyricWordView inherits Rectangle {
     in property <string> wobble-peak-easing: "ease-in-out";
     in property <string> wobble-end-easing: "ease-out";
     in property <WobbleFrame> wobble-from: { x-em: 0, y-em: 0, scale-x: 1, scale-y: 1 };
-    in property <WobbleFrame> wobble-peak: { x-em: 0.05, y-em: 0, scale-x: 1.025, scale-y: 1 };
+    in property <WobbleFrame> wobble-peak: { x-em: 0.015, y-em: -0.035, scale-x: 1.025, scale-y: 1.025 };
     in property <WobbleFrame> wobble-settle: { x-em: 0, y-em: 0, scale-x: 1, scale-y: 1 };
     in property <WobbleFrame> wobble-to: { x-em: 0, y-em: 0, scale-x: 1, scale-y: 1 };
     in property <float> letter-wave-y-em: -0.05;
@@ -367,10 +362,10 @@ component LyricWordView inherits Rectangle {
     in property <float> swipe-lead-ratio: 0.1;
     in property <float> swipe-duration-ratio: 1.6;
     in property <string> swipe-easing: "linear";
-    in property <float> swipe-start-from: -0.2;
-    in property <float> swipe-end-from: -0.1;
-    in property <float> swipe-start-to: 1.4;
-    in property <float> swipe-end-to: 1.5;
+    in property <float> swipe-start-from: -0.35;
+    in property <float> swipe-end-from: 0.0;
+    in property <float> swipe-start-to: 1.05;
+    in property <float> swipe-end-to: 1.40;
     in property <float> glow-duration-ratio: 1.2;
     in property <float> glow-min-duration-ms: 1200;
     in property <string> glow-easing: "ease";
@@ -378,19 +373,25 @@ component LyricWordView inherits Rectangle {
     in property <float> highlight-fade-out-ms: 500;
     in property <float> glow-radius-from-px: 12.8;
     in property <float> long-word-threshold-ms: 1500;
-    // These are the upstream ramp, lead and duration ratios, not a hard clipping rectangle.
+    // Soft feather that keeps a minimum physical gradient width even on short words.
+    private property <float> base-feather: max(0.05, root.swipe-end-from - root.swipe-start-from);
+    private property <float> feather: max(root.base-feather, min(0.75, (root.font-size * 0.55) / max(1px, root.width)));
     private property <float> completion-progress: min(1, max(0, (1 - root.swipe-start-from) / max(0.0001, root.swipe-start-to - root.swipe-start-from)));
     private property <float> initial-progress: min(root.completion-progress, root.swipe-lead-ratio / max(0.0001, root.swipe-duration-ratio));
     private property <bool> fill-complete: root.finish-fill-at-cue-end && root.cue-duration-ms > 0 && root.cue-phase >= min(1,root.cue-offset + root.fragment-span);
     private property <float> cue-phase: min(1,max(0,root.elapsed-ms / max(1,root.cue-duration-ms)));
     private property <float> local-cue-phase: min(1,max(0,(root.cue-phase - root.cue-offset) / root.fragment-span));
     private property <float> progress: !root.highlight-swipe ? 1 : root.cue-duration-ms > 0
-        ? (root.finish-fill-at-cue-end ? root.initial-progress + (root.completion-progress - root.initial-progress) * root.ease-progress(root.local-cue-phase,root.swipe-easing)
+        ? (root.finish-fill-at-cue-end ? root.initial-progress + (1 - root.initial-progress) * root.ease-progress(root.local-cue-phase,root.swipe-easing)
             : root.ease-progress(min(1, max(0, (root.elapsed-ms + root.cue-duration-ms * root.swipe-lead-ratio) / (root.cue-duration-ms * root.swipe-duration-ratio))), root.swipe-easing)) : 1;
-    private property <float> ramp-start: (root.swipe-start-from + (root.swipe-start-to - root.swipe-start-from) * root.progress - (root.finish-fill-at-cue-end ? 0 : root.cue-offset)) / (root.finish-fill-at-cue-end ? 1 : root.fragment-span);
-    private property <float> ramp-end: (root.swipe-end-from + (root.swipe-end-to - root.swipe-end-from) * root.progress - (root.finish-fill-at-cue-end ? 0 : root.cue-offset)) / (root.finish-fill-at-cue-end ? 1 : root.fragment-span);
-    private property <float> max-feather-span: max(0, max(root.swipe-end-from - root.swipe-start-from,
-        root.swipe-end-to - root.swipe-start-to)) / (root.finish-fill-at-cue-end ? 1 : root.fragment-span);
+    private property <float> ramp-start: root.finish-fill-at-cue-end
+        ? -root.feather + (1 + root.feather) * root.progress
+        : (root.swipe-start-from + (root.swipe-start-to - root.swipe-start-from) * root.progress - root.cue-offset) / root.fragment-span;
+    private property <float> ramp-end: root.finish-fill-at-cue-end
+        ? root.ramp-start + root.feather
+        : (root.swipe-end-from + (root.swipe-end-to - root.swipe-end-from) * root.progress - root.cue-offset) / root.fragment-span;
+    private property <float> max-feather-span: max(root.feather, max(root.swipe-end-from - root.swipe-start-from,
+        root.swipe-end-to - root.swipe-start-to) / (root.finish-fill-at-cue-end ? 1 : root.fragment-span));
     private property <float> fade-phase: min(1, max(0, root.after-line-ms / max(1, root.highlight-fade-out-ms)));
     private property <float> fade: !root.highlight-fade ? 1 : root.smooth-highlight-fade
         ? 1 - root.fade-phase * root.fade-phase * (3 - 2 * root.fade-phase) : 1 - root.fade-phase;
@@ -442,7 +443,7 @@ component LyricWordView inherits Rectangle {
         ? (root.settled-word-motion ? root.ease-progress(root.wobble-phase / max(0.0001, root.wobble-peak-offset), "smooth") : root.wobble-phase / max(0.0001, root.wobble-peak-offset))
         : root.wobble-segment == 1
             ? root.ease-progress((root.wobble-phase - root.wobble-peak-offset) / max(0.0001, root.wobble-settle-offset - root.wobble-peak-offset), root.wobble-peak-easing)
-            : (root.wobble-phase - root.wobble-settle-offset) / max(0.0001, 1 - root.wobble-settle-offset);
+            : root.ease-progress((root.wobble-phase - root.wobble-settle-offset) / max(0.0001, 1 - root.wobble-settle-offset), root.wobble-end-easing);
     private property <float> wobble-x-em: root.wobble-segment == 0 ? root.mix(root.wobble-from.x-em, root.wobble-peak.x-em, root.wobble-local)
         : root.wobble-segment == 1 ? root.mix(root.wobble-peak.x-em, root.wobble-settle.x-em, root.wobble-local)
         : root.mix(root.wobble-settle.x-em, root.wobble-to.x-em, root.wobble-local);
@@ -548,7 +549,7 @@ component LyricWordView inherits Rectangle {
             private property <int> tile-width: parent.tile-width;
             private property <int> cut-end: parent.cut-end;
             private property <int> feather-start: parent.feather-start;
-            private property <int> band-count: root.cue-bounded-glow ? 9 : 1;
+            private property <int> band-count: root.cue-bounded-glow && root.highlight-swipe && !root.fill-complete ? 9 : 1;
             private property <float> radius-alpha: self.level >= root.glow-levels ? 0 : root.glow-fade
                 * (sample == 0 ? 1 - parent.frame + floor(parent.frame) : parent.frame - floor(parent.frame));
             width: parent.width; height: parent.height;
@@ -711,8 +712,8 @@ export component LyricsView inherits Rectangle {
     // Animated focus floats must not invalidate the row's word/font model.
     in property <[float]> focus-values;
     in property <bool> render-windowed: false;
-    in property <[BraccatoRow]> render-lines;
-    in property <[BraccatoRow]> lines;
+    in property <[VeyLrcRow]> render-lines;
+    in property <[VeyLrcRow]> lines;
     in property <InstrumentalFrames> instrumental-frames;
     in property <string> layout: "scroll";
     in property <int> active-line: -1;
@@ -766,10 +767,10 @@ export component LyricsView inherits Rectangle {
     in property <float> swipe-lead-ratio: 0.1;
     in property <float> swipe-duration-ratio: 1.6;
     in property <string> swipe-easing: "linear";
-    in property <float> swipe-start-from: -0.2;
-    in property <float> swipe-end-from: -0.1;
-    in property <float> swipe-start-to: 1.4;
-    in property <float> swipe-end-to: 1.5;
+    in property <float> swipe-start-from: -0.35;
+    in property <float> swipe-end-from: 0.0;
+    in property <float> swipe-start-to: 1.05;
+    in property <float> swipe-end-to: 1.40;
     in property <float> glow-duration-ratio: 1.2;
     in property <float> glow-min-duration-ms: 1200;
     in property <string> glow-easing: "ease";
@@ -788,7 +789,7 @@ export component LyricsView inherits Rectangle {
     in property <string> wobble-peak-easing: "ease-in-out";
     in property <string> wobble-end-easing: "ease-out";
     in property <WobbleFrame> wobble-from: { x-em: 0, y-em: 0, scale-x: 1, scale-y: 1 };
-    in property <WobbleFrame> wobble-peak: { x-em: 0.05, y-em: 0, scale-x: 1.025, scale-y: 1 };
+    in property <WobbleFrame> wobble-peak: { x-em: 0.015, y-em: -0.035, scale-x: 1.025, scale-y: 1.025 };
     in property <WobbleFrame> wobble-settle: { x-em: 0, y-em: 0, scale-x: 1, scale-y: 1 };
     in property <WobbleFrame> wobble-to: { x-em: 0, y-em: 0, scale-x: 1, scale-y: 1 };
     in property <bool> letter-wave: true;
@@ -823,20 +824,34 @@ export component LyricsView inherits Rectangle {
         padding-left: 36px;
         padding-right: 36px;
         spacing: 0px;
-        for line[index] in lines: Rectangle {
-            visible: self.opacity > 0.001
-                && (!line.translation || root.show-translation)
-                && (!line.romanization || root.show-romanization);
-            private property <length> row-height: !self.visible ? 0px : (line.secondary ? root.lyric-size * (1.15 + root.secondary-gap) : (line.parts.length > 0 && line.parts[0].background ? root.lyric-size * 0.95 : root.lyric-size * root.line-spacing));
+        for line[offset] in (root.render-windowed ? root.render-lines : root.lines): stage-row := Rectangle {
+            private property <int> index: root.render-start + offset;
+            private property <bool> first-sec: line.secondary && (self.index <= 0
+                || root.lines[self.index - 1].source-index != line.source-index
+                || root.lines[self.index - 1].translation != line.translation
+                || root.lines[self.index - 1].romanization != line.romanization);
+            private property <bool> first-bg: !line.secondary && line.parts.length > 0 && line.parts[0].background
+                && (self.index <= 0 || root.lines[self.index - 1].source-index != line.source-index
+                    || !(root.lines[self.index - 1].parts.length > 0 && root.lines[self.index - 1].parts[0].background));
+            private property <length> sec-pad: self.first-sec ? root.lyric-size * 0.24 * root.secondary-gap : 0px;
+            private property <length> bg-pad: self.first-bg ? root.lyric-size * 0.08 : 0px;
+            private property <float> row-tail-ms: max(root.highlight-fade-out-ms, max(root.wobble-duration-ms, root.glow-min-duration-ms)) + 1500;
+            private property <float> row-time: !root.synchronized ? -1
+                : (line.active || (root.playback-time-ms >= line.start-ms - 80 && root.playback-time-ms <= line.end-ms + self.row-tail-ms)) ? root.playback-time-ms
+                : root.playback-time-ms < line.start-ms - 80 ? -100000 : line.end-ms + self.row-tail-ms + 1;
+            visible: (!line.translation || root.show-translation)
+                && (!line.romanization || root.show-romanization)
+                && (self.opacity > 0.001 || line.stage-role == "current" || line.stage-role == "previous");
+            private property <length> row-height: !self.visible ? 0px : (line.secondary ? root.lyric-size * 0.68 + self.sec-pad : (line.parts.length > 0 && line.parts[0].background ? root.lyric-size * 0.95 + self.bg-pad : root.lyric-size * root.line-spacing));
             min-height: self.row-height; max-height: self.row-height;
             background: transparent;
             if self.visible: HorizontalLayout {
-                padding-top: line.secondary ? root.lyric-size * root.secondary-gap : 0px;
+                padding-top: stage-row.sec-pad + stage-row.bg-pad;
                 alignment: line.agent == "v1000" ? center : (line.agent == "v2" || line.agent == "v3" ? end : start);
                 if line.instrumental: InstrumentalNote {
                     frames: root.instrumental-frames; note-size: root.lyric-size;
                     active-color: root.foreground-color; muted-color: root.muted-color; glow-color: root.glow-color;
-                    time-ms: root.playback-time-ms; start-ms: line.start-ms; end-ms: line.end-ms;
+                    time-ms: stage-row.row-time; start-ms: line.start-ms; end-ms: line.end-ms;
                     animate: root.animate-instrumental;
                 }
                 if !line.instrumental && line.parts.length > 0: HorizontalLayout {
@@ -844,10 +859,10 @@ export component LyricsView inherits Rectangle {
                     for part[index] in line.parts: LyricWordView {
                         text: part.text; active: part.active; background-vocal: part.background;
                         line-synced: part.line-synced;
-                        elapsed-ms: root.playback-time-ms - part.start-ms;
+                        elapsed-ms: stage-row.row-time - part.start-ms;
                         cue-duration-ms: part.duration-ms;
                         cue-offset: part.cue-offset; cue-span: part.cue-span;
-                        after-line-ms: root.playback-time-ms - line.end-ms;
+                        after-line-ms: stage-row.row-time - line.end-ms;
                         glow-wide: part.glow-wide; glow-tight: part.glow-tight; glow-padding: part.glow-padding; glow-levels: part.glow-levels;
                         glow-precolored: part.glow-precolored;
                         glyphs: part.glyphs;
@@ -871,7 +886,7 @@ export component LyricsView inherits Rectangle {
                         wobble-strength: root.wobble-strength;
                         grouped-wobble: root.settled-word-motion && part.motion-duration-ms > 0;
                         wobble-origin-em: part.motion-origin-em;
-                        wobble-elapsed-ms: root.playback-time-ms - (root.settled-word-motion && part.motion-duration-ms > 0 ? part.motion-start-ms : part.start-ms + (root.settled-word-motion ? part.duration-ms * part.cue-offset : 0));
+                        wobble-elapsed-ms: stage-row.row-time - (root.settled-word-motion && part.motion-duration-ms > 0 ? part.motion-start-ms : part.start-ms + (root.settled-word-motion ? part.duration-ms * part.cue-offset : 0));
                         wobble-cue-duration-ms: part.motion-duration-ms > 0 ? part.motion-duration-ms : part.duration-ms * (part.cue-span > 0 ? part.cue-span : 1);
                         wobble-duration-ms: root.wobble-duration-ms; wobble-peak-offset: root.wobble-peak-offset; wobble-settle-offset: root.wobble-settle-offset;
                         wobble-easing: root.wobble-easing; wobble-peak-easing: root.wobble-peak-easing; wobble-end-easing: root.wobble-end-easing;
@@ -889,20 +904,21 @@ export component LyricsView inherits Rectangle {
                         line-scale: part.line-synced ? (line.stage-role == "current" ? root.active-scale / 0.72 : 1) : (line.stage-role == "current" ? root.active-scale : root.inactive-scale);
                         line-scale-duration-ms: root.line-scale-duration-ms; animate-line-scale: root.animate-line-scale;
                         font-family: part.font-family == "" ? root.font-family : part.font-family;
-                        opacity: root.karaoke ? (root.playback-time-ms < part.start-ms ? 0 : part.active ? 1 : 0.7) : 1;
+                        opacity: root.karaoke ? (stage-row.row-time < part.start-ms ? 0 : part.active ? 1 : 0.7) : 1;
                         clicked => { root.word-clicked(line.source-index, part.source-part); }
                     }
                 }
                 if !line.instrumental && line.parts.length == 0: Text {
-                    private property <float> fade-phase: min(1,max(0,(root.playback-time-ms - line.end-ms) / max(1,root.highlight-fade-out-ms)));
+                    private property <float> fade-phase: min(1,max(0,(stage-row.row-time - line.end-ms) / max(1,root.highlight-fade-out-ms)));
                     private property <float> highlight: line.active ? 1
-                        : root.smooth-highlight-fade && root.highlight-fade && root.playback-time-ms >= line.end-ms ? 1 - self.fade-phase * self.fade-phase * (3 - 2 * self.fade-phase) : 0;
+                        : root.smooth-highlight-fade && root.highlight-fade && stage-row.row-time >= line.end-ms ? 1 - self.fade-phase * self.fade-phase * (3 - 2 * self.fade-phase) : 0;
                     text: line.text;
                     color: line.secondary ? muted-color : root.foreground-color.mix(root.muted-color,self.highlight);
                     font-family: line.font-family == "" ? root.font-family : line.font-family;
-                    font-size: line.secondary ? lyric-size * 0.5 : ((line.stage-role == "current") ? lyric-size * root.active-scale : lyric-size * 0.72);
-                    font-weight: line.active ? 700 : 500;
-                    horizontal-alignment: center;
+                    font-size: line.secondary ? lyric-size * 0.48 : ((line.stage-role == "current") ? lyric-size * root.active-scale : lyric-size * 0.72);
+                    font-weight: line.secondary ? 500 : line.active ? 700 : 500;
+                    horizontal-alignment: line.agent == "v1000" ? center : (line.agent == "v2" || line.agent == "v3" ? right : left);
+                    wrap: word-wrap;
                     animate font-size { duration: root.animate-line-scale ? root.line-scale-duration-ms * 1ms : 0ms; easing: ease; }
                 }
             }
@@ -942,23 +958,40 @@ export component LyricsView inherits Rectangle {
             padding-right: root.scroll-padding;
             padding-top: root.render-top + (root.synchronized ? max(root.scroll-padding, viewport.height * root.target-scroll-pos-ratio - root.lyric-size * root.line-spacing / 2) : root.scroll-padding);
             padding-bottom: root.render-bottom + (root.synchronized ? max(root.scroll-padding, viewport.height * (1 - root.target-scroll-pos-ratio) - root.lyric-size * root.line-spacing / 2) : root.scroll-padding);
-            for line[offset] in (root.render-windowed ? root.render-lines : root.lines): Rectangle {
+            for line[offset] in (root.render-windowed ? root.render-lines : root.lines): scroll-row := Rectangle {
                 private property <int> index: root.render-start + offset;
                 private property <length> before: index == 0 || root.lines[index - 1].source-index != line.source-index ? root.line-padding : 0px;
                 private property <length> after: index == root.lines.length - 1 || root.lines[index + 1].source-index != line.source-index ? root.line-padding : 0px;
+                private property <bool> first-sec: line.secondary && (self.index <= 0
+                    || root.lines[self.index - 1].source-index != line.source-index
+                    || root.lines[self.index - 1].translation != line.translation
+                    || root.lines[self.index - 1].romanization != line.romanization);
+                private property <bool> first-bg: !line.secondary && line.parts.length > 0 && line.parts[0].background
+                    && (self.index <= 0 || root.lines[self.index - 1].source-index != line.source-index
+                        || !(root.lines[self.index - 1].parts.length > 0 && root.lines[self.index - 1].parts[0].background));
+                private property <length> sec-pad: self.first-sec ? root.lyric-size * 0.24 * root.secondary-gap : 0px;
+                private property <length> bg-pad: self.first-bg ? root.lyric-size * 0.08 : 0px;
+                private property <float> row-tail-ms: max(root.highlight-fade-out-ms, max(root.wobble-duration-ms, root.glow-min-duration-ms)) + 1500;
+                private property <float> row-time: !root.synchronized ? -1
+                    : (line.active || (root.playback-time-ms >= line.start-ms - 80 && root.playback-time-ms <= line.end-ms + self.row-tail-ms)) ? root.playback-time-ms
+                    : root.playback-time-ms < line.start-ms - 80 ? -100000 : line.end-ms + self.row-tail-ms + 1;
                 private property <bool> paint-row: self.visible
                     && ((root.preload-line >= 0 && (self.index == root.preload-line || self.index == root.preload-line + 1))
                     || (root.render-windowed && root.active-line >= 0 && (self.index == root.active-line || self.index == root.active-line + 1))
                     || (self.y + viewport.content-y + self.height >= -root.lyric-size * 2
                     && self.y + viewport.content-y <= viewport.height + root.lyric-size * 2));
                 private property <length> viewport-center: self.y + viewport.content-y + self.before + (self.height - self.before - self.after) / 2;
-                private property <float> edge-fade: min(1, max(0, self.viewport-center / (root.lyric-size * 1.5)))
-                    * min(1, max(0, (viewport.height - self.viewport-center) / (root.lyric-size * 1.5)));
+                private property <length> fade-band: min(root.lyric-size * 1.35, max(1px, viewport.height * 0.22));
+                private property <float> edge-fade: line.active ? 1.0
+                    : min(1, max(0, self.viewport-center / self.fade-band))
+                    * min(1, max(0, (viewport.height - self.viewport-center) / self.fade-band));
                 private property <float> focus-opacity: root.lucid-focus
                     ? (!root.follow-playback || root.active-line < 0 ? 1 : line.source-index < root.lines[root.active-line].source-index ? 0 : 1)
                     : root.sustain
                     ? (!root.follow-playback || root.active-line < 0 ? 1.0 : line.sustain-distance == 0 ? 1.0 : line.sustain-distance == 1 ? 0.88 : line.sustain-distance == 2 ? 0.72 : line.sustain-distance == 3 ? 0.52 : line.sustain-distance == 4 ? 0.28 : 0.0)
-                    : (line.active || !root.synchronized || root.active-line < 0 || line.source-index == root.lines[root.active-line].source-index ? 1.0 : (index == root.active-line - 1 || index == root.active-line + 1 ? 0.64 : 0.46));
+                    : (line.active || !root.synchronized || root.active-line < 0 || line.source-index == root.lines[root.active-line].source-index ? 1.0
+                        : (line.sustain-distance <= 1 || index == root.active-line - 1 || index == root.active-line + 1 ? 0.78
+                            : (line.sustain-distance == 2 ? 0.60 : 0.44)));
                 animate focus-opacity { duration: root.transition-ms * 1ms; easing: ease-in-out; }
                 private property <bool> sustain-blur: (root.sustain || root.lucid-focus || root.inactive-blur-px > 0) && !line.active && !line.instrumental && root.follow-playback && root.active-line >= 0 && line.sustain-distance > 0 && (!root.sustain || line.sustain-distance <= 4) && line.sustain-blurred.width > 0;
                 private property <float> blur-mix: root.external-focus-mix ? min(1,max(0,root.focus-values.length == root.lines.length ? root.focus-values[self.index] : line.focus-mix)) : (self.sustain-blur ? 1 : 0);
@@ -973,28 +1006,28 @@ export component LyricsView inherits Rectangle {
                 transform-scale: self.row-scale;
 
                 visible: (!line.translation || root.show-translation) && (!line.romanization || root.show-romanization);
-                private property <length> row-height: !self.visible ? 0px : self.before + self.after + (line.secondary ? root.lyric-size * (1.15 + root.secondary-gap) : (line.parts.length > 0 && line.parts[0].background ? root.lyric-size * 0.95 : root.lyric-size * root.line-spacing));
+                private property <length> row-height: !self.visible ? 0px : self.before + self.after + (line.secondary ? root.lyric-size * 0.68 + self.sec-pad : (line.parts.length > 0 && line.parts[0].background ? root.lyric-size * 0.95 + self.bg-pad : root.lyric-size * root.line-spacing));
                 min-height: self.row-height; max-height: self.row-height;
                 background: transparent;
                 if self.paint-row && self.blur-mix > 0.001: Image {
                     x: line.agent == "v1000" ? (parent.width - self.width) / 2
                         : (line.agent == "v2" || line.agent == "v3" ? parent.width - self.width + line.sustain-blurred-padding * 1px : -line.sustain-blurred-padding * 1px);
-                    y: parent.before + (parent.height - parent.before - parent.after - self.height) / 2;
+                    y: scroll-row.before + (scroll-row.height - scroll-row.before - scroll-row.after - self.height) / 2;
                     width: line.sustain-blurred-width * 1px;
                     height: line.sustain-blurred-height * 1px;
                     source: line.sustain-blurred;
                     colorize: root.muted-color;
-                    opacity: parent.blur-mix;
+                    opacity: scroll-row.blur-mix;
                 }
                 if self.paint-row: HorizontalLayout {
-                    opacity: 1 - parent.blur-mix;
-                    padding-top: parent.before + (line.secondary ? root.lyric-size * root.secondary-gap : 0px);
-                    padding-bottom: parent.after;
+                    opacity: 1 - scroll-row.blur-mix;
+                    padding-top: scroll-row.before + scroll-row.sec-pad + scroll-row.bg-pad;
+                    padding-bottom: scroll-row.after;
                     alignment: line.agent == "v1000" ? center : (line.agent == "v2" || line.agent == "v3" ? end : start);
                     if line.instrumental: InstrumentalNote {
                         frames: root.instrumental-frames; note-size: root.lyric-size;
                         active-color: root.foreground-color; muted-color: root.muted-color; glow-color: root.glow-color;
-                        time-ms: root.playback-time-ms; start-ms: line.start-ms; end-ms: line.end-ms;
+                        time-ms: scroll-row.row-time; start-ms: line.start-ms; end-ms: line.end-ms;
                         animate: root.animate-instrumental;
                     }
                     if !line.instrumental && line.parts.length > 0: HorizontalLayout {
@@ -1002,10 +1035,10 @@ export component LyricsView inherits Rectangle {
                             for part[index] in line.parts: LyricWordView {
                                 text: part.text; active: part.active; background-vocal: part.background;
                                 line-synced: part.line-synced;
-                                elapsed-ms: root.playback-time-ms - part.start-ms;
+                                elapsed-ms: scroll-row.row-time - part.start-ms;
                         cue-duration-ms: part.duration-ms;
                                 cue-offset: part.cue-offset; cue-span: part.cue-span;
-                        after-line-ms: root.playback-time-ms - line.end-ms;
+                        after-line-ms: scroll-row.row-time - line.end-ms;
                         glow-wide: part.glow-wide; glow-tight: part.glow-tight; glow-padding: part.glow-padding; glow-levels: part.glow-levels;
                         glow-precolored: part.glow-precolored;
                         glyphs: part.glyphs;
@@ -1029,7 +1062,7 @@ export component LyricsView inherits Rectangle {
                                 wobble-strength: root.wobble-strength;
                                 grouped-wobble: root.settled-word-motion && part.motion-duration-ms > 0;
                                 wobble-origin-em: part.motion-origin-em;
-                                wobble-elapsed-ms: root.playback-time-ms - (root.settled-word-motion && part.motion-duration-ms > 0 ? part.motion-start-ms : part.start-ms + (root.settled-word-motion ? part.duration-ms * part.cue-offset : 0));
+                                wobble-elapsed-ms: scroll-row.row-time - (root.settled-word-motion && part.motion-duration-ms > 0 ? part.motion-start-ms : part.start-ms + (root.settled-word-motion ? part.duration-ms * part.cue-offset : 0));
                                 wobble-cue-duration-ms: part.motion-duration-ms > 0 ? part.motion-duration-ms : part.duration-ms * (part.cue-span > 0 ? part.cue-span : 1);
                                 wobble-duration-ms: root.wobble-duration-ms; wobble-peak-offset: root.wobble-peak-offset; wobble-settle-offset: root.wobble-settle-offset;
                                 wobble-easing: root.wobble-easing; wobble-peak-easing: root.wobble-peak-easing; wobble-end-easing: root.wobble-end-easing;
@@ -1039,7 +1072,7 @@ export component LyricsView inherits Rectangle {
                                 letter-wave-emphasis-scale: root.letter-wave-emphasis-scale; letter-wave-duration-ms: root.letter-wave-duration-ms;
                                 letter-wave-rise-easing: root.letter-wave-rise-easing; letter-wave-fall-easing: root.letter-wave-fall-easing;
                                 font-weight: part.background ? 500 : root.font-weight;
-                                opacity: root.karaoke ? (root.playback-time-ms < part.start-ms ? 0 : part.active ? 1 : 0.7) : 1;
+                                opacity: root.karaoke ? (scroll-row.row-time < part.start-ms ? 0 : part.active ? 1 : 0.7) : 1;
                                 foreground-color: muted-color;
                                 active-color: root.foreground-color;
                                 muted-color: muted-color; accent-color: accent-color;
@@ -1052,14 +1085,14 @@ export component LyricsView inherits Rectangle {
                         }
                     }
                     if !line.instrumental && line.parts.length == 0: Text {
-                        private property <float> fade-phase: min(1,max(0,(root.playback-time-ms - line.end-ms) / max(1,root.highlight-fade-out-ms)));
+                        private property <float> fade-phase: min(1,max(0,(scroll-row.row-time - line.end-ms) / max(1,root.highlight-fade-out-ms)));
                         private property <float> highlight: line.active || !root.synchronized ? 1
-                            : root.smooth-highlight-fade && root.highlight-fade && root.playback-time-ms >= line.end-ms ? 1 - self.fade-phase * self.fade-phase * (3 - 2 * self.fade-phase) : 0;
+                            : root.smooth-highlight-fade && root.highlight-fade && scroll-row.row-time >= line.end-ms ? 1 - self.fade-phase * self.fade-phase * (3 - 2 * self.fade-phase) : 0;
                         text: line.text;
                         color: line.secondary ? muted-color : root.foreground-color.mix(root.muted-color,self.highlight);
                         font-family: line.font-family == "" ? root.font-family : line.font-family;
-                        font-size: line.secondary ? lyric-size * 0.5 : lyric-size;
-                        font-weight: root.font-weight;
+                        font-size: line.secondary ? lyric-size * 0.48 : lyric-size;
+                        font-weight: line.secondary ? 500 : root.font-weight;
                         horizontal-alignment: line.agent == "v1000" ? center : (line.agent == "v2" || line.agent == "v3" ? right : left);
                         wrap: word-wrap;
                         animate font-size { duration: root.animate-line-scale ? root.line-scale-duration-ms * 1ms : 0ms; easing: ease; }

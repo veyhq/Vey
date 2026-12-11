@@ -162,7 +162,7 @@ export component HomeFeed inherits Rectangle {
                         }
                     }
                 }
-                if shelf.kind == "quick" && root.mobile && !root.tablet: VerticalLayout {
+                if shelf.kind == "quick" && ((root.mobile && !root.tablet) || root.width < 600px): VerticalLayout {
                     spacing: 4px;
                     for item in shelf.items: SongRow {
                         title: item.title; artist: item.subtitle; art: item.art;
@@ -170,7 +170,7 @@ export component HomeFeed inherits Rectangle {
                         activated => { root.open-item(shelf.key, item.key); }
                     }
                 }
-                if shelf.kind == "quick" && (!root.mobile || root.tablet): HorizontalLayout { spacing: 24px;
+                if shelf.kind == "quick" && (!root.mobile || root.tablet) && root.width >= 600px: HorizontalLayout { spacing: 24px;
                     for column in [0, 1, 2]: VerticalLayout { spacing: 4px; min-width: 0px; max-width: 100000px; horizontal-stretch: 1;
                         for row in [0, 1, 2, 3]: quick := SongRow {
                             visible: column * 4 + row < shelf.items.length;

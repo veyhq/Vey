@@ -21,7 +21,7 @@
         "100": { "$value": "#f5f5f5", "$type": "color" },
         "150": { "$value": "#dddddd", "$type": "color" },
         "200": { "$value": "#bdbdbd", "$type": "color" },
-        "300": { "$value": "#999999", "$type": "color" }
+        "300": { "$value": "#ababab", "$type": "color" }
       },
       "brand": {
         "300": { "$value": "#75b4ff", "$type": "color" },
@@ -43,6 +43,7 @@
         "04": { "$value": "rgba(255, 255, 255, 0.04)", "$type": "color" },
         "06": { "$value": "rgba(255, 255, 255, 0.06)", "$type": "color" },
         "08": { "$value": "rgba(255, 255, 255, 0.08)", "$type": "color" },
+        "10": { "$value": "rgba(255, 255, 255, 0.10)", "$type": "color" },
         "12": { "$value": "rgba(255, 255, 255, 0.12)", "$type": "color" },
         "16": { "$value": "rgba(255, 255, 255, 0.16)", "$type": "color" },
         "24": { "$value": "rgba(255, 255, 255, 0.24)", "$type": "color" },
@@ -90,8 +91,8 @@
       "slow": { "$value": "280ms", "$type": "duration" }
     },
     "easing": {
-      "standard": { "$value": "cubic-bezier(0.2, 0, 0, 1)", "$type": "other" },
-      "out": { "$value": "cubic-bezier(0.16, 1, 0.3, 1)", "$type": "other" }
+      "standard": { "$value": "cubic-bezier(0.22, 1, 0.36, 1)", "$type": "other" },
+      "out": { "$value": "cubic-bezier(0.22, 1, 0.36, 1)", "$type": "other" }
     },
     "shadow": {
       "pop": { "$value": "0 12px 32px rgba(0, 0, 0, 0.55)", "$type": "shadow" },
@@ -121,7 +122,7 @@
       "surface-raised": { "$value": "{primitive.color.neutral.150}", "$type": "color" },
       "surface-overlay": { "$value": "{primitive.color.neutral.200}", "$type": "color" },
       "surface-sunken": { "$value": "{primitive.color.neutral.50}", "$type": "color" },
-      "surface-hover": { "$value": "{primitive.color.alpha.08}", "$type": "color" },
+      "surface-hover": { "$value": "{primitive.color.alpha.06}", "$type": "color" },
       "surface-press": { "$value": "{primitive.color.alpha.12}", "$type": "color" },
       "surface-selected": { "$value": "{primitive.color.alpha.16}", "$type": "color" },
       "line": { "$value": "{primitive.color.alpha.08}", "$type": "color" },

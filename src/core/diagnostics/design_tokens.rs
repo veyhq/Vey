@@ -238,8 +238,16 @@ mod tests {
     #[test]
     fn muted_text_meets_the_body_contrast_floor() {
         // Muted copy is used at 12-13 px in several places, so it needs the
-        // 4.5:1 body floor rather than the 3:1 large-text floor.
-        for name in ["neutral/0", "neutral/100", "neutral/150", "neutral/200"] {
+        // 4.5:1 body floor rather than the 3:1 large-text floor. neutral/300
+        // is the lightest token surface ink-300 text sits on (raised cards,
+        // selected rows), so it is part of the sweep.
+        for name in [
+            "neutral/0",
+            "neutral/100",
+            "neutral/150",
+            "neutral/200",
+            "neutral/300",
+        ] {
             let background = token(name);
             let ratio = contrast(token("ink/300"), background);
             assert!(ratio >= 4.5, "ink/300 on {name} is only {ratio:.2}:1");

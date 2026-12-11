@@ -43,20 +43,46 @@ pub struct ParsedLyrics {
     pub lines: Vec<LyricLine>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum LyricsSyncType {
     RichSync,
     Word,
     Synced,
+    #[default]
     Plain,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LyricsAlternative {
     pub provider: String,
     pub sync_type: LyricsSyncType,
     pub format: String,
     pub lyrics: ParsedLyrics,
+    /// Original provider reference/URL when the provider supplied one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+    /// Word accuracy vs the chosen reference text, as a percentage (0..=100).
+    /// `None` means the candidate was never verified (no suitable reference);
+    /// timing metadata is never used to compute this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_accuracy: Option<f64>,
+    /// Sequence similarity vs the chosen reference text, as a percentage (0..=100).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence_similarity: Option<f64>,
+    /// Provider whose lyrics served as the reference text for this candidate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_provider: Option<String>,
+    /// Excellent (>=95) / High (90-94) / Acceptable (80-89) / Rejected (<80)
+    /// / Unverified (no reference available).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_grade: Option<String>,
+    /// Track identification claimed by the candidate/provider, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_artist: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track_album: Option<String>,
 }
 
 pub fn line_has_word_level_timing(line: &LyricLine) -> bool {

@@ -1,4 +1,4 @@
-//! Rust/WASM controller with the original Braccato rendering widget.
+//! Rust/WASM controller with native Slint Vey LRC rendering.
 use crate::{lyrics::*, services::*, *};
 use futures_util::future::join_all;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -28,7 +28,6 @@ extern "C" {
     fn cancel_download(id: &str);
     #[wasm_bindgen(js_name=downloadTrack)]
     fn download_track(id: &str, filename: &str, on_progress: &js_sys::Function) -> js_sys::Promise;
-    fn challenge() -> js_sys::Promise;
     #[wasm_bindgen(js_name=viewportInsets)]
     fn viewport_insets() -> String;
     #[wasm_bindgen(js_name=visualViewportInsets)]

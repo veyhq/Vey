@@ -88,6 +88,7 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
             if ui.get_bulk_adding_to_new_playlist() {
                 let selected = selected_library_tracks(&a);
                 for track in selected {
+                    a.store.remember(track.clone());
                     a.store.playlist_add_track(&id, &track);
                 }
                 a.library_view.selected.clear();
@@ -114,10 +115,11 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
         if a.store.rename_playlist(&id, &name) {
             ui.set_playlist_title(name.trim().into());
             save(&a);
+            refresh(&ui, &mut a);
+            drop(a);
             if ui.get_account_signed_in() {
                 ui.invoke_account_command("push".into());
             }
-            refresh(&ui, &mut a);
         } else {
             ui.set_status("Введіть назву плейлиста".into());
         }
@@ -155,6 +157,7 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
             a.current.clone()
         };
         if let Some(t) = selected_track {
+            a.store.remember(t.clone());
             a.store.playlist_add_track(&id, &t);
             save(&a);
             refresh(&ui, &mut a);
@@ -196,6 +199,7 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
             p.updated_at = crate::services::now_ms();
             save(&a);
             refresh(&ui, &mut a);
+            drop(a);
             if ui.get_account_signed_in() {
                 if ui.get_account_busy() {
                     ui.set_status(
@@ -256,7 +260,15 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
     bind!(on_adjust_offset, |ui, state, delta| {
         let mut a = state.borrow_mut();
         if let Some(t) = a.current.clone() {
-            let v = a.store.offsets.entry(t.path).or_default();
+            let key = a.store.identity_key(&t);
+            let fallback = (key != t.path)
+                .then(|| a.store.offsets.remove(&t.path))
+                .flatten();
+            let v = a
+                .store
+                .offsets
+                .entry(key)
+                .or_insert_with(|| fallback.unwrap_or(0));
             *v = (*v + delta as i64).clamp(-60000, 60000);
             ui.set_lyrics_offset(*v as i32);
             save(&a);
@@ -264,6 +276,18 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
     });
     bind!(on_import_lyrics, |ui, state, raw| {
         let mut a = state.borrow_mut();
+        if let Some(vid) = extract_youtube_video_id_from_paste(&raw) {
+            if let Some(mut track) = a.current.clone() {
+                track.video_id = Some(vid);
+                a.current = Some(track.clone());
+                a.store.lyrics_cache.remove(&track.path);
+                a.alternatives.clear();
+                drop(a);
+                ui.set_lyrics_status("Шукаємо слова пісні…".into());
+                request_lyrics_with_refresh(&ui, state, true);
+                return;
+            }
+        }
         let Some((mut lyrics, format, sync_type)) = parse_payload(&raw) else {
             ui.set_status("Не вдалося розібрати слова пісні".into());
             return;
@@ -285,7 +309,8 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
             sync_type,
             format: format.into(),
             lyrics,
-        }];
+        
+            ..Default::default()}];
         if let Some(track) = a.current.clone() {
             let alts = a.alternatives.clone();
             a.store.remember_lyrics_choice(&track, &alts[0]);
@@ -407,61 +432,6 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
         a.store.history.clear();
         save(&a);
         refresh(&ui, &mut a);
-    });
-    bind!(on_submit_auth, |ui, state, token| {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        spawn_local(async move {
-            let ok = reqwest::Client::new()
-                .post(api("/api/verify"))
-                .json(&serde_json::json!({"token": token.to_string()}))
-                .send()
-                .await
-                .is_ok_and(|r| r.status().is_success());
-            if let Some(w) = weak.upgrade() {
-                w.set_jwt_status(
-                    if ok {
-                        "JWT чинний"
-                    } else {
-                        "Не вдалося перевірити token"
-                    }
-                    .into(),
-                );
-                if ok {
-                    request_lyrics_with_refresh(&w, &state, true);
-                }
-            }
-        });
-    });
-    bind!(on_open_challenge, |ui, state| {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        spawn_local(async move {
-            let result = JsFuture::from(challenge()).await;
-            let success = if let Ok(token) = result {
-                reqwest::Client::new()
-                    .post(api("/api/verify"))
-                    .json(&serde_json::json!({"token":token.as_string().unwrap_or_default()}))
-                    .send()
-                    .await
-                    .is_ok_and(|r| r.status().is_success())
-            } else {
-                false
-            };
-            if let Some(w) = weak.upgrade() {
-                if success {
-                    request_lyrics_with_refresh(&w, &state, true);
-                }
-                w.set_jwt_status(
-                    if success {
-                        "JWT чинний"
-                    } else {
-                        "Не вдалося пройти перевірку"
-                    }
-                    .into(),
-                );
-            }
-        });
     });
     bind!(on_change_art_mode, |ui, state| {
         let mut a = state.borrow_mut();
@@ -676,4 +646,43 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
     bind!(on_restore_tags, |ui, _state| {
         ui.set_status("Відновлення тегів доступне у нативній версії".into());
     });
+}
+
+fn extract_youtube_video_id_from_paste(raw: &str) -> Option<String> {
+    let token = raw.split_whitespace().next()?;
+    if raw.split_whitespace().nth(1).is_some() {
+        return None;
+    }
+    let without_scheme = token.split_once("://")?.1;
+    let (host, rest) = without_scheme
+        .find(['/', '?', '#'])
+        .map_or((without_scheme, ""), |idx| {
+            (&without_scheme[..idx], &without_scheme[idx..])
+        });
+    let host = host
+        .split('@')
+        .next()?
+        .split(':')
+        .next()?
+        .to_ascii_lowercase();
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    let query_str = rest
+        .split_once('?')
+        .map(|(_, q)| q.split('#').next().unwrap_or(q))
+        .unwrap_or_default();
+    let segments: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let id = match host.as_str() {
+        "youtu.be" => segments.first().copied(),
+        "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" => query_str
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("v="))
+            .or_else(|| {
+                segments
+                    .windows(2)
+                    .find(|parts| matches!(parts[0], "embed" | "shorts" | "live"))
+                    .map(|parts| parts[1])
+            }),
+        _ => None,
+    }?;
+    crate::services::video_id(id).then(|| id.to_owned())
 }

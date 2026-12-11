@@ -56,7 +56,8 @@ export component DesktopPlaybackBar inherits HorizontalLayout {
     callback expand();
     // Give the track the remaining width. Drop secondary display details before controls.
     private property <bool> narrow: root.width < 560px;
-    private property <length> action-width: clamp(28px + (root.width - 320px) * 0.06, 28px, 40px);
+    private property <length> action-width: clamp(28px + (root.width - 320px) * 0.06, 36px, 40px);
+    private property <float> previous-volume: -1;
     padding-left: root.narrow ? 8px : 20px;
     padding-right: root.padding-left;
     padding-top: 4px; padding-bottom: 4px;
@@ -70,8 +71,8 @@ export component DesktopPlaybackBar inherits HorizontalLayout {
     Action { width: root.action-width; icon: @image-url("../../assets/icons/SkipBack.svg"); label: I18n.tr("Попередня композиція"); clicked => { root.previous(); } }
     Transport { width: 40px; height: 40px; playing: root.playing; brand: true; clicked => { root.toggle(); } }
     Action { width: root.action-width; icon: @image-url("../../assets/icons/SkipForward.svg"); label: I18n.tr("Наступна композиція"); clicked => { root.next(); } }
-    if root.width >= 680px: Text {
-        text: root.time-label; color: Tokens.ink-300; font-size: 0.9286rem; font-weight: 500;
+    if root.width >= 780px: Text {
+        text: root.time-label; color: Tokens.ink-200; font-size: 0.9286rem; font-weight: 500;
         width: 108px; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
     }
     if root.width >= 560px: Action { width: root.action-width; icon: @image-url("../../assets/icons/Heart.svg"); label: I18n.tr("Подобається"); selected: root.liked; clicked => { root.like(); } }
@@ -80,11 +81,11 @@ export component DesktopPlaybackBar inherits HorizontalLayout {
     if root.wide: Action { width: root.action-width; icon: @image-url("../../assets/icons/Plus.svg"); label: I18n.tr("Додати до плейлиста"); clicked => { root.add(); } }
     // A narrow window has no room for the track title and a volume pair; volume
     // stays reachable through the system mixer instead of crushing the row.
-    if root.width >= 640px: Action { width: root.action-width; icon: @image-url("../../assets/icons/Volume2.svg"); label: I18n.tr("Гучність"); clicked => { root.volume = root.volume > 0 ? 0 : 1; root.volume-changed(root.volume); } }
-    if root.width >= 640px: TonalSlider { label: I18n.tr("Гучність"); width: root.narrow ? 48px : root.wide ? 104px : 80px; minimum: 0; maximum: 1; value <=> root.volume; changed(value) => { root.volume-changed(value); } }
-    if root.show-modes: Action { width: root.action-width; icon: @image-url("../../assets/icons/Repeat.svg"); label: I18n.tr("Повтор"); selected: root.repeat-active; clicked => { root.repeat(); } }
-    if root.show-modes: Action { width: root.action-width; icon: @image-url("../../assets/icons/Shuffle.svg"); label: I18n.tr("Перемішати"); selected: root.shuffle-active; clicked => { root.shuffle(); } }
-    if !root.on-stage && root.show-download: Action {
+    if root.width >= 640px: Action { width: root.action-width; icon: @image-url("../../assets/icons/Volume2.svg"); label: I18n.tr("Гучність"); clicked => { if root.volume > 0 { root.previous-volume = root.volume; root.volume = 0; } else { root.volume = root.previous-volume > 0 ? root.previous-volume : 1; } root.volume-changed(root.volume); } }
+    if root.width >= 640px: TonalSlider { label: I18n.tr("Гучність"); width: root.narrow ? 48px : root.wide ? 104px : 80px; minimum: 0; maximum: 1; value <=> root.volume; changed(value) => { if value > 0 { root.previous-volume = value; } root.volume-changed(value); } }
+    if root.width >= 640px && root.show-modes: Action { width: root.action-width; icon: @image-url("../../assets/icons/Repeat.svg"); label: I18n.tr("Повтор"); selected: root.repeat-active; clicked => { root.repeat(); } }
+    if root.width >= 640px && root.show-modes: Action { width: root.action-width; icon: @image-url("../../assets/icons/Shuffle.svg"); label: I18n.tr("Перемішати"); selected: root.shuffle-active; clicked => { root.shuffle(); } }
+    if root.width >= 640px && !root.on-stage && root.show-download: Action {
         width: root.action-width;
         icon: root.download-icon; label: root.download-label; selected: root.downloaded || root.downloading;
         clicked => { if !root.downloaded { root.download(); } }
@@ -97,22 +98,11 @@ export component DesktopPlaybackBar inherits HorizontalLayout {
     }
 }
 
+// Action already provides the single FocusScope (keyboard activation and
+// focus ring); adding a second scope here made every player button two Tab
+// stops with two independent focus rings.
 component DesktopPlayerButton inherits Action {
     surface: true;
-    keyboard := FocusScope {
-        x: 0px; y: 0px; width: 100%; height: 100%; focus-on-click: false;
-        key-pressed(event) => {
-            if root.enabled && (event.text == Key.Return || event.text == Key.Space) {
-                root.clicked();
-                return accept;
-            }
-            reject
-        }
-    }
-    if keyboard.has-focus: Rectangle {
-        x: 0px; y: 0px; width: 100%; height: 100%; border-radius: Tokens.radius-pill;
-        background: transparent; border-width: 1px; border-color: Tokens.focus-ring;
-    }
 }
 
 export component DesktopPlayerHeader inherits HorizontalLayout {
@@ -167,7 +157,7 @@ export component DesktopPlayerHeader inherits HorizontalLayout {
                         reject
                     }
                 }
-                if cover-focus.has-focus: Rectangle { width: 100%; height: 100%; border-radius: 16px; border-width: 1px; border-color: Tokens.focus-ring; background: transparent; }
+                if cover-focus.has-focus: Rectangle { width: 100%; height: 100%; border-radius: 16px; border-width: 2px; border-color: Tokens.focus-ring; background: transparent; }
                 cover-touch := TouchArea { mouse-cursor: pointer; clicked => { cover-focus.focus(); if root.art-mode != "cover" { root.change-art-mode(); } } }
                 accessible-role: button; accessible-label: I18n.tr("Обкладинка");
                 accessible-action-default => { if root.art-mode != "cover" { root.change-art-mode(); } }
@@ -188,7 +178,7 @@ export component DesktopPlayerHeader inherits HorizontalLayout {
                         reject
                     }
                 }
-                if clip-focus.has-focus: Rectangle { width: 100%; height: 100%; border-radius: 16px; border-width: 1px; border-color: Tokens.focus-ring; background: transparent; }
+                if clip-focus.has-focus: Rectangle { width: 100%; height: 100%; border-radius: 16px; border-width: 2px; border-color: Tokens.focus-ring; background: transparent; }
                 clip-touch := TouchArea { mouse-cursor: pointer; clicked => { clip-focus.focus(); if root.art-mode == "cover" { root.change-art-mode(); } } }
                 accessible-role: button; accessible-label: I18n.tr("Кліп");
                 accessible-action-default => { if root.art-mode == "cover" { root.change-art-mode(); } }
@@ -262,7 +252,7 @@ export component DesktopPlayerMedia inherits Rectangle {
     private property <length> gap: 10px;
     private property <length> details-height: 54px;
     private property <length> track-actions-height: 44px;
-    private property <length> playback-height: 108px;
+    private property <length> playback-height: 112px;
     private property <float> art-aspect: root.clip-mode ? 16.0 / 9.0 : 1;
     private property <length> art-height-limit: max(1px, root.height - root.details-height - root.gap
         - (root.show-track-actions ? root.track-actions-height + root.gap : 0px)
@@ -270,7 +260,7 @@ export component DesktopPlayerMedia inherits Rectangle {
     // Always leave 16px of breathing room on each side. A narrow window must
     // shrink the cover instead of overflowing the stage and cropping it.
     private property <length> art-width: min(max(1px, root.width - 32px) * (root.clip-mode ? 0.9 : 0.8), root.art-height-limit * root.art-aspect);
-    private property <length> stack-width: min(max(1px, root.width - 16px), max(root.art-width, 200px));
+    private property <length> stack-width: min(max(1px, root.width - 16px), max(root.art-width, 160px));
     private property <bool> show-playback-modes: root.stack-width >= 236px;
     private property <bool> compact-playback: root.stack-width < 148px;
     vertical-stretch: 1;
@@ -340,48 +330,24 @@ export component DesktopPlayerMedia inherits Rectangle {
         }
         if root.focus-mode: VerticalLayout {
             height: root.playback-height; spacing: 4px;
-            seek-focus := FocusScope {
-                width: 100%; height: 24px; focus-on-click: false;
-                key-pressed(event) => {
-                    if root.duration <= 0 { return reject; }
-                    if event.text == Key.LeftArrow || event.text == Key.DownArrow { root.seek(clamp(root.position - 5, 0, root.duration)); return accept; }
-                    if event.text == Key.RightArrow || event.text == Key.UpArrow { root.seek(clamp(root.position + 5, 0, root.duration)); return accept; }
-                    if event.text == Key.Home { root.seek(0); return accept; }
-                    if event.text == Key.End { root.seek(root.duration); return accept; }
-                    reject
-                }
-                SeekBar {
-                    x: 0px; y: 0px; width: 100%; height: 100%; accent: true;
-                    position: root.position; duration: root.duration;
-                    seek(value) => { root.seek(value); }
-                }
-                if seek-focus.has-focus: Rectangle {
-                    x: 0px; y: (parent.height - self.height) / 2; width: 100%; height: 14px;
-                    border-radius: 7px; background: transparent; border-width: 1px; border-color: Tokens.focus-ring;
-                }
+            SeekBar {
+                width: 100%; height: 28px; accent: true;
+                position: root.position; duration: root.duration;
+                seek(value) => { root.seek(value); }
             }
             HorizontalLayout {
                 height: 16px;
                 Text { text: root.elapsed; color: Tokens.ink-200; font-size: 0.8571rem; font-weight: 600; }
                 Rectangle { horizontal-stretch: 1; }
-                Text { text: root.total; color: Tokens.ink-300; font-size: 0.8571rem; font-weight: 600; }
+                Text { text: root.total; color: Tokens.ink-200; font-size: 0.8571rem; font-weight: 600; }
             }
             HorizontalLayout {
                 height: 60px; alignment: center; spacing: root.compact-playback ? 4px : 10px;
                 if root.show-playback-modes: DesktopPlayerButton { surface: false; comfortable: true; icon: @image-url("../../assets/icons/Shuffle.svg"); label: I18n.tr("Перемішати"); selected: root.shuffle-active; clicked => { root.shuffle(); } }
                 DesktopPlayerButton { surface: false; comfortable: true; icon: @image-url("../../assets/icons/SkipBack.svg"); label: I18n.tr("Попередня композиція"); clicked => { root.previous(); } }
-                play-focus := FocusScope {
-                    width: root.compact-playback ? 44px : 60px; height: self.width; focus-on-click: false;
-                    key-pressed(event) => {
-                        if event.text == Key.Return || event.text == Key.Space { root.toggle(); return accept; }
-                        reject
-                    }
-                    Transport { x: 0px; y: 0px; width: 100%; height: 100%; brand: root.compact-playback; playing: root.playing; clicked => { root.toggle(); } }
-                    if play-focus.has-focus: Rectangle {
-                        x: 0px; y: 0px; width: 100%; height: 100%; border-radius: Tokens.radius-pill;
-                        background: transparent; border-width: 1px; border-color: Tokens.focus-ring;
-                    }
-                }
+                // Transport owns its FocusScope/focus ring; wrapping it in
+                // another scope made play two Tab stops for one action.
+                Transport { width: root.compact-playback ? 44px : 60px; height: self.width; brand: root.compact-playback; playing: root.playing; clicked => { root.toggle(); } }
                 DesktopPlayerButton { surface: false; comfortable: true; icon: @image-url("../../assets/icons/SkipForward.svg"); label: I18n.tr("Наступна композиція"); clicked => { root.next(); } }
                 if root.show-playback-modes: DesktopPlayerButton { surface: false; comfortable: true; icon: @image-url("../../assets/icons/Repeat.svg"); label: I18n.tr("Повтор"); selected: root.repeat-active; clicked => { root.repeat(); } }
             }

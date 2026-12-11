@@ -22,7 +22,8 @@ pub(crate) fn recover_ttml(raw: &str) -> Option<String> {
                 .split(|c: char| c.is_whitespace() || c == '>' || c == '/')
                 .next()?;
             let closing = format!("</{name}");
-            let end = source.rfind(&closing)? + closing.len();
+            let rel_end = source[root.end()..].rfind(&closing)?;
+            let end = root.end() + rel_end + closing.len();
             let tail = &source[end..];
             let bracket = tail.find('>')?;
             if !tail[..bracket].trim().is_empty() {
@@ -150,7 +151,7 @@ pub(super) fn parse_payload_depth(
         .is_some_and(|s| s.trim_start().starts_with('{'))
     {
         let source: serde_json::Value = serde_json::from_str(raw).ok()?;
-        let lyrics: Vec<crate::braccato::types::Lyric> =
+        let lyrics: Vec<crate::vey_lrc_core::types::Lyric> =
             serde_json::from_value(source.clone()).ok()?;
         let source_lines = source.as_array()?;
         let has_start = |value: &serde_json::Value| {
@@ -169,7 +170,7 @@ pub(super) fn parse_payload_depth(
                 continue;
             }
             let source_line = &source_lines[line_index];
-            let convert = |p: crate::braccato::types::LyricPart| LyricPart {
+            let convert = |p: crate::vey_lrc_core::types::LyricPart| LyricPart {
                 start_time_explicit: false,
                 start_ms: p.start_time_ms.max(0) as u64,
                 duration_ms: p.duration_ms.max(0) as u64,
@@ -254,7 +255,7 @@ pub(super) fn parse_payload_depth(
         (parse_qrc(&inner), "qrc")
     } else if raw.starts_with('<') {
         // Invalid/unknown markup must not become literal XML in the lyric view.
-        let xml = crate::braccato::ttml::prepare_xml(raw);
+        let xml = crate::vey_lrc_core::ttml::prepare_xml(raw);
         let doc = roxmltree::Document::parse(&xml).ok()?;
         if doc.root_element().tag_name().name() != "tt" {
             return None;
@@ -333,7 +334,7 @@ pub fn complete_line_timing(lyrics: &mut ParsedLyrics, duration_ms: u64) {
             .lines
             .get(index + 1)
             .map(|l| l.start_ms)
-            .unwrap_or_else(|| adjust_time(duration_ms, -lyrics.offset_ms));
+            .unwrap_or_else(|| adjust_time(duration_ms, lyrics.offset_ms.saturating_neg()));
         let line = &mut lyrics.lines[index];
         if line.duration_ms == 0 {
             line.duration_ms = next.saturating_sub(line.start_ms);
@@ -396,136 +397,4 @@ pub fn serialize_lrc(lyrics: &ParsedLyrics) -> String {
         }
     }
     lines.join("\n")
-}
-
-pub(super) fn add_alternative(
-    alternatives: &mut Vec<LyricsAlternative>,
-    provider: &str,
-    _field: &str,
-    raw: &str,
-) {
-    if let Some((lyrics, format, sync_type)) = parse_payload(raw) {
-        alternatives.push(LyricsAlternative {
-            provider: provider.to_ascii_lowercase(),
-            sync_type,
-            format: format.into(),
-            lyrics,
-        });
-    }
-}
-
-/// Parse provider `data:` records from the Better Lyrics SSE response. Every
-/// usable provider result becomes a typed alternative for the Slint UI.
-pub fn parse_provider_sse(input: &str) -> Vec<LyricsAlternative> {
-    let mut alternatives = Vec::new();
-    let mut records = Vec::new();
-    let mut multiline = String::new();
-    for line in input.lines().map(str::trim) {
-        if let Some(data) = line.strip_prefix("data:") {
-            let data = data.trim();
-            if serde_json::from_str::<serde_json::Value>(data).is_ok() {
-                records.push(data.to_string());
-            } else {
-                if !multiline.is_empty() {
-                    multiline.push('\n');
-                }
-                multiline.push_str(data);
-            }
-        } else if line.is_empty() && !multiline.is_empty() {
-            records.push(std::mem::take(&mut multiline));
-        }
-    }
-    if !multiline.is_empty() {
-        records.push(multiline);
-    }
-    for record in records {
-        let Ok(event) = serde_json::from_str::<serde_json::Value>(&record) else {
-            continue;
-        };
-        let provider = event
-            .get("provider")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown");
-        let Some(results) = event.get("results").and_then(|v| v.as_object()) else {
-            continue;
-        };
-        let start = alternatives.len();
-        for field in [
-            "ttml",
-            "xml",
-            "wordByWord",
-            "syncedLyrics",
-            "lrc",
-            "qrc",
-            "srt",
-            "vtt",
-            "lyrics",
-            "synced",
-            "plain",
-            "plainLyrics",
-        ] {
-            let Some(value) = results.get(field) else {
-                continue;
-            };
-            // Providers may send a lyric document directly, or wrap it in a
-            // Braccato JSON model. Preserve objects and arrays so the shared
-            // payload parser can handle both shapes instead of silently
-            // dropping non-string results.
-            let encoded;
-            let raw = if let Some(raw) = value.as_str() {
-                raw
-            } else if value.is_object() || value.is_array() {
-                encoded = value.to_string();
-                encoded.as_str()
-            } else {
-                continue;
-            };
-            add_alternative(&mut alternatives, provider, field, raw);
-        }
-        let translation = results
-            .get("translation")
-            .or_else(|| results.get("translated"))
-            .and_then(|value| {
-                value
-                    .as_str()
-                    .map(str::to_owned)
-                    .or_else(|| (value.is_object() || value.is_array()).then(|| value.to_string()))
-            });
-        if let Some(raw) = translation {
-            let mut translated = parse_payload(&raw);
-            // Some providers wrap each language in its own key, for example
-            // `{ "uk": "[00:01.00]...", "en": "[...]" }`.
-            if translated.is_none() {
-                if let Ok(languages) = serde_json::from_str::<serde_json::Value>(&raw) {
-                    translated = languages.as_object().and_then(|values| {
-                        values
-                            .values()
-                            .filter_map(serde_json::Value::as_str)
-                            .find_map(parse_payload)
-                    });
-                }
-            }
-            if let Some((translated, _, translated_sync)) = translated {
-                for alt in &mut alternatives[start..] {
-                    let same_line_count = translated.lines.len() == alt.lyrics.lines.len();
-                    for (index, line) in alt.lyrics.lines.iter_mut().enumerate() {
-                        let translation_line = if translated_sync == LyricsSyncType::Plain {
-                            same_line_count
-                                .then(|| translated.lines.get(index))
-                                .flatten()
-                        } else {
-                            translated
-                                .lines
-                                .iter()
-                                .find(|l| l.start_ms == line.start_ms)
-                        };
-                        if let Some(translation_line) = translation_line {
-                            line.translation = translation_line.text.clone();
-                        }
-                    }
-                }
-            }
-        }
-    }
-    alternatives
 }

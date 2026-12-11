@@ -1,14 +1,15 @@
-//! Vey adapter for the vendored Rust Braccato renderer. Source cues stay canonical;
-//! wrapping, glow masks and glyph plans are retained across playback samples.
+//! Vey LRC native lyrics renderer adapter.
+//! Source cues stay canonical; wrapping, glow masks and glyph plans are retained
+//! across playback samples.
 use crate::{
-    braccato::engine::{
-        PassiveScroll, PlaybackClock, ScrollPlan, ScrollPolicy, ScrollState, Timeline,
-    },
     native_lyric_focus::FocusPaint,
     native_lyric_follow::{FollowIndex, ScrollTargets},
     native_lyric_fonts as fonts,
     native_lyric_paint::WordPaint,
-    BraccatoGlyph, BraccatoInstrumental, BraccatoRow, BraccatoWord, LyricRow, MainWindow,
+    vey_lrc_core::engine::{
+        PassiveScroll, PlaybackClock, ScrollPlan, ScrollPolicy, ScrollState, Timeline,
+    },
+    LyricRow, MainWindow, VeyLrcGlyph, VeyLrcInstrumental, VeyLrcRow, VeyLrcWord,
 };
 use braccato_slint::{LayoutOptions, Lyric, LyricPart, LyricSyncType, StageRole};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};

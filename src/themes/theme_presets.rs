@@ -21,7 +21,7 @@ pub fn index_for(source: &str) -> usize {
         .unwrap_or(PRESETS.len())
 }
 static PRESETS: &[Preset] = &[
-    Preset { id: "braccato", name: "Braccato", description: "Збалансоване сяйво й плавний рух слів.", creator: "Vey", reference: "", css: "" },
+    Preset { id: "vey-lrc", name: "Vey LRC", description: "Збалансоване сяйво й плавний рух слів.", creator: "Vey", reference: "", css: "" },
     Preset { id: "soft-glow", name: "М’яке сяйво", description: "М’яке біле сяйво та повільне згасання.", creator: "Vey", reference: "", css: ":root { --blyrics-glow-color:#ffffff40; --blyrics-highlight-glow-radius-from:8px; --blyrics-highlight-glow-min-duration:1.5s; }" },
     Preset { id: "crisp", name: "Чіткий текст", description: "Контрастний текст без декоративного руху.", creator: "Vey", reference: "", css: ":root { --blyrics-animate-highlight-glow:0; --blyrics-animate-word-wobble:0; --blyrics-animate-letter-wave:0; }" },
     Preset { id: "aurora", name: "Aurora", description: "М’ятне сяйво та м’який рух.", creator: "Vey", reference: "", css: include_str!("../../assets/lyric-themes/aurora.css") },

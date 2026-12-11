@@ -388,7 +388,6 @@ pub fn install(
         let Some(ui) = weak.upgrade() else {
             return;
         };
-        let mut state = shared.borrow_mut();
         if command == "youtube-browser-login" {
             ui.set_music_status(match crate::native::open_ytm_login() {
                 Ok(()) => "Вхід YouTube Music відкрито у типовому браузері. Це не підключає автоматичну синхронізацію Vey.".into(),
@@ -397,25 +396,34 @@ pub fn install(
             return;
         }
         if command == "select" {
-            ui.set_music_auto_sync(state.sessions.youtube.auto);
+            let auto = shared.borrow().sessions.youtube.auto;
+            ui.set_music_auto_sync(auto);
             ui.set_music_status("".into());
             return;
         }
         if command == "cancel" || command == "disconnect" {
-            state.cancel.store(true, Ordering::Relaxed);
-            if let Some(task) = state.task.take() {
-                task.abort();
-            }
-            state.generation += 1;
-            state.busy = false;
-            state.pending_sync = false;
+            let disconnect_result = {
+                let mut state = shared.borrow_mut();
+                state.cancel.store(true, Ordering::Relaxed);
+                if let Some(task) = state.task.take() {
+                    task.abort();
+                }
+                state.generation += 1;
+                state.busy = false;
+                state.pending_sync = false;
+                if command == "disconnect" {
+                    state.sessions.youtube = Connection::default();
+                    set_home_connection(&state.sessions.youtube);
+                    Some(command_writer.request(&state.sessions))
+                } else {
+                    None
+                }
+            };
             ui.set_music_busy(false);
-            if command == "disconnect" {
-                state.sessions.youtube = Connection::default();
-                set_home_connection(&state.sessions.youtube);
+            if let Some(write_result) = disconnect_result {
                 connection_changed();
                 ui.set_youtube_account("".into());
-                if let Err(error) = command_writer.request(&state.sessions) {
+                if let Err(error) = write_result {
                     ui.set_music_status(error.into());
                     return;
                 }
@@ -431,39 +439,46 @@ pub fn install(
             return;
         }
         if command == "auto" {
-            state.sessions.youtube.auto = ui.get_music_auto_sync();
-            state.next = now_ms() + 900000;
-            if let Err(error) = command_writer.request(&state.sessions) {
+            let auto = ui.get_music_auto_sync();
+            let write_result = {
+                let mut state = shared.borrow_mut();
+                state.sessions.youtube.auto = auto;
+                state.next = now_ms() + 900000;
+                command_writer.request(&state.sessions)
+            };
+            if let Err(error) = write_result {
                 ui.set_music_status(error.into());
             }
             return;
         }
         if command == "sync-all" {
-            state.pending_sync = true;
+            shared.borrow_mut().pending_sync = true;
             ui.set_music_status("Оновлення підключеного YouTube Music акаунта…".into());
             return;
         }
-        if state.busy {
+        if shared.borrow().busy {
             return;
         }
+        let provider_idx = ui.get_connection_provider();
+        let link = ui.get_music_link();
         let (job, provider_name) = match command.as_str() {
-            "connect" if ui.get_connection_provider() == 1 => {
+            "connect" if provider_idx == 1 => {
                 (Job::Connect, Provider::Youtube.name())
             }
             "connect" => {
                 ui.set_music_status("Виберіть YouTube Music, щоб підключити його бібліотеку.".into());
                 return;
             }
-            "sync" if ui.get_connection_provider() == 1 => {
+            "sync" if provider_idx == 1 => {
                 (Job::Pull(None), Provider::Youtube.name())
             }
             "sync" => {
                 ui.set_music_status("Спершу виберіть YouTube Music.".into());
                 return;
             }
-            "import" => match import::playlist_link(&ui.get_music_link()) {
+            "import" => match import::playlist_link(&link) {
                 Ok((provider, _)) => (
-                    Job::Public(ui.get_music_link().to_string()),
+                    Job::Public(link.to_string()),
                     provider.name(),
                 ),
                 Err(error) => {
@@ -473,14 +488,26 @@ pub fn install(
             },
             _ => return,
         };
-        state.cancel = Arc::new(AtomicBool::new(false));
-        state.busy = true;
-        state.generation += 1;
+        let is_connect = matches!(job, Job::Connect);
+        let (generation, conn, cancel) = {
+            let mut state = shared.borrow_mut();
+            if state.busy {
+                return;
+            }
+            state.cancel = Arc::new(AtomicBool::new(false));
+            state.busy = true;
+            state.generation += 1;
+            (
+                state.generation,
+                state.sessions.youtube.clone(),
+                state.cancel.clone(),
+            )
+        };
         ui.set_music_busy(true);
         ui.set_music_status(
             format!(
                 "{provider_name} · {}",
-                if matches!(job, Job::Connect) {
+                if is_connect {
                     "Завершіть вхід у браузері…"
                 } else {
                     "Імпорт або синхронізація…"
@@ -488,12 +515,13 @@ pub fn install(
             )
             .into(),
         );
-        state.task = Some(dispatch(
-            state.generation,
-            state.sessions.youtube.clone(),
-            job,
-            state.cancel.clone(),
-        ));
+        let task = dispatch(generation, conn, job, cancel);
+        let mut state = shared.borrow_mut();
+        if state.generation == generation {
+            state.task = Some(task);
+        } else {
+            task.abort();
+        }
     });
 
     let weak = w.as_weak();
@@ -505,61 +533,113 @@ pub fn install(
             let Some(ui) = weak.upgrade() else {
                 return;
             };
-            if let Ok(error) = writer.errors.try_recv() { ui.set_music_status(error.into()); }
-            let mut state = state.borrow_mut();
+            if let Ok(error) = writer.errors.try_recv() {
+                ui.set_music_status(error.into());
+            }
             while let Ok((generation, result)) = rx.try_recv() {
-                if generation != state.generation {
+                if generation != state.borrow().generation {
                     continue;
                 }
                 match result {
                     WorkResult::Fetched(Err(error)) => {
-                        state.busy = false;
-                        state.task = None;
+                        {
+                            let mut state = state.borrow_mut();
+                            if generation != state.generation {
+                                continue;
+                            }
+                            state.busy = false;
+                            state.task = None;
+                        }
                         ui.set_music_busy(false);
                         ui.set_music_status(error.into());
                     }
                     WorkResult::Fetched(Ok(mut output)) => {
-                        if output.connection.owner == state.sessions.youtube.owner
-                            && output.connection.baselines.is_empty()
+                        let rev = store_revision();
+                        let store = get();
                         {
-                            output.connection.baselines =
-                                state.sessions.youtube.baselines.clone();
+                            let state = state.borrow();
+                            if generation != state.generation {
+                                continue;
+                            }
+                            if output.connection.owner == state.sessions.youtube.owner
+                                && output.connection.baselines.is_empty()
+                            {
+                                output.connection.baselines =
+                                    state.sessions.youtube.baselines.clone();
+                            }
                         }
-                        state.task = Some(prepare(generation, store_revision(), get(), output));
+                        let task = prepare(generation, rev, store, output);
+                        let mut state = state.borrow_mut();
+                        if generation == state.generation {
+                            state.task = Some(task);
+                        } else {
+                            task.abort();
+                        }
                     }
-                    WorkResult::Prepared { original, mut output, store, store_revision: base_revision, changed, imported_count, track_count } => {
-                        if store_revision() != base_revision {
+                    WorkResult::Prepared {
+                        original,
+                        mut output,
+                        store,
+                        store_revision: base_revision,
+                        changed,
+                        imported_count,
+                        track_count,
+                    } => {
+                        let rev = store_revision();
+                        if rev != base_revision {
                             // Rebase the same fetched playlists on the latest store.
                             // Never replace edits made while preparation was running.
-                            state.task = Some(prepare(generation, store_revision(), get(), original));
+                            let latest = get();
+                            let task = prepare(generation, rev, latest, original);
+                            let mut state = state.borrow_mut();
+                            if generation == state.generation {
+                                state.task = Some(task);
+                            } else {
+                                task.abort();
+                            }
                             continue;
                         }
-                        state.busy = false;
-                        state.task = None;
+                        let (connected, write_result, label, auto) = {
+                            let mut state = state.borrow_mut();
+                            if generation != state.generation {
+                                continue;
+                            }
+                            state.busy = false;
+                            state.task = None;
+                            if output.connected && output.connection.auto {
+                                state.pending_sync = true;
+                            }
+                            state.sessions.youtube = output.connection;
+                            if output.connected {
+                                set_home_connection(&state.sessions.youtube);
+                            }
+                            let write_result = writer.request(&state.sessions);
+                            (
+                                output.connected,
+                                write_result,
+                                state.sessions.youtube.label.clone(),
+                                state.sessions.youtube.auto,
+                            )
+                        };
                         ui.set_music_busy(false);
-                        if output.connected && output.connection.auto {
-                            state.pending_sync = true;
-                        }
-                        let provider_name = output.provider_name.clone();
                         if changed {
                             apply(store);
                         }
-                        state.sessions.youtube = output.connection;
-                        if output.connected {
-                            set_home_connection(&state.sessions.youtube);
+                        if connected {
                             on_connection_change();
                         }
-                        if let Err(error) = writer.request(&state.sessions) {
+                        if let Err(error) = write_result {
                             output.errors.push(error);
                         }
-                        ui.set_youtube_account(state.sessions.youtube.label.clone().into());
-                        ui.set_music_auto_sync(state.sessions.youtube.auto);
+                        ui.set_youtube_account(label.into());
+                        ui.set_music_auto_sync(auto);
+                        let provider_name = output.provider_name;
                         let message = if !output.errors.is_empty() {
                             format!(
                                 "{provider_name} · імпортовано плейлістів: {imported_count}. {}",
                                 output.errors.join(" · ")
                             )
-                        } else if output.connected {
+                        } else if connected {
                             "YouTube Music підключено: його добірки доповнюють Головну. Синхронізація плейлістів вмикається окремо.".into()
                         } else if imported_count > 0 {
                             format!("{provider_name} · імпортовано плейлістів: {imported_count}; треків: {track_count}.")
@@ -570,23 +650,38 @@ pub fn install(
                     }
                 }
             }
-            if !state.busy && now_ms() >= state.next {
-                state.next = now_ms() + 900000;
-                state.pending_sync = state.sessions.youtube.auto;
-            }
-            if !state.busy && state.pending_sync {
-                state.pending_sync = false;
-                if !state.sessions.youtube.browser_target.is_empty() {
-                    state.busy = true;
-                    state.generation += 1;
-                    state.cancel = Arc::new(AtomicBool::new(false));
-                    ui.set_music_busy(true);
-                    state.task = Some(send(
-                        state.generation,
-                        state.sessions.youtube.clone(),
-                        Job::Pull(None),
-                        state.cancel.clone(),
-                    ));
+            let pending = {
+                let mut state = state.borrow_mut();
+                if !state.busy && now_ms() >= state.next {
+                    state.next = now_ms() + 900000;
+                    state.pending_sync = state.sessions.youtube.auto;
+                }
+                if !state.busy && state.pending_sync {
+                    state.pending_sync = false;
+                    if !state.sessions.youtube.browser_target.is_empty() {
+                        state.busy = true;
+                        state.generation += 1;
+                        state.cancel = Arc::new(AtomicBool::new(false));
+                        Some((
+                            state.generation,
+                            state.sessions.youtube.clone(),
+                            state.cancel.clone(),
+                        ))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            if let Some((gen, conn, cancel)) = pending {
+                ui.set_music_busy(true);
+                let task = send(gen, conn, Job::Pull(None), cancel);
+                let mut state = state.borrow_mut();
+                if state.generation == gen {
+                    state.task = Some(task);
+                } else {
+                    task.abort();
                 }
             }
         },

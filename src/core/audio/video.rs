@@ -83,7 +83,7 @@ fn state(w: &MainWindow, source: &str) -> serde_json::Value {
     }
     let size = w.window().size().to_logical(w.window().scale_factor());
     serde_json::json!({"url":source,"position":w.get_position(),"playing":w.get_player_state()=="playing",
-        "rate":w.get_rate(),"visible":w.get_art_mode() == "clip" && w.get_video_ready() && !key(w).is_empty() && w.get_player_on_stage() && !w.get_page_moving() && w.get_player_reveal()>0.999 && w.get_dialog().is_empty() && !w.get_tools_visible() && !w.window().is_minimized(),
+        "rate":w.get_rate(),"visible":w.get_art_mode() == "clip" && (!cfg!(target_os = "android") || w.get_video_ready()) && !key(w).is_empty() && w.get_player_on_stage() && !w.get_page_moving() && w.get_player_reveal()>0.999 && w.get_dialog().is_empty() && !w.get_tools_visible() && !w.window().is_minimized(),
         "trackKey":w.get_current_track_key().to_string(),
         "bounds":{"x":w.get_video_x(),"y":w.get_video_y(),"width":w.get_video_width(),"height":w.get_video_height()},
         "windowWidth":size.width,"windowHeight":size.height})
@@ -120,7 +120,10 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
                 requested = next.clone();
                 source.clear();
                 #[cfg(target_os = "android")]
-                w.set_video_available(false);
+                {
+                    w.set_video_available(false);
+                    w.set_video_ready(false);
+                }
                 if surface_active {
                     w.set_video_frame(Default::default());
                 }

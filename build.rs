@@ -1,10 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    if target_os == "windows" {
-        println!("cargo:rerun-if-changed=web/braccato/widget.css");
-        strip_embedded_widget_font();
-    }
     if target_os == "android" {
         println!("cargo:rerun-if-changed=android/java/app/vey/VeyBridge.java");
         println!("cargo:rerun-if-changed=android/java/app/vey/VeyPlaybackService.java");
@@ -113,25 +109,5 @@ fn android_bridge() {
         }
         std::fs::rename(temporary_dex, published_dex)
             .expect("publish Android bridge DEX for APK packaging");
-    }
-}
-
-fn strip_embedded_widget_font() {
-    let css =
-        std::fs::read_to_string("web/braccato/widget.css").expect("read web/braccato/widget.css");
-    let marker = "url(data:font/ttf;base64,";
-    let rewritten = if let Some(start) = css.find(marker) {
-        let end = start
-            + css[start..]
-                .find(')')
-                .expect("closing paren for embedded font");
-        format!("{}url(/roboto.ttf){}", &css[..start], &css[end + 1..])
-    } else {
-        css
-    };
-    let out =
-        std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("braccato-widget.css");
-    if std::fs::read_to_string(&out).ok().as_deref() != Some(rewritten.as_str()) {
-        std::fs::write(out, rewritten).expect("write OUT_DIR/braccato-widget.css");
     }
 }

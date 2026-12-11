@@ -1,12 +1,12 @@
 //! Rasterize word glows and plan glyph waves away from the native event loop.
 //! A single outstanding job bounds both CPU work and the result queue.
-use crate::{native_lyric_fonts, native_lyric_glyphs::GlyphPlans, BraccatoGlyph, BraccatoRow};
+use crate::{native_lyric_fonts, native_lyric_glyphs::GlyphPlans, VeyLrcGlyph, VeyLrcRow};
 use slint::{Model, ModelRc, VecModel};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 
 /// Keep lead-word masks for the active line's filled prefix. Background cues
 /// and secondary layers keep their shorter cue-based residency.
-pub(crate) fn residency_end(line: &BraccatoRow, word: &crate::BraccatoWord) -> i64 {
+pub(crate) fn residency_end(line: &VeyLrcRow, word: &crate::VeyLrcWord) -> i64 {
     let cue_end = word.start_ms + word.duration_ms.max(1200.);
     let end = if !line.secondary && !word.background {
         cue_end.max(line.end_ms)
@@ -140,7 +140,7 @@ impl WordPaint {
                     let radius = if job.effects[0] { requested_radius } else { 0. };
                     let levels = if radius <= 0. {
                         0
-                    } else if radius <= 8. {
+                    } else if radius <= 10. {
                         2
                     } else {
                         4
@@ -238,7 +238,7 @@ impl WordPaint {
     #[cfg(test)]
     pub fn submit(
         &mut self,
-        rows: &ModelRc<BraccatoRow>,
+        rows: &ModelRc<VeyLrcRow>,
         row: usize,
         part: usize,
         size: f32,
@@ -259,7 +259,7 @@ impl WordPaint {
     }
     pub fn submit_style(
         &mut self,
-        rows: &ModelRc<BraccatoRow>,
+        rows: &ModelRc<VeyLrcRow>,
         row: usize,
         part: usize,
         size: f32,
@@ -310,7 +310,7 @@ impl WordPaint {
     }
     pub fn poll(
         &mut self,
-        rows: &ModelRc<BraccatoRow>,
+        rows: &ModelRc<VeyLrcRow>,
         ms: i64,
         enabled: bool,
     ) -> Option<(usize, usize)> {
@@ -334,7 +334,7 @@ impl WordPaint {
             result
                 .glyphs
                 .into_iter()
-                .map(|(text, g)| BraccatoGlyph {
+                .map(|(text, g)| VeyLrcGlyph {
                     text: text.into(),
                     start: g[0],
                     width: g[1],
@@ -360,7 +360,7 @@ impl WordPaint {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::BraccatoWord;
+    use crate::VeyLrcWord;
     use std::{
         rc::Rc,
         time::{Duration, Instant},
@@ -368,11 +368,11 @@ mod tests {
 
     #[test]
     fn filled_lead_masks_live_through_the_line_but_background_cues_expire() {
-        let line = BraccatoRow {
+        let line = VeyLrcRow {
             end_ms: 9000.,
             ..Default::default()
         };
-        let mut word = BraccatoWord {
+        let mut word = VeyLrcWord {
             start_ms: 0.,
             duration_ms: 300.,
             ..Default::default()
@@ -383,7 +383,7 @@ mod tests {
         word.background = false;
         assert_eq!(
             residency_end(
-                &BraccatoRow {
+                &VeyLrcRow {
                     secondary: true,
                     ..line
                 },
@@ -393,9 +393,9 @@ mod tests {
         );
     }
 
-    fn rows() -> ModelRc<BraccatoRow> {
-        Rc::new(VecModel::from(vec![BraccatoRow {
-            parts: Rc::new(VecModel::from(vec![BraccatoWord {
+    fn rows() -> ModelRc<VeyLrcRow> {
+        Rc::new(VecModel::from(vec![VeyLrcRow {
+            parts: Rc::new(VecModel::from(vec![VeyLrcWord {
                 text: "забулися".into(),
                 font_family: "Noto Sans".into(),
                 start_ms: 1000.,
@@ -407,12 +407,12 @@ mod tests {
         }]))
         .into()
     }
-    fn finish(paint: &mut WordPaint, rows: &ModelRc<BraccatoRow>) -> Option<(usize, usize)> {
+    fn finish(paint: &mut WordPaint, rows: &ModelRc<VeyLrcRow>) -> Option<(usize, usize)> {
         finish_at(paint, rows, 1500, true)
     }
     fn finish_at(
         paint: &mut WordPaint,
-        rows: &ModelRc<BraccatoRow>,
+        rows: &ModelRc<VeyLrcRow>,
         ms: i64,
         enabled: bool,
     ) -> Option<(usize, usize)> {

@@ -12,9 +12,10 @@ fn rendering_preserves_real_cues_and_never_times_backing_phrases() {
         format: format.into(),
         sync_type,
         lyrics,
+            ..Default::default()
     };
     let original = alt.lyrics.clone();
-    let display = vey::braccato::display_lyrics(&alt, 6000);
+    let display = vey::vey_lrc_core::display_lyrics(&alt, 6000);
     let lead = &display
         .iter()
         .find(|line| line.words == "First word")
@@ -45,9 +46,10 @@ fn widget_mode_preserves_zero_origin_and_start_only_word_cues() {
             format: format.into(),
             sync_type,
             lyrics,
+                    ..Default::default()
         };
         let document: serde_json::Value =
-            serde_json::from_str(&vey::braccato::web_document(&alt, 2000)).unwrap();
+            serde_json::from_str(&vey::vey_lrc_core::web_document(&alt, 2000)).unwrap();
         assert_eq!(document["options"]["syncType"], expected, "{raw}");
     }
 }
@@ -110,11 +112,6 @@ fn fenced_composer_ttml_preserves_line_timing_agents_and_metadata() {
     let (restored, _, _) = parse_payload(&wrapped).unwrap();
     assert_eq!(restored.lines, lyrics.lines);
     assert_eq!(restored.language.as_deref(), Some("en"));
-    let event = serde_json::json!({"provider":"fixture","results":{"xml":raw}});
-    let alternatives = parse_provider_sse(&format!("data: {event}\n\n"));
-    assert_eq!(alternatives.len(), 1);
-    assert_eq!(alternatives[0].format, "ttml");
-    assert_eq!(alternatives[0].lyrics, lyrics);
 }
 
 #[test]
@@ -176,23 +173,6 @@ fn nested_ttml_does_not_duplicate_background() {
     assert_eq!(l.lines[0].translation, "Переклад");
     assert!(l.lines[0].parts[1].is_background);
 }
-#[test]
-fn malformed_provider_does_not_hide_fallback() {
-    let l=parse_provider_sse("data: broken\n\ndata: {\"provider\":\"bad\",\"results\":{\"lyrics\":\"<tt invalid\"}}\n\ndata: {\"provider\":\"lrclib\",\"results\":{\"synced\":\"[00:01.00]Good\"}}\n\n");
-    assert_eq!(l.len(), 1);
-    assert_eq!(l[0].provider, "lrclib");
-}
-#[test]
-fn nested_json_ttml_provider() {
-    let raw = serde_json::json!({"ttml":include_str!("fixtures/nested.ttml")}).to_string();
-    let sse = format!(
-        "data: {}\n",
-        serde_json::json!({"provider":"test","results":{"lyrics":raw}})
-    );
-    let l = parse_provider_sse(&sse);
-    assert_eq!(l[0].lyrics.lines[0].text, "Lead");
-}
-
 #[test]
 fn lrc_export_roundtrip_keeps_words_background_and_translation() {
     let mut original = parse_lrc(include_str!("fixtures/enhanced.lrc"));
@@ -328,14 +308,15 @@ fn qrc_chinese_word_cues_are_not_rejected_as_single_whitespace_token() {
         format: format.into(),
         sync_type,
         lyrics,
+            ..Default::default()
     };
-    let rows = vey::braccato::rows(&alternative, 5000);
+    let rows = vey::vey_lrc_core::rows(&alternative, 5000);
     let lyric_row = rows
         .iter()
         .find(|row| row.text == "你好世界美丽歌词")
         .unwrap();
     assert_eq!(lyric_row.words.row_count(), 3);
-    let rendered = vey::braccato::web_document(&alternative, 5000);
+    let rendered = vey::vey_lrc_core::web_document(&alternative, 5000);
     let document: serde_json::Value = serde_json::from_str(&rendered).unwrap();
     assert_eq!(document["options"]["syncType"], "richsync");
     assert_eq!(
@@ -360,13 +341,14 @@ fn line_only_qrc_does_not_become_word_synced_from_envelope_timing() {
         format: format.into(),
         sync_type,
         lyrics,
+            ..Default::default()
     };
     assert_eq!(
-        vey::braccato::effective_sync_type(&alternative),
+        vey::vey_lrc_core::effective_sync_type(&alternative),
         LyricsSyncType::Synced
     );
     assert_eq!(
-        vey::braccato::rows(&alternative, 5000)[0]
+        vey::vey_lrc_core::rows(&alternative, 5000)[0]
             .words
             .row_count(),
         0
@@ -430,7 +412,7 @@ fn explicit_word_cues_keep_granularity_and_line_cues_stay_line_synced() {
 }
 
 #[test]
-fn braccato_json_models_and_nested_envelopes_preserve_all_fields() {
+fn vey_lrc_json_models_and_nested_envelopes_preserve_all_fields() {
     let source=serde_json::json!({"data":{"lyrics":[{"startTimeMs":1000,"durationMs":2000,"words":"Hello world","agent":"v2","parts":[{"startTimeMs":1000,"durationMs":900,"words":"Hello","explicit":true},{"startTimeMs":1900,"durationMs":1100,"words":"world"}],"translation":{"text":"Привіт","lang":"uk"},"romanization":"Pryvit"}]}}).to_string();
     let (parsed, format, sync) = parse_payload(&source).unwrap();
     assert_eq!(format, "json");
@@ -453,11 +435,12 @@ fn json_part_times_without_distinct_word_cues_remain_line_synced() {
     assert_eq!(format, "json");
     assert_eq!(sync, LyricsSyncType::Synced);
     assert_eq!(
-        vey::braccato::effective_sync_type(&vey::lyrics::LyricsAlternative {
+        vey::vey_lrc_core::effective_sync_type(&vey::lyrics::LyricsAlternative {
             provider: "fixture".into(),
             format: format.into(),
             lyrics: parsed,
             sync_type: sync,
+                    ..Default::default()
         }),
         LyricsSyncType::Synced
     );
@@ -498,7 +481,7 @@ fn one_inline_lrc_word_cue_does_not_upgrade_a_line_to_word_sync() {
 
 #[test]
 fn qrc_untimed_envelope_keeps_text_instead_of_upstream_empty_line() {
-    let result = vey::braccato::parsers::parse(
+    let result = vey::vey_lrc_core::parsers::parse(
         "<QrcInfos><Lyric_1 LyricContent='[1000,2000]Hello world'/></QrcInfos>",
         Default::default(),
     )

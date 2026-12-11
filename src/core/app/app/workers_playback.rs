@@ -68,7 +68,6 @@ pub(super) fn start(a: &Shared, w: &MainWindow, track: Track) {
     w.set_position(0.);
     w.set_duration(track.duration_secs as f32);
     w.set_lyric_lines(model(vec![]));
-    w.set_lyrics_document("".into());
     w.set_lyrics_enrichment_status("".into());
     w.set_active_lyric_index(-1);
     w.set_lyrics_status("Завантаження слів…".into());
@@ -150,18 +149,14 @@ pub(super) fn lyrics_request(a: &Shared, w: &MainWindow, force: bool) {
         crate::services::track_video_id(&track).is_some(),
         !track.album.trim().is_empty()
     );
-    if !force && !matches!(provider.as_str(), "betterlyrics" | "kugou") {
-        if let Some(mut alts) = a
-            .store
-            .cached_lyrics(&track.path)
-            .or_else(|| ls::migrated_cache(&a.store, &track))
-        {
+    if !force && matches!(provider.as_str(), "" | "auto") {
+        if let Some(mut alts) = a.store.cached_lyrics(&track.path) {
             #[cfg(debug_assertions)]
             eprintln!(
                 "[lyrics-debug] using saved lyrics: {} variant(s)",
                 alts.len()
             );
-            crate::braccato::providers::normalize_alternatives(&mut alts);
+            crate::vey_lrc_core::providers::normalize_alternatives(&mut alts);
             let should_supplement =
                 provider == "auto" && !alts.iter().any(|alt| alt.provider == "Власні слова");
             a.alternatives = alts;
@@ -174,7 +169,7 @@ pub(super) fn lyrics_request(a: &Shared, w: &MainWindow, force: bool) {
                 if !a.kugou_supplement_attempts.contains(&identity) {
                     let tx = a.tx.clone();
                     a.lyric_task = Some(a.rt.spawn(async move {
-                        let result = ls::fetch(&track, "auto", true, None).await;
+                        let result = ls::fetch(&track, "auto", true).await;
                         let _ = tx.send(Event::LyricsSupplement(track.path, generation, result));
                     }));
                 }
@@ -185,15 +180,13 @@ pub(super) fn lyrics_request(a: &Shared, w: &MainWindow, force: bool) {
     let tx = a.tx.clone();
     w.set_lyrics_status("Шукаємо слова пісні…".into());
     a.lyric_task = Some(a.rt.spawn(async move {
-        let jwt = ls::JwtCache::load().token();
         let preview_tx = tx.clone();
         let path = track.path.clone();
-        let result = ls::fetch_with_interactive_auth(&track, &provider, force, jwt, move |alts| {
+        let result = ls::fetch_with_progress(&track, &provider, force, move |alts| {
             let _ = preview_tx.send(Event::LyricsPreview(path.clone(), generation, alts));
         })
         .await;
-        let jwt = ls::JwtCache::load();
-        let _ = tx.send(Event::Lyrics(track.path, generation, result, jwt));
+        let _ = tx.send(Event::Lyrics(track.path, generation, result));
     }));
 }
 pub(super) fn show_preferred_lyrics(w: &MainWindow, a: &App) {
@@ -244,7 +237,7 @@ pub(super) fn show_lyrics(w: &MainWindow, a: &App, index: usize) {
             }
         }
     }
-    let display = crate::braccato::visible_layers(
+    let display = crate::vey_lrc_core::visible_layers(
         &enriched,
         a.store.settings.lyrics_romanization,
         a.store.settings.lyrics_translation,
@@ -257,9 +250,9 @@ pub(super) fn show_lyrics(w: &MainWindow, a: &App, index: usize) {
             .collect(),
     ));
     w.set_lyrics_credits(alt.lyrics.songwriters.join(" · ").into());
-    w.set_lyrics_timed(crate::braccato::effective_sync_type(alt) != LyricsSyncType::Plain);
+    w.set_lyrics_timed(crate::vey_lrc_core::effective_sync_type(alt) != LyricsSyncType::Plain);
     w.set_lyrics_word_timed(matches!(
-        crate::braccato::effective_sync_type(alt),
+        crate::vey_lrc_core::effective_sync_type(alt),
         LyricsSyncType::Word | LyricsSyncType::RichSync
     ));
     w.set_provider_index(index as i32);
@@ -271,9 +264,7 @@ pub(super) fn show_lyrics(w: &MainWindow, a: &App, index: usize) {
         .unwrap_or(0.)
         .max(0.)
         * 1000.) as i64;
-    // WebView host reads the canonical document; keep native Slint rows as fallback.
-    w.set_lyrics_document(crate::braccato::web_document(alt, duration_ms).into());
-    w.set_lyric_lines(model(crate::braccato::rows(alt, duration_ms)));
+    w.set_lyric_lines(model(crate::vey_lrc_core::rows(alt, duration_ms)));
 }
 pub(super) fn selected(a: &App, index: i32) -> Option<Track> {
     if index < 0 {

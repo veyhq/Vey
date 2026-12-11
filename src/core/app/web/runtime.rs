@@ -8,7 +8,6 @@ pub fn run() -> Result<(), JsValue> {
     crate::player_themes::install(&w);
     crate::renderer::install(&w);
     crate::navigation_fx::install(&w);
-    let _lyrics_widget = crate::lyrics_widget::install(&w);
     let video_surface = crate::video::install(&w);
     std::mem::forget(video_surface);
     apply_viewport_insets(&w);
@@ -320,6 +319,7 @@ pub fn run() -> Result<(), JsValue> {
     let weak = w.as_weak();
     let shared = a.clone();
     let timer = slint::Timer::default();
+    let mut last_audio_error: Option<(u64, String)> = None;
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(100),
@@ -355,10 +355,17 @@ pub fn run() -> Result<(), JsValue> {
                 {
                     flush_save(&a);
                 }
-                if let Some(error) = a.audio.error() {
-                    w.set_status(
-                        format!("Помилка аудіо ({}): {}", error.code(), error.message()).into(),
-                    );
+                let audio_error = a.audio.error().map(|error| {
+                    (
+                        a.playback_generation,
+                        format!("Помилка аудіо ({}): {}", error.code(), error.message()),
+                    )
+                });
+                if audio_error != last_audio_error {
+                    if let Some((_, ref status)) = audio_error {
+                        w.set_status(status.as_str().into());
+                    }
+                    last_audio_error = audio_error;
                 }
                 let pos = a.audio.current_time();
                 let duration = a.audio.duration();

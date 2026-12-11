@@ -123,18 +123,28 @@ pub(super) async fn request_binary_json(
         if !s.token.is_empty() {
             req = req.bearer_auth(&s.token);
         }
-        let response = req
+        let mut response = req
             .body(bytes.to_vec())
             .send()
             .await
             .map_err(|e| format!("Помилка мережі: {}", e.without_url()))?;
         let status = response.status().as_u16();
-        let body = response
-            .bytes()
-            .await
-            .map_err(|_| "Відповідь API перервана".to_string())?;
-        if body.len() > 2 * 1024 * 1024 {
+        if response
+            .content_length()
+            .is_some_and(|len| len > 2 * 1024 * 1024)
+        {
             return Err("Відповідь API завелика".into());
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| "Відповідь API перервана".to_string())?
+        {
+            if body.len().saturating_add(chunk.len()) > 2 * 1024 * 1024 {
+                return Err("Відповідь API завелика".into());
+            }
+            body.extend_from_slice(&chunk);
         }
         let data: Value = serde_json::from_slice(&body)
             .map_err(|_| format!("API повернув помилкову відповідь ({status})"))?;
@@ -651,13 +661,16 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
         }
         #[cfg(not(target_arch = "wasm32"))]
         Action::UploadAvatar(path) => {
-            let metadata = std::fs::metadata(&path)
-                .map_err(|_| "Не вдалося відкрити зображення".to_string())?;
-            if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 2 * 1024 * 1024 {
-                return Err("Аватар має бути розміром до 2 MiB".into());
-            }
-            let bytes =
-                std::fs::read(path).map_err(|_| "Не вдалося прочитати зображення".to_string())?;
+            let bytes = tokio::task::spawn_blocking(move || {
+                let metadata = std::fs::metadata(&path)
+                    .map_err(|_| "Не вдалося відкрити зображення".to_string())?;
+                if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 2 * 1024 * 1024 {
+                    return Err("Аватар має бути розміром до 2 MiB".into());
+                }
+                std::fs::read(path).map_err(|_| "Не вдалося прочитати зображення".to_string())
+            })
+            .await
+            .map_err(|e| e.to_string())??;
             upload_avatar(&s, bytes).await
         }
         #[cfg(target_arch = "wasm32")]
@@ -716,11 +729,28 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
         Action::Upload(path) => upload_file(&s, path).await,
         Action::Check => check_library(&s).await,
         Action::Auto(paths) => {
-            for path in paths {
-                let stamp = fingerprint(&path);
-                if !stamp.is_empty() && !s.uploaded.contains(&stamp) {
-                    return upload_file(&s, path).await;
-                }
+            #[cfg(not(target_arch = "wasm32"))]
+            let next = {
+                let uploaded = s.uploaded.clone();
+                tokio::task::spawn_blocking(move || {
+                    for path in paths {
+                        let stamp = fingerprint(&path);
+                        if !stamp.is_empty() && !uploaded.contains(&stamp) {
+                            return Some(path);
+                        }
+                    }
+                    None
+                })
+                .await
+                .map_err(|e| e.to_string())?
+            };
+            #[cfg(target_arch = "wasm32")]
+            let next = paths.into_iter().find(|path| {
+                let stamp = fingerprint(path);
+                !stamp.is_empty() && !s.uploaded.contains(&stamp)
+            });
+            if let Some(path) = next {
+                return upload_file(&s, path).await;
             }
             if s.auto_sync && s.revision.is_some() {
                 check_library(&s).await

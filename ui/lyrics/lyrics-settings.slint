@@ -94,7 +94,8 @@ component LyricRow inherits Rectangle {
         background: Tokens.ink-100.with-alpha(0.09);
     }
     if keys.has-focus: Rectangle {
-        border-radius: root.border-radius; border-width: 2px; border-color: Tokens.focus-ring;
+        x: -2px; y: -2px; width: parent.width + 4px; height: parent.height + 4px;
+        border-radius: root.border-radius + 2px; border-width: 2px; border-color: Tokens.focus-ring;
     }
     keys := FocusScope {
         focus-on-click: false;
@@ -165,21 +166,21 @@ export component LyricsSettings inherits Rectangle {
     in-out property <string> language: "auto";
     in-out property <float> secondary-gap: 0.65;
     in property <string> status;
-    in property <string> auth-status;
     in-out property <bool> reduced-motion;
     in-out property <bool> stage;
     in-out property <bool> passive;
     private property <bool> advanced;
-    private property <[string]> provider-ids: ["auto", "betterlyrics", "dacubeking", "unison", "lrclib", "youtube", "kugou"];
-    private property <int> saved-provider-index: root.provider == "betterlyrics" ? 1 : root.provider == "dacubeking" ? 2
-        : root.provider == "unison" ? 3 : root.provider == "lrclib" ? 4 : root.provider == "youtube" ? 5
-        : root.provider == "kugou" ? 6 : 0;
+    private property <[string]> provider-ids: ["auto", "unison", "binimum", "lrclib", "qqmusic", "kugou"];
+    private property <int> saved-provider-index: root.provider == "unison" ? 1
+        : root.provider == "binimum" ? 2
+        : root.provider == "lrclib" ? 3
+        : root.provider == "qqmusic" || root.provider == "qq" ? 4
+        : root.provider == "kugou" ? 5 : 0;
     private property <int> provider-index: root.saved-provider-index;
     changed saved-provider-index => { root.provider-index = root.saved-provider-index; }
     callback provider-changed(string);
     callback display-changed();
     callback appearance();
-    callback request-auth();
     callback mode-changed();
     min-width: 0px;
     max-width: 520px;
@@ -242,7 +243,7 @@ export component LyricsSettings inherits Rectangle {
                 LyricCaption { text: I18n.tr("Джерело за замовчуванням"); }
                 ComboBox {
                     height: Tokens.metric-control-xl;
-                    model: [I18n.tr("Автоматично"), "Better Lyrics", "Dacubeking", "Unison", "LRCLIB", "YouTube", "KuGou"];
+                    model: [I18n.tr("Автоматично"), "Unison", "Binimum", "LRCLIB", "QQ Music", "KuGou"];
                     current-index <=> root.provider-index;
                     accessible-label: I18n.tr("Джерело за замовчуванням");
                     selected(value) => {
@@ -251,13 +252,6 @@ export component LyricsSettings inherits Rectangle {
                     }
                 }
                 LyricCaption { text: I18n.tr("Вибір джерела зберігається для кожної пісні."); }
-            }
-            LyricRow {
-                text: I18n.tr("Оновити доступ до слів");
-                detail: root.auth-status == "" ? "" : I18n.tr(root.auth-status);
-                icon: @image-url("../../assets/icons/RefreshCw.svg");
-                compact: root.minimal;
-                clicked => { root.request-auth(); }
             }
         }
         if root.advanced: LyricGroup {

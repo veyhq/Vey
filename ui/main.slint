@@ -18,10 +18,10 @@ import { LyricsSettings } from "lyrics/lyrics-settings.slint";
 import { LyricThemePreset } from "lyrics/lyric-theme-picker.slint";
 import { LyricAppearance } from "lyrics/lyric-appearance.slint";
 export { LyricThemePreset } from "lyrics/lyric-theme-picker.slint";
-import { BraccatoLyrics } from "lyrics/braccato-lyrics.slint";
+import { VeyLrcLyrics } from "lyrics/vey-lrc-lyrics.slint";
 import { NativeLyrics, LyricStyle } from "lyrics/native-lyrics.slint";
-import { BraccatoRow, LyricWord as BraccatoWord, LyricGlyph as BraccatoGlyph, InstrumentalFrames as BraccatoInstrumental } from "@braccato/lyrics.slint";
-export { BraccatoRow, LyricWord as BraccatoWord, LyricGlyph as BraccatoGlyph, InstrumentalFrames as BraccatoInstrumental } from "@braccato/lyrics.slint";
+import { VeyLrcRow, LyricWord as VeyLrcWord, LyricGlyph as VeyLrcGlyph, InstrumentalFrames as VeyLrcInstrumental } from "@vey-lrc/lyrics.slint";
+export { VeyLrcRow, VeyLrcWord, VeyLrcGlyph, VeyLrcInstrumental }
 import { Tokens } from "shared/tokens.slint";
 export { I18n } from "shared/i18n.slint";
 export { Motion } from "shared/motion.slint";
@@ -434,18 +434,17 @@ export component MainWindow inherits Window {
     in-out property <bool> lyrics-timed: true;
     in-out property <bool> lyrics-word-timed: true;
     in-out property <string> lyrics-credits;
-    in-out property <string> lyrics-document;
     in-out property <bool> native-lyrics: false;
-    in-out property <[BraccatoRow]> native-lyric-lines;
+    in-out property <[VeyLrcRow]> native-lyric-lines;
     in-out property <[float]> native-focus-values;
-    in-out property <[BraccatoRow]> native-render-lines;
+    in-out property <[VeyLrcRow]> native-render-lines;
     in-out property <int> native-render-start: 0;
     in-out property <int> native-preload-line: -1;
     in-out property <int> native-seek-revision: 0;
     in-out property <int> native-render-end: -1;
     in-out property <float> native-render-top: 0;
     in-out property <float> native-render-bottom: 0;
-    in-out property <BraccatoInstrumental> native-instrumental;
+    in-out property <VeyLrcInstrumental> native-instrumental;
     in-out property <int> native-active-line: -1;
     in-out property <float> native-scroll-position;
     in-out property <float> native-passive-progress;
@@ -455,15 +454,6 @@ export component MainWindow inherits Window {
     in-out property <float> native-content-y;
     in-out property <float> native-content-height;
     callback native-lyric-seek(int, int);
-    in-out property <bool> lyrics-web-ready;
-    in-out property <bool> lyrics-web-required;
-    // External renderers sit above Slint and cannot follow its paint order.
-    // Expose the viewport only once the player is the settled destination.
-    out property <bool> lyrics-surface-visible: root.player-page-ready && root.player-show-lyrics
-        && root.dialog == "" && !root.player-tools && !root.player-menu-open && !root.player-volume-open && !root.lyrics-auth-active && !root.navigation-capture
-        && root.lyric-lines.length > 0 && !root.native-lyrics;
-    in-out property <string> lyrics-renderer-error;
-    in-out property <int> lyrics-renderer-generation;
     out property <float> backdrop-x: 0;
     out property <float> backdrop-y: 0;
     out property <float> backdrop-width: root.width / 1px;
@@ -473,20 +463,7 @@ export component MainWindow inherits Window {
     out property <float> tools-y: (content.y + tools-panel.y) / 1px;
     out property <float> tools-width: tools-panel.width / 1px;
     out property <float> tools-height: tools-panel.height / 1px;
-    in-out property <float> lyrics-widget-x;
-    in-out property <float> lyrics-widget-y;
     in-out property <float> lyrics-widget-width;
-    in-out property <float> lyrics-widget-height;
-    in-out property <bool> lyrics-auth-active: false;
-    in-out property <bool> lyrics-auth-loading: false;
-    in-out property <float> lyrics-auth-x;
-    in-out property <float> lyrics-auth-y;
-    in-out property <float> lyrics-auth-width;
-    in-out property <float> lyrics-auth-height;
-    in-out property <float> lyrics-editor-x;
-    in-out property <float> lyrics-editor-y;
-    in-out property <float> lyrics-editor-width;
-    in-out property <float> lyrics-editor-height;
     in-out property <bool> lyrics-stage: false;
     in-out property <bool> lyrics-passive-scroll: false;
     callback lyric-mode-changed(bool,bool,bool);
@@ -499,9 +476,11 @@ export component MainWindow inherits Window {
     in-out property <string> lyrics-enrichment-status;
     in-out property <bool> lyrics-user-scrolling: false;
     in-out property <float> lyrics-scroll-ratio: 0.37;
-    in-out property <int> lyrics-lookahead-ms: 0;
+    // Initials mirror engine ScrollPolicy::default() (540/500) until the
+    // theme apply overwrites them; CSS theme keys remain the override.
+    in-out property <int> lyrics-lookahead-ms: 540;
     in-out property <int> lyrics-scroll-offset-ms: 0;
-    in-out property <int> lyrics-ending-threshold-ms: 0;
+    in-out property <int> lyrics-ending-threshold-ms: 500;
     in-out property <int> lyrics-scroll-duration-ms: 750;
     out property <int> lyrics-scroll-effective-ms: root.lyric-scroll-motion == "step" ? 0 : root.lyrics-scroll-duration-ms;
     out property <bool> ambient-motion-enabled: root.artwork-motion == "default" || root.artwork-motion == "parallax";
@@ -573,7 +552,7 @@ export component MainWindow inherits Window {
     in-out property <color> lyric-draft-active;
     in-out property <color> lyric-draft-inactive;
     in-out property <bool> lyric-draft-valid: true;
-    in-out property <[BraccatoRow]> lyric-preview-rows;
+    in-out property <[VeyLrcRow]> lyric-preview-rows;
     callback preview-lyric-style();
     callback adjust-lyric-style(string, float);
     callback adjust-player-color(string,color);
@@ -605,7 +584,6 @@ export component MainWindow inherits Window {
     callback import-lyric-font();
     in-out property <bool> lyric-font-import-supported: false;
     in-out property <string> lyrics-paste;
-    in-out property <string> jwt-status: I18n.tr("Потрібна перевірка");
     in-out property <bool> sidebar-collapsed;
     in-out property <bool> focus-player: false;
     in-out property <bool> expanded-player: false;
@@ -710,7 +688,11 @@ export component MainWindow inherits Window {
         return code == "en" ? "English" : code == "cs" ? "Čeština" : code == "pl" ? "Polski" : code == "de" ? "Deutsch" : code == "es" ? "Español" : code == "fr" ? "Français" : code == "ja" ? "日本語" : "Українська";
     }
     pure function clock(seconds: float) -> string {
-        return floor(max(0, seconds) / 60) + ":" + (Math.mod(floor(max(0, seconds)), 60) < 10 ? "0" : "") + Math.mod(floor(max(0, seconds)), 60);
+        let total = floor(max(0, seconds));
+        let hours = floor(total / 3600);
+        let minutes = floor(Math.mod(total, 3600) / 60);
+        let secs = Math.mod(total, 60);
+        return (hours > 0 ? hours + ":" : "") + (hours > 0 && minutes < 10 ? "0" : "") + minutes + ":" + (secs < 10 ? "0" : "") + secs;
     }
 
     private property <length> mobile-nav-height: root.keyboard-visible ? 0px : root.compact-height ? 44px : 52px;
@@ -869,9 +851,6 @@ export component MainWindow inherits Window {
     callback backup();
     callback restore();
     callback open-login();
-    callback open-challenge();
-    callback submit-auth(string);
-    private property <string> auth-token;
     changed dialog => {
         // Dialogs take focus when they open; hand it back to the Back handler when
         // they close so Android Back keeps navigating instead of finishing the app.
@@ -884,7 +863,6 @@ export component MainWindow inherits Window {
             root.preview-lyric-style();
             root.lyric-preview-pending = false;
         }
-        if root.dialog != "auth" { root.auth-token = ""; }
         if root.dialog != "create" && root.dialog != "add" && root.dialog != "bulk-add" { root.adding-to-new-playlist = false; }
         if root.dialog != "create" { root.bulk-adding-to-new-playlist = false; }
         if root.dialog != "track-actions" && root.dialog != "add" && root.dialog != "create" { root.library-action-index = -1; root.library-action-reorderable = false; root.track-action-route = ""; root.track-action-from-queue = false; }
@@ -1185,7 +1163,7 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     padding-left: 12px; padding-right: 12px; spacing: 10px;
                     if root.settings-section != "": Action { icon: @image-url("../assets/icons/ChevronLeft.svg"); label: I18n.tr("Назад до налаштувань"); comfortable: true; clicked => { root.open-settings(""); } }
-                    Text { text: root.settings-name(root.settings-section); color: Tokens.ink-100; font-size: root.mobile ? 1.7143rem : 2.1429rem; font-weight: 700; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                    Text { text: root.settings-name(root.settings-section); color: Tokens.ink-100; font-size: root.mobile ? 1.7143rem : 2.1429rem; font-weight: 700; min-width: 0px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
                 }
             }
             if page-layer.route == "home": home-scroll := ScrollView {
@@ -1200,8 +1178,8 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         height: root.mobile ? 52px : 58px;
                         VerticalLayout {
-                            alignment: center; spacing: 4px; horizontal-stretch: 1;
-                            Text { text: I18n.tr("Головна"); color: Tokens.ink-100; font-size: root.mobile ? 1.5714rem : 2rem; font-weight: 700; overflow: elide; }
+                            alignment: center; spacing: 4px; horizontal-stretch: 1; min-width: 0px;
+                            Text { text: I18n.tr("Головна"); color: Tokens.ink-100; font-size: root.mobile ? 1.5714rem : 2rem; font-weight: 700; min-width: 0px; overflow: elide; }
                         }
                         if root.mobile || root.tablet: Action { icon: @image-url("../assets/icons/Palette.svg"); label: I18n.tr("Макет головної"); comfortable: true; clicked => {root.dialog = "home-layout";} }
                         if root.mobile || root.tablet: Action { icon: @image-url("../assets/icons/Download.svg"); label: I18n.tr("Імпорт плейліста"); comfortable: true; clicked => {root.dialog = "music-import";} }
@@ -1299,6 +1277,7 @@ export component MainWindow inherits Window {
                         font-size: root.mobile ? (page-layer.route == "search" ? 1.5714rem : root.width < 360px ? 1.4286rem : 1.7143rem) : page-layer.route == "home" ? 1.7143rem : 2.1429rem;
                         font-weight: 700;
                         horizontal-stretch: 1;
+                        min-width: 0px;
                         vertical-alignment: center;
                         overflow: elide;
                     }
@@ -1387,8 +1366,8 @@ export component MainWindow inherits Window {
                                 Image { source: root.catalog-art; width: 100%; height: 100%; image-fit: cover; }
                             }
                             VerticalLayout {
-                                horizontal-stretch: 1; alignment: center; spacing: root.mobile ? 6px : 10px;
-                                Text { text: I18n.tr("Альбом"); color: Tokens.brand-300; font-size: 0.7857rem; font-weight: 700; letter-spacing: 0.8px; }
+                                horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: root.mobile ? 6px : 10px;
+                                Text { text: I18n.tr("Альбом"); color: Tokens.brand-300; font-size: 0.7857rem; font-weight: 700; letter-spacing: 0.8px; overflow: elide; }
                                 Text { text: root.catalog-title; color: Tokens.ink-100; font-size: root.mobile ? 1.4286rem : 2.1429rem; font-weight: 700; overflow: elide; }
                                 Text { text: (root.catalog-subtitle != "" ? root.catalog-subtitle + " · " : "") + I18n.np(root.catalog-track-count, "композиція", "композиції", "композицій"); color: Tokens.ink-300; font-size: 0.9286rem; overflow: elide; }
                                 if !root.mobile: HorizontalLayout {
@@ -1402,7 +1381,7 @@ export component MainWindow inherits Window {
                         if root.mobile: HorizontalLayout {
                             spacing: 8px;
                             Action { text: I18n.tr("Відтворити все"); icon: @image-url("../assets/icons/Play.svg"); comfortable: true; primary: true; wide: true; enabled: root.catalog-track-count > 0; clicked => { root.library-collection-action("play"); } }
-                            Action { text: ""; icon: @image-url("../assets/icons/Shuffle.svg"); comfortable: true; outlined: true; enabled: root.catalog-track-count > 0; clicked => { root.library-collection-action("shuffle"); } }
+                            Action { text: ""; label: I18n.tr("Перемішати"); icon: @image-url("../assets/icons/Shuffle.svg"); comfortable: true; outlined: true; enabled: root.catalog-track-count > 0; clicked => { root.library-collection-action("shuffle"); } }
                             Action { text: ""; label: I18n.tr("Додати добірку до черги"); icon: @image-url("../assets/icons/ListMusic.svg"); comfortable: true; outlined: true; enabled: root.catalog-track-count > 0; clicked => { root.library-collection-action("queue"); } }
                         }
                     }
@@ -1483,7 +1462,7 @@ export component MainWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 8px; padding-left: 12px; padding-right: 12px; padding-bottom: 10px;
-                                    Action { text: root.mobile ? I18n.tr("Завантажити") : I18n.tr("Завантажити аватар"); comfortable: true; wide: true; outlined: true; enabled: !root.account-busy; clicked => { root.account-command("upload-avatar"); } }
+                                    Action { text: root.mobile ? I18n.tr("Вивантажити") : I18n.tr("Завантажити аватар"); comfortable: true; wide: true; outlined: true; enabled: !root.account-busy; clicked => { root.account-command("upload-avatar"); } }
                                     Action { text: root.mobile ? I18n.tr("Видалити") : I18n.tr("Видалити аватар"); comfortable: true; wide: true; danger: true; enabled: !root.account-busy; clicked => { root.account-command("delete-avatar"); } }
                                 }
                                 VerticalLayout {
@@ -1596,7 +1575,7 @@ export component MainWindow inherits Window {
                                     clicked => { root.account-command("download"); }
                                 }
                                 if root.account-busy: SettingsRow {
-                                    text: I18n.tr("Скасувати завантаження");
+                                    text: I18n.tr("Скасувати передачу");
                                     icon: @image-url("../assets/icons/X.svg");
                                     chevron: false;
                                     clicked => { root.account-command("cancel"); }
@@ -1837,12 +1816,10 @@ export component MainWindow inherits Window {
                             language <=> root.lyrics-translation-language;
                             secondary-gap <=> root.lyrics-secondary-gap;
                             status: root.lyrics-enrichment-status;
-                            auth-status: root.jwt-status;
                             reduced-motion <=> root.lyrics-reduced-motion;
                             stage <=> root.lyrics-stage;
                             passive <=> root.lyrics-passive-scroll;
                             appearance => { root.dialog = "lyric-style"; }
-                            request-auth => { root.open-challenge(); }
                             provider-changed(value) => { root.provider-changed(value); }
                             display-changed => { root.preferences-changed(); }
                             mode-changed => { root.lyric-mode-changed(root.lyrics-stage, root.lyrics-reduced-motion, root.lyrics-passive-scroll); }
@@ -1938,23 +1915,8 @@ export component MainWindow inherits Window {
                                 icon: @image-url("../assets/icons/Music2.svg");
                                 accent: true;
                                 chevron: false;
+                                divider: false;
                                 clicked => { root.open-login(); }
-                            }
-                            HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; padding-bottom: 8px;
-                                Text { text: I18n.tr(root.jwt-status); color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap; }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Оновити доступ до слів");
-                                icon: @image-url("../assets/icons/RefreshCw.svg");
-                                chevron: false;
-                                clicked => { root.open-challenge(); }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Вставити токен");
-                                icon: @image-url("../assets/icons/Key.svg");
-                                chevron: false;
-                                clicked => { root.dialog = "auth"; }
                             }
                             SectionLabel { text: I18n.tr("Ваші дані"); }
                             SettingsRow {
@@ -2006,7 +1968,7 @@ export component MainWindow inherits Window {
                             }
                             HorizontalLayout {
                                 padding: 12px;
-                                Text { text: "Rust · Slint · Braccato"; color: Tokens.ink-300; font-size: 0.8571rem; }
+                                Text { text: "Rust · Slint · Vey LRC"; color: Tokens.ink-300; font-size: 0.8571rem; }
                             }
                         }
                         }
@@ -2093,9 +2055,11 @@ export component MainWindow inherits Window {
                             font-weight: 700;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
+                            min-width: 0px;
+                            overflow: elide;
                         }
-                        Action { text: I18n.tr("Відтворити все"); icon: @image-url("../assets/icons/Play.svg"); outlined: true; clicked => { root.select-track(0); } }
-                        if page-layer.route == "queue" && page-layer.page-tracks.length > 0: Action { text: I18n.tr("Очистити чергу"); icon: @image-url("../assets/icons/X.svg"); outlined: true; clicked => { root.clear-queue(); } }
+                        Action { text: root.width < 480px ? "" : I18n.tr("Відтворити все"); label: I18n.tr("Відтворити все"); icon: @image-url("../assets/icons/Play.svg"); outlined: true; clicked => { root.select-track(0); } }
+                        if page-layer.route == "queue" && page-layer.page-tracks.length > 0: Action { text: root.width < 480px ? "" : I18n.tr("Очистити чергу"); label: I18n.tr("Очистити чергу"); icon: @image-url("../assets/icons/X.svg"); outlined: true; clicked => { root.clear-queue(); } }
                     }
 
                     if page-layer.route == "playlist" && root.mobile: HorizontalLayout {
@@ -2138,14 +2102,14 @@ export component MainWindow inherits Window {
                             Image { source: @image-url("../assets/icons/FolderPlus.svg"); width: 16px; height: 16px; colorize: Tokens.ink-300; }
                             Text {
                                 text: root.library-scanning ? I18n.tr("Сканування музики…") : I18n.tr(root.library-source-status);
-                                color: Tokens.ink-300; font-size: 0.8571rem; vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                                color: Tokens.ink-300; font-size: 0.8571rem; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide;
                             }
                             Action { icon: @image-url("../assets/icons/Settings.svg"); label: I18n.tr("Джерела музики"); comfortable: root.mobile; clicked => { root.open-settings("library"); } }
                         }
                         HorizontalLayout { height: root.mobile ? 44px : 40px; spacing: 8px;
                             // The Downloads tab is filtered, so its count is the filtered
                             // row count, not the whole-library total.
-                            Text { text: root.library-category-index == 0 || root.library-category-index == 4 ? (root.library-selected-count > 0 ? I18n.np(root.library-selected-count, "вибрана композиція", "вибрані композиції", "вибраних композицій") + (root.mobile ? "" : " · " + I18n.np(root.library-category-index == 4 ? page-layer.page-tracks.length : root.library-total-count, "композиція у бібліотеці", "композиції у бібліотеці", "композицій у бібліотеці")) : I18n.np(root.library-category-index == 4 ? page-layer.page-tracks.length : root.library-total-count, "композиція у бібліотеці", "композиції у бібліотеці", "композицій у бібліотеці")) : (root.library-collections-loading && root.library-collections.length == 0 ? "" : I18n.np(root.library-collections.length, "добірка", "добірки", "добірок")); color: Tokens.ink-300; font-size: 0.8571rem; vertical-alignment: center; horizontal-stretch: 1; }
+                            Text { text: root.library-category-index == 0 || root.library-category-index == 4 ? (root.library-selected-count > 0 ? I18n.np(root.library-selected-count, "вибрана композиція", "вибрані композиції", "вибраних композицій") + (root.mobile ? "" : " · " + I18n.np(root.library-category-index == 4 ? page-layer.page-tracks.length : root.library-total-count, "композиція у бібліотеці", "композиції у бібліотеці", "композицій у бібліотеці")) : I18n.np(root.library-category-index == 4 ? page-layer.page-tracks.length : root.library-total-count, "композиція у бібліотеці", "композиції у бібліотеці", "композицій у бібліотеці")) : (root.library-collections-loading && root.library-collections.length == 0 ? "" : I18n.np(root.library-collections.length, "добірка", "добірки", "добірок")); color: Tokens.ink-300; font-size: 0.8571rem; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
                             if root.mobile && (root.library-category-index == 0 || root.library-category-index == 4) && page-layer.page-tracks.length > 0: Action {
                                 icon: @image-url("../assets/icons/Play.svg"); label: I18n.tr("Відтворити все"); comfortable: true;
                                 clicked => { root.select-track(0); }
@@ -2253,9 +2217,28 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    if page-layer.route == "home" && !root.mobile: HorizontalLayout {
+                    if page-layer.route == "home" && !root.mobile && root.width < 600px: VerticalLayout {
+                        spacing: 0px;
+                        for idx in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: Rectangle {
+                            visible: idx < page-layer.page-tracks.length;
+                            height: self.visible ? 68px : 0px;
+                            property <TrackRow> song: page-layer.page-tracks[idx];
+                            SongRow {
+                                x: 0px; y: 0px; width: 100%; height: 64px;
+                                title: parent.song.title; artist: parent.song.artist; album: parent.song.album;
+                                art: parent.song.art; downloaded: parent.song.downloaded;
+                                current: parent.song.path == root.current-track-key;
+                                mobile: true; actions: false; filled: true;
+                                activated => { root.select-track(idx); }
+                                mark-clicked => { root.status = I18n.tr("Доступно локально"); }
+                            }
+                        }
+                    }
+
+                    if page-layer.route == "home" && !root.mobile && root.width >= 600px: HorizontalLayout {
                         spacing: 20px;
                         for col in [0, 1, 2]: VerticalLayout {
+                            min-width: 0px; horizontal-stretch: 1;
                             spacing: 4px;
                             for ri in [0, 1, 2, 3]: tile := SongRow {
                                 visible: col * 4 + ri < page-layer.page-tracks.length;
@@ -2349,7 +2332,7 @@ export component MainWindow inherits Window {
                         VerticalLayout {
                             vertical-stretch: 1; min-width: 0px; spacing: 8px;
                             HorizontalLayout { height: 40px; spacing: 12px;
-                                Text { text: I18n.np(page-layer.page-tracks.length, "композиція", "композиції", "композицій"); color: Tokens.ink-100; font-size: 1.1429rem; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: I18n.np(page-layer.page-tracks.length, "композиція", "композиції", "композицій"); color: Tokens.ink-100; font-size: 1.1429rem; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
                             }
                             if page-layer.page-tracks.length == 0: Rectangle { vertical-stretch: 1; VerticalLayout { alignment: center; Text { text: I18n.tr("У плейлисті ще немає композицій"); color: Tokens.ink-200; horizontal-alignment: center; } } }
                             if page-layer.page-tracks.length > 0: ListView {
@@ -2929,24 +2912,12 @@ export component MainWindow inherits Window {
                     }
 
                     // Active Tab: Synchronized Karaoke / Line-by-Line Lyrics Stage
-                    if root.player-show-lyrics && root.lyric-lines.length > 0 && !root.native-lyrics: BraccatoLyrics {
+                    if root.player-show-lyrics && root.lyric-lines.length > 0 && !root.native-lyrics: VeyLrcLyrics {
                         vertical-stretch: 1;
                         lyric-lines: root.lyric-lines;
-                        external-view: root.lyrics-web-required || root.lyrics-web-ready;
-                        waiting: root.lyrics-web-required && !root.lyrics-web-ready;
-                        load-error: root.lyrics-renderer-error;
-                        retry => { root.lyrics-renderer-generation += 1; }
-                        widget-geometry(x,y,width,height) => {
-                            // The embedded viewport stays fixed; its content receives
-                            // the same visual translation through the host bridge.
-                            root.lyrics-widget-x=round((x - player-stage.x / 1px) * 1000) / 1000;
-                            root.lyrics-widget-y=round((y - player-stage.y / 1px) * 1000) / 1000;
-                            root.lyrics-widget-width=width; root.lyrics-widget-height=height;
-                        }
                         lyrics-timed: root.lyrics-timed;
                         word-timed: root.lyrics-word-timed;
                         active-lyric-index: root.active-lyric-index;
-                        lyrics-position: root.lyrics-position;
                         lyrics-offset: root.lyrics-offset + root.lyrics-effective-offset-ms;
                         mobile: root.mobile;
                         lyric-size: root.lyric-size-effective;
@@ -2969,6 +2940,7 @@ export component MainWindow inherits Window {
                     }
 
                     if root.player-show-lyrics && root.lyric-lines.length > 0 && root.native-lyrics: NativeLyrics {
+                        horizontal-stretch: 1;
                         vertical-stretch: 1;
                         lines: root.native-lyric-lines;
                         focus-values: root.native-focus-values;
@@ -3050,8 +3022,8 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 8px; alignment: center;
                                 SeekBar { horizontal-stretch: 1; position: root.position; duration: root.duration; accent: true; seek(value) => { root.seek-to(round(value * 1000)); } }
-                                Text { text: root.clock(root.position); color: Tokens.ink-300; font-size: 0.7143rem; font-weight: 600; width: 34px; }
-                                Text { text: "-" + root.clock(max(0, root.duration - root.position)); color: Tokens.ink-300; font-size: 0.7143rem; font-weight: 600; width: 40px; horizontal-alignment: right; }
+                                Text { text: root.clock(root.position); color: Tokens.ink-300; font-size: 0.7143rem; font-weight: 600; width: root.duration >= 3600 ? 48px : 34px; }
+                                Text { text: "-" + root.clock(max(0, root.duration - root.position)); color: Tokens.ink-300; font-size: 0.7143rem; font-weight: 600; width: root.duration >= 3600 ? 56px : 40px; horizontal-alignment: right; }
                             }
                         }
                         if !root.compact-height && root.player-cover-visible: VerticalLayout {
@@ -3124,28 +3096,10 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    // Keep errors visible; show the manual time offset only with lyric tools open.
+                    // Show the manual time offset only with lyric tools open.
                     if root.player-show-lyrics: HorizontalLayout {
-                        height: root.lyrics-renderer-error != "" || (root.player-tools && root.lyrics-offset != 0) ? 28px : 0px;
+                        height: root.player-tools && root.lyrics-offset != 0 ? 28px : 0px;
                         spacing: 10px;
-                        if root.lyrics-renderer-error != "": Rectangle {
-                            height: 26px;
-                            border-radius: 13px;
-                            background: transparent;
-                            border-width: 0px;
-                            border-color: #ffffff14;
-                            HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; spacing: 8px;
-                                Text {
-                                    text: I18n.tr(root.lyrics-renderer-error);
-                                    color: Tokens.ink-200;
-                                    font-size: 0.7857rem;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                            }
-                        }
                         Rectangle { horizontal-stretch: 1; }
                         if root.player-tools && root.lyrics-offset != 0: Rectangle {
                             height: 26px;
@@ -3163,38 +3117,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    }
-                    if root.lyrics-auth-active && root.player-show-lyrics: Rectangle {
-                        x: root.mobile ? 0px : 12px;
-                        y: root.mobile ? (root.compact-height ? 110px : 206px) : 68px;
-                        width: max(1px, parent.width - (root.mobile ? 0px : 24px));
-                        height: max(1px, parent.height - (root.mobile ? (root.compact-height ? 110px : 206px) : 92px));
-                        background: #08080c;
-                        clip: true;
-                        property <float> host-x: self.absolute-position.x / 1px;
-                        property <float> host-y: self.absolute-position.y / 1px;
-                        Timer {
-                            interval: 16ms;
-                            running: root.lyrics-auth-active;
-                            triggered => {
-                                root.lyrics-auth-x = parent.host-x;
-                                root.lyrics-auth-y = parent.host-y;
-                                root.lyrics-auth-width = parent.width / 1px;
-                                root.lyrics-auth-height = parent.height / 1px;
-                            }
-                        }
-                        if root.lyrics-auth-loading: VerticalLayout {
-                            alignment: center; spacing: 12px;
-                            Rectangle {
-                                width: 28px; height: 28px; border-radius: 14px;
-                                background: Tokens.brand-300.with-alpha(0.28);
-                            }
-                            Text {
-                                text: I18n.tr("Завантажуємо перевірку доступу…");
-                                color: Tokens.ink-200; font-size: 0.9286rem;
-                                horizontal-alignment: center;
-                            }
-                        }
                     }
                 }
             }
@@ -3249,7 +3171,7 @@ export component MainWindow inherits Window {
                 y: (root.camera-end-y - root.camera-y) * content.height;
             }
         }
-        // Keep the tools and the external lyric surface in separate bounds.
+        // Keep the tools in their own bounds above the lyrics stage.
         tools-panel := Rectangle {
             visible: root.player-tools && root.player-page-ready && root.dialog == "";
             x: parent.width - self.width;
@@ -3280,14 +3202,12 @@ export component MainWindow inherits Window {
                     show-title: false;
                     minimal: true;
                     appearance => {root.dialog="lyric-style";}
-                    request-auth => { root.open-challenge(); }
                     provider <=> root.lyrics-provider;
                     romanization <=> root.lyrics-romanization;
                     translation <=> root.lyrics-translation;
                     secondary-gap <=> root.lyrics-secondary-gap;
                     language <=> root.lyrics-translation-language;
                     status: root.lyrics-enrichment-status;
-                    auth-status: root.jwt-status;
                     reduced-motion <=> root.lyrics-reduced-motion;
                     stage <=> root.lyrics-stage;
                     passive <=> root.lyrics-passive-scroll;
@@ -3406,7 +3326,7 @@ export component MainWindow inherits Window {
                 Rectangle {
                     x: 0px; y: 0px;
                     height: 100%;
-                    width: root.duration > 0 ? parent.width * clamp(root.position / root.duration, 0, 1) : 0px;
+                    width: root.duration > 0 ? parent.width * clamp((prog-focus.scrubbing ? prog-focus.preview-position : root.position) / root.duration, 0, 1) : 0px;
                     background: Tokens.brand-500;
                     border-radius: 2px;
                 }
@@ -3416,6 +3336,15 @@ export component MainWindow inherits Window {
             prog-focus := FocusScope {
                 x: 0px; y: 0px; width: 100%; height: 100%;
                 focus-on-click: false;
+                // Scrubbing shows a local preview and seeks once on release,
+                // mirroring SeekBar, instead of thrashing the backend on moved.
+                private property <bool> scrubbing: false;
+                private property <float> preview-position: 0;
+                function preview-at(mouse-x: length) {
+                    if root.duration > 0 {
+                        self.preview-position = clamp(mouse-x / max(1px, self.width), 0, 1) * root.duration;
+                    }
+                }
                 key-pressed(event) => {
                     if root.duration > 0 {
                         if event.text == Key.LeftArrow || event.text == Key.DownArrow {
@@ -3439,7 +3368,7 @@ export component MainWindow inherits Window {
                 }
                 accessible-role: slider;
                 accessible-label: I18n.tr("Позиція відтворення");
-                accessible-value: root.position;
+                accessible-value: self.scrubbing ? self.preview-position : root.position;
                 accessible-value-minimum: 0;
                 accessible-value-maximum: root.duration;
                 accessible-value-step: 5;
@@ -3447,21 +3376,26 @@ export component MainWindow inherits Window {
                 accessible-action-decrement => { if root.duration > 0 { root.seek-to(round(max(0, root.position - 5) * 1000)); } }
                 prog-touch := TouchArea {
                     mouse-cursor: pointer;
-                    moved => {
-                        if self.pressed && root.duration > 0 {
-                            root.seek-to(round(clamp(self.mouse-x / self.width, 0, 1) * root.duration * 1000));
+                    pointer-event(event) => {
+                        if event.kind == PointerEventKind.cancel { prog-focus.scrubbing = false; return; }
+                        if event.button != PointerEventButton.left { return; }
+                        if event.kind == PointerEventKind.down && root.duration > 0 {
+                            prog-focus.focus();
+                            prog-focus.preview-at(self.mouse-x);
+                            prog-focus.scrubbing = true;
+                        }
+                        if event.kind == PointerEventKind.up && prog-focus.scrubbing {
+                            prog-focus.preview-at(self.mouse-x);
+                            prog-focus.scrubbing = false;
+                            if root.duration > 0 { root.seek-to(round(prog-focus.preview-position * 1000)); }
                         }
                     }
-                    clicked => {
-                        if root.duration > 0 {
-                            root.seek-to(round(clamp(self.mouse-x / self.width, 0, 1) * root.duration * 1000));
-                        }
-                    }
+                    moved => { if prog-focus.scrubbing { prog-focus.preview-at(self.mouse-x); } }
                 }
                 Gloss { x: 0px; y: 0px; width: 100%; height: 100%; border-radius: 2px; hovered: false; focused: false; pressed: prog-touch.pressed; light-base: false; }
                 if prog-focus.has-focus: Rectangle {
                     x: 0px; y: (parent.height - 14px) / 2; width: 100%; height: 14px;
-                    border-radius: 7px; border-width: 1px; border-color: Tokens.focus-ring; background: transparent;
+                    border-radius: 7px; border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
                 }
             }
         }
@@ -3599,7 +3533,7 @@ export component MainWindow inherits Window {
                         padding-bottom: root.mobile ? 8px : 12px;
                         spacing: root.mobile ? 12px : 16px;
                 Text {
-                    text: root.dialog == "connections" ? I18n.tr("Підключені акаунти") : root.dialog == "home-layout" ? I18n.tr("Макет головної") : root.dialog == "music-import" ? I18n.tr("Імпорт плейліста") : root.dialog == "lyric-style" ? I18n.tr("Вигляд слів") : root.dialog == "auth" ? I18n.tr("Доступ до слів пісень") : root.dialog == "paste" ? I18n.tr("Вставити слова пісні") :
+                    text: root.dialog == "connections" ? I18n.tr("Підключені акаунти") : root.dialog == "home-layout" ? I18n.tr("Макет головної") : root.dialog == "music-import" ? I18n.tr("Імпорт плейліста") : root.dialog == "lyric-style" ? I18n.tr("Вигляд слів") : root.dialog == "paste" ? I18n.tr("Вставити слова пісні") :
                           root.dialog == "add" ? I18n.tr("Додати до плейлиста") :
                           root.dialog == "bulk-add" ? I18n.tr("Додати вибране до плейлиста") :
                           root.dialog == "rename-playlist" ? I18n.tr("Перейменувати плейлист") :
@@ -3678,47 +3612,15 @@ export component MainWindow inherits Window {
                         root.dialog = "";
                     }
                 }
-                if root.dialog == "auth": LineEdit {
-                    text <=> root.auth-token;
-                    input-type: password;
-                    placeholder-text: I18n.tr("JWT або Turnstile token");
-                }
-                if root.dialog == "paste": lyrics-edit-viewport := Rectangle {
+                if root.dialog == "paste": Rectangle {
                     vertical-stretch: 1;
                     min-height: root.mobile ? 80px : 200px;
-                    out property <float> widget-x: self.absolute-position.x / 1px;
-                    out property <float> widget-y: self.absolute-position.y / 1px;
-                    changed widget-x => {root.lyrics-editor-x=self.widget-x;}
-                    changed widget-y => {root.lyrics-editor-y=self.widget-y;}
-                    changed width => {root.lyrics-editor-width=self.width / 1px;}
-                    changed height => {root.lyrics-editor-height=self.height / 1px;}
-                    // The changed handlers above cover steady state; the timer only
-                    // needs a bounded warm-up so the host learns the editor bounds
-                    // even if the first layout frame is not reported.
-                    private property <int> editor-warmup: 0;
-                    Timer {
-                        interval: 50ms; running: editor-warmup < 20;
-                        triggered => {
-                            root.lyrics-editor-x=lyrics-edit-viewport.widget-x;
-                            root.lyrics-editor-y=lyrics-edit-viewport.widget-y;
-                            root.lyrics-editor-width=lyrics-edit-viewport.width / 1px;
-                            root.lyrics-editor-height=lyrics-edit-viewport.height / 1px;
-                            editor-warmup += 1;
-                        }
-                    }
-                    // The sheet and the editor shared one surface colour, so the
-                    // whole paste body read as an empty grey void. TextEdit carries
-                    // no fill of its own here, so the surface lives on this wrapper.
-                    Rectangle {
-                        x: 0px; y: 0px; width: 100%; height: 100%;
-                        background: Tokens.neutral-150;
-                        border-radius: 12px;
-                        TextEdit {
-                            x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px;
-                            text <=> root.lyrics-paste;
-                            visible: root.dialog != "paste" || !root.lyrics-web-ready;
-                            font-size: 1rem;
-                        }
+                    background: Tokens.neutral-150;
+                    border-radius: 12px;
+                    TextEdit {
+                        x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px;
+                        text <=> root.lyrics-paste;
+                        font-size: 1rem;
                     }
                 }
                 if root.dialog == "match": VerticalLayout {
@@ -3822,8 +3724,7 @@ export component MainWindow inherits Window {
                         wide: true;
                         primary: true;
                         clicked => {
-                            if root.dialog == "auth" { root.submit-auth(root.auth-token); root.auth-token = ""; }
-                            else if root.dialog == "match" { root.apply-tags(root.match-title, root.match-artist, root.match-album); }
+                            if root.dialog == "match" { root.apply-tags(root.match-title, root.match-artist, root.match-album); }
                             else if root.dialog == "source" { root.add-path(root.source-kind, root.new-name); root.new-name = ""; }
                             else if root.dialog == "rename-playlist" { root.rename-playlist(root.new-name); root.new-name = ""; }
                             else if root.dialog == "paste" { root.import-lyrics(root.lyrics-paste); }
@@ -3843,8 +3744,7 @@ export component MainWindow inherits Window {
                         comfortable: true;
                         primary: true;
                         clicked => {
-                            if root.dialog == "auth" { root.submit-auth(root.auth-token); root.auth-token = ""; }
-                            else if root.dialog == "match" { root.apply-tags(root.match-title, root.match-artist, root.match-album); }
+                            if root.dialog == "match" { root.apply-tags(root.match-title, root.match-artist, root.match-album); }
                             else if root.dialog == "source" { root.add-path(root.source-kind, root.new-name); root.new-name = ""; }
                             else if root.dialog == "rename-playlist" { root.rename-playlist(root.new-name); root.new-name = ""; }
                             else if root.dialog == "paste" { root.import-lyrics(root.lyrics-paste); }

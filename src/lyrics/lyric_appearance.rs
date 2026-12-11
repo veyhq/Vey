@@ -1,5 +1,5 @@
 //! Draft-only appearance editing. Preview work never changes the song or store.
-use crate::{themes, BraccatoRow, BraccatoWord, MainWindow};
+use crate::{themes, MainWindow, VeyLrcRow, VeyLrcWord};
 #[cfg(not(target_arch = "wasm32"))]
 use slint::Model;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -122,7 +122,7 @@ pub fn preview(w: &MainWindow) {
             let parts = ["Feel\u{a0}", "music"]
                 .iter()
                 .enumerate()
-                .map(|(i, text)| BraccatoWord {
+                .map(|(i, text)| VeyLrcWord {
                     text: (*text).into(),
                     start_ms: i as f32 * 1800.,
                     duration_ms: 1800.,
@@ -140,7 +140,7 @@ pub fn preview(w: &MainWindow) {
             );
             let next_family = sample_family(&next, &t.appearance.family);
             w.set_lyric_preview_rows(model(vec![
-                BraccatoRow {
+                VeyLrcRow {
                     text: "Feel music".into(),
                     rendered: true,
                     active: true,
@@ -151,7 +151,7 @@ pub fn preview(w: &MainWindow) {
                     source_index: 0,
                     ..Default::default()
                 },
-                BraccatoRow {
+                VeyLrcRow {
                     text: next.into(),
                     rendered: true,
                     start_ms: 5000.,
@@ -267,7 +267,7 @@ fn install_paint(w: &MainWindow) {
     let weak = w.as_weak();
     let mut paint = crate::native_lyric_paint::WordPaint::default();
     let mut focus = crate::native_lyric_focus::FocusPaint::default();
-    let mut previous = ModelRc::<BraccatoRow>::default();
+    let mut previous = ModelRc::<VeyLrcRow>::default();
     let mut prepared = [false; 2];
     w.on_lyric_preview_paint(move || {
         let Some(w) = weak.upgrade() else {

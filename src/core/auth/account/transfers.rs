@@ -106,32 +106,40 @@ impl SessionWriter {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) async fn upload_file(s: &Session, path: String) -> Result<Output, String> {
-    use std::io::Read;
-    let mut file =
-        std::fs::File::open(&path).map_err(|_| "Не вдалося відкрити аудіофайл".to_string())?;
-    let meta = file.metadata().map_err(|e| e.to_string())?;
-    if !meta.is_file() || meta.len() == 0 || meta.len() > 512 * 1024 * 1024 {
-        return Err("Потрібен аудіофайл розміром до 512 MiB".into());
-    }
-    TRANSFER_DONE.store(0, std::sync::atomic::Ordering::Relaxed);
-    TRANSFER_TOTAL.store(meta.len() as usize, std::sync::atomic::Ordering::Relaxed);
-    let name = std::path::Path::new(&path)
-        .file_name()
-        .and_then(|v| v.to_str())
-        .ok_or("Некоректне ім’я файлу")?;
-    let fingerprint = fingerprint(&path);
+    let api = base(&s.api)?;
+    let read_path = path.clone();
+    let (file, len, name, fingerprint) = tokio::task::spawn_blocking(move || {
+        let file = std::fs::File::open(&read_path)
+            .map_err(|_| "Не вдалося відкрити аудіофайл".to_string())?;
+        let meta = file.metadata().map_err(|e| e.to_string())?;
+        if !meta.is_file() || meta.len() == 0 || meta.len() > 512 * 1024 * 1024 {
+            return Err("Потрібен аудіофайл розміром до 512 MiB".into());
+        }
+        let name = std::path::Path::new(&read_path)
+            .file_name()
+            .and_then(|v| v.to_str())
+            .ok_or("Некоректне ім’я файлу")?
+            .to_string();
+        let fingerprint = fingerprint(&read_path);
+        Ok::<_, String>((file, meta.len(), name, fingerprint))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     if s.uploaded.contains(&fingerprint) {
         return Err("Цю версію файлу вже збережено у хмарі".into());
     }
-    let start = request(
-        s,
-        "uploads",
-        "POST",
-        Some(json!({"name":name,"size":meta.len()})),
-    )
-    .await?;
+    TRANSFER_DONE.store(0, std::sync::atomic::Ordering::Relaxed);
+    TRANSFER_TOTAL.store(len as usize, std::sync::atomic::Ordering::Relaxed);
+    let start = request(s, "uploads", "POST", Some(json!({"name":name,"size":len}))).await?;
     let id = start["id"]
         .as_str()
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 128
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
         .ok_or("Відсутній ID завантаження")?
         .to_string();
     let part_size = start["part_size"]
@@ -144,18 +152,26 @@ pub(super) async fn upload_file(s: &Session, path: String) -> Result<Output, Str
         .build()
         .map_err(|e| e.to_string())?;
     let result = async {
-        let mut remaining = meta.len();
+        let mut file = file;
+        let mut remaining = len;
         let mut part = 1;
         while remaining > 0 {
             if CANCEL_UPLOAD.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err("Завантаження скасовано".to_string());
             }
             let count = remaining.min(part_size as u64) as usize;
-            let mut buffer = vec![0u8; count];
-            file.read_exact(&mut buffer)
-                .map_err(|_| "Читання аудіо перервано".to_string())?;
+            let (next_file, buffer) = tokio::task::spawn_blocking(move || {
+                use std::io::Read;
+                let mut buffer = vec![0u8; count];
+                file.read_exact(&mut buffer)
+                    .map_err(|_| "Читання аудіо перервано".to_string())?;
+                Ok::<_, String>((file, buffer))
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            file = next_file;
             let response = client
-                .put(format!("{}/vey/uploads/{id}/parts/{part}", s.api))
+                .put(format!("{api}/vey/uploads/{id}/parts/{part}"))
                 .bearer_auth(&s.token)
                 .header("Content-Type", "application/octet-stream")
                 .body(buffer)
@@ -167,7 +183,7 @@ pub(super) async fn upload_file(s: &Session, path: String) -> Result<Output, Str
             }
             remaining -= count as u64;
             TRANSFER_DONE.store(
-                (meta.len() - remaining) as usize,
+                (len - remaining) as usize,
                 std::sync::atomic::Ordering::Relaxed,
             );
             part += 1;
@@ -189,7 +205,8 @@ pub(super) async fn upload_file(s: &Session, path: String) -> Result<Output, Str
 }
 #[cfg(target_arch = "wasm32")]
 pub(super) async fn upload_file(s: &Session, path: String) -> Result<Output, String> {
-    let value = wasm_bindgen_futures::JsFuture::from(browser_upload(&s.api, &s.token, &path))
+    let api = base(&s.api)?;
+    let value = wasm_bindgen_futures::JsFuture::from(browser_upload(&api, &s.token, &path))
         .await
         .map_err(|e| {
             e.as_string()
@@ -200,27 +217,35 @@ pub(super) async fn upload_file(s: &Session, path: String) -> Result<Output, Str
     Ok(Output::Uploaded(file, path.clone(), path))
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) struct PartialFile(std::path::PathBuf);
+pub(super) struct PartialFile(Option<std::path::PathBuf>);
 #[cfg(not(target_arch = "wasm32"))]
 impl Drop for PartialFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let Some(path) = self.0.take() else {
+            return;
+        };
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn_blocking(move || {
+                let _ = std::fs::remove_file(path);
+            });
+        } else {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 pub(super) async fn download_file(s: &Session, file: FileInfo) -> Result<Output, String> {
     if file.id.len() != 36 || !file.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         return Err("Некоректний файл".into());
     }
+    let api = base(&s.api)?;
     #[cfg(not(target_arch = "wasm32"))]
     {
         use sha1::{Digest, Sha1};
-        use std::io::Write;
-        let scope = format!(
-            "{:x}",
-            Sha1::digest(format!("{}:{}", s.api, s.id).as_bytes())
-        );
+        if file.size > 512 * 1024 * 1024 {
+            return Err("Файл завеликий".to_string());
+        }
+        let scope = format!("{:x}", Sha1::digest(format!("{api}:{}", s.id).as_bytes()));
         let dir = crate::storage::data_dir().join("cloud-audio").join(scope);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let ext = std::path::Path::new(&file.name)
             .extension()
             .and_then(|v| v.to_str())
@@ -228,34 +253,40 @@ pub(super) async fn download_file(s: &Session, file: FileInfo) -> Result<Output,
             .unwrap_or("audio");
         let path = dir.join(format!("{}.{}", file.id, ext));
         let pending = path.with_extension("pending");
-        let _cleanup = PartialFile(pending.clone());
+        let mut cleanup = PartialFile(Some(pending.clone()));
         TRANSFER_DONE.store(0, std::sync::atomic::Ordering::Relaxed);
         TRANSFER_TOTAL.store(file.size as usize, std::sync::atomic::Ordering::Relaxed);
-        let result = async {
+        let result: Result<String, String> = async {
             let client = reqwest::Client::builder()
                 .timeout(Duration::from_secs(300))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|e| e.to_string())?;
             let mut response = client
-                .get(format!("{}/vey/files/{}", s.api, file.id))
+                .get(format!("{api}/vey/files/{}", file.id))
                 .bearer_auth(&s.token)
                 .send()
                 .await
                 .map_err(|e| e.without_url().to_string())?
                 .error_for_status()
                 .map_err(|e| e.without_url().to_string())?;
-            if file.size > 512 * 1024 * 1024 {
-                return Err("Файл завеликий".to_string());
-            }
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut output = options.open(&pending).map_err(|e| e.to_string())?;
+            let mut output = tokio::task::spawn_blocking({
+                let dir = dir.clone();
+                let pending = pending.clone();
+                move || {
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    let mut options = std::fs::OpenOptions::new();
+                    options.write(true).create(true).truncate(true);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::OpenOptionsExt;
+                        options.mode(0o600);
+                    }
+                    options.open(&pending).map_err(|e| e.to_string())
+                }
+            })
+            .await
+            .map_err(|e| e.to_string())??;
             let mut received = 0;
             while let Some(chunk) = response
                 .chunk()
@@ -267,25 +298,39 @@ pub(super) async fn download_file(s: &Session, file: FileInfo) -> Result<Output,
                 if received > file.size {
                     return Err("Невірний розмір файлу".into());
                 }
-                output.write_all(&chunk).map_err(|e| e.to_string())?;
+                output = tokio::task::spawn_blocking(move || {
+                    use std::io::Write;
+                    output.write_all(&chunk).map_err(|e| e.to_string())?;
+                    Ok::<_, String>(output)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
             }
             if received != file.size {
                 return Err("Неповний аудіофайл".into());
             }
-            output.sync_all().map_err(|e| e.to_string())?;
-            drop(output);
-            std::fs::rename(&pending, &path).map_err(|e| e.to_string())?;
+            let pending_path = pending.clone();
+            let final_path = path.clone();
+            tokio::task::spawn_blocking(move || {
+                output.sync_all().map_err(|e| e.to_string())?;
+                drop(output);
+                std::fs::rename(&pending_path, &final_path).map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(|e| e.to_string())??;
             Ok(path.to_string_lossy().to_string())
         }
         .await;
         if result.is_err() {
-            let _ = std::fs::remove_file(&pending);
+            let pending_path = pending.clone();
+            let _ = tokio::task::spawn_blocking(move || std::fs::remove_file(&pending_path)).await;
         }
+        cleanup.0 = None;
         Ok(Output::Downloaded(file, result?))
     }
     #[cfg(target_arch = "wasm32")]
     {
-        wasm_bindgen_futures::JsFuture::from(browser_download(&s.api, &s.token, &file.id))
+        wasm_bindgen_futures::JsFuture::from(browser_download(&api, &s.token, &file.id))
             .await
             .map_err(|e| {
                 e.as_string()

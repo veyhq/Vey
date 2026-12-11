@@ -27,7 +27,6 @@ portable=$stage/$name
 mkdir -p "$portable"
 install -m755 "$binary" "$portable/vey"
 cp docs/guides/LINUX-RELEASE.md "$portable/README.md"
-cp web/braccato/LICENSES.txt "$portable/THIRD-PARTY-LICENSES.txt"
 if git rev-parse HEAD > "$portable/SOURCE-COMMIT.txt" 2>/dev/null; then :
 elif [[ -f .release-source-commit ]]; then cp .release-source-commit "$portable/SOURCE-COMMIT.txt"
 else printf 'Source version %s\n' "$version" > "$portable/SOURCE-COMMIT.txt"; fi
@@ -36,7 +35,7 @@ deb=$stage/deb
 mkdir -p "$deb/DEBIAN" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/pixmaps" "$deb/usr/share/doc/vey"
 install -m755 "$binary" "$deb/usr/bin/vey"
 cp assets/vey-logo-transparent.png "$deb/usr/share/pixmaps/vey.png"
-cp "$portable/README.md" "$portable/THIRD-PARTY-LICENSES.txt" "$portable/SOURCE-COMMIT.txt" "$deb/usr/share/doc/vey/"
+cp "$portable/README.md" "$portable/SOURCE-COMMIT.txt" "$deb/usr/share/doc/vey/"
 cat > "$deb/usr/share/applications/vey.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application

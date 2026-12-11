@@ -97,16 +97,16 @@ pub(super) fn show_lyrics(w: &MainWindow, a: &WebApp, index: usize) {
                 });
             }
         }
-        let display = crate::braccato::visible_layers(
+        let display = crate::vey_lrc_core::visible_layers(
             &enriched,
             a.store.settings.lyrics_romanization,
             a.store.settings.lyrics_translation,
         );
         let alt = &display;
         w.set_lyrics_credits(alt.lyrics.songwriters.join(" · ").into());
-        w.set_lyrics_timed(crate::braccato::effective_sync_type(alt) != LyricsSyncType::Plain);
+        w.set_lyrics_timed(crate::vey_lrc_core::effective_sync_type(alt) != LyricsSyncType::Plain);
         w.set_lyrics_word_timed(matches!(
-            crate::braccato::effective_sync_type(alt),
+            crate::vey_lrc_core::effective_sync_type(alt),
             LyricsSyncType::Word | LyricsSyncType::RichSync
         ));
         w.set_provider_index(index as i32);
@@ -124,8 +124,7 @@ pub(super) fn show_lyrics(w: &MainWindow, a: &WebApp, index: usize) {
             .unwrap_or(0.)
             .max(0.)
             * 1000.) as i64;
-        w.set_lyrics_document(crate::braccato::web_document(alt, duration_ms).into());
-        w.set_lyric_lines(model(crate::braccato::rows(alt, duration_ms)));
+        w.set_lyric_lines(model(crate::vey_lrc_core::rows(alt, duration_ms)));
     }
 }
 pub(super) fn request_lyrics(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
@@ -143,11 +142,9 @@ pub(super) fn request_lyrics_with_refresh(w: &MainWindow, a: &Rc<RefCell<WebApp>
     let mut provider = a.borrow().store.lyrics_request_provider(&track);
     let mut supplement = false;
     let cached = { a.borrow().store.cached_lyrics(&track.path) };
-    if let Some(alts) =
-        cached.filter(|_| !refresh && !matches!(provider.as_str(), "betterlyrics" | "kugou"))
-    {
+    if let Some(alts) = cached.filter(|_| !refresh && matches!(provider.as_str(), "" | "auto")) {
         let should_supplement =
-            provider == "auto" && crate::braccato::providers::should_supplement_kugou(&alts);
+            provider == "auto" && crate::vey_lrc_core::providers::should_supplement_kugou(&alts);
         let mut state = a.borrow_mut();
         state.alternatives = alts;
         if should_supplement {
@@ -192,10 +189,11 @@ pub(super) fn request_lyrics_with_refresh(w: &MainWindow, a: &Rc<RefCell<WebApp>
                             if a.current.as_ref().map(|t| &t.path) == Some(&track.path)
                                 && a.lyric_generation == generation
                             {
-                                let alts = crate::braccato::providers::merge_refreshed_alternatives(
-                                    alts,
-                                    &a.alternatives,
-                                );
+                                let alts =
+                                    crate::vey_lrc_core::providers::merge_refreshed_alternatives(
+                                        alts,
+                                        &a.alternatives,
+                                    );
                                 a.store.cache_lyrics(track.path.clone(), alts.clone());
                                 a.alternatives = alts;
                                 save(&a);
@@ -216,12 +214,10 @@ pub(super) fn request_lyrics_with_refresh(w: &MainWindow, a: &Rc<RefCell<WebApp>
 }
 pub(super) fn start(w: &MainWindow, a: &Rc<RefCell<WebApp>>, track: Track) {
     let mut state = a.borrow_mut();
-    state.playback_generation = state.playback_generation.wrapping_add(1);
-    state.playback_recorded = false;
-    let generation = state.playback_generation;
     let src = track
         .video_id
-        .as_ref()
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
         .map(|id| format!("/api/audio/{id}"))
         .unwrap_or_else(|| {
             if track.path.starts_with("browser://") || track.path.starts_with("cloud://") {
@@ -230,6 +226,13 @@ pub(super) fn start(w: &MainWindow, a: &Rc<RefCell<WebApp>>, track: Track) {
                 track.path.clone()
             }
         });
+    if src.trim().is_empty() {
+        w.set_status("Файл недоступний · повторно прив’яжіть його".into());
+        return;
+    }
+    state.playback_generation = state.playback_generation.wrapping_add(1);
+    state.playback_recorded = false;
+    let generation = state.playback_generation;
     state.audio.set_src(&src);
     state.audio.set_volume(state.store.settings.volume as f64);
     state
@@ -259,10 +262,17 @@ pub(super) fn start(w: &MainWindow, a: &Rc<RefCell<WebApp>>, track: Track) {
         &track.thumbnail_url,
         track.duration_secs,
     );
+    w.set_position(0.);
+    w.set_duration(if track.duration_secs.is_finite() {
+        track.duration_secs.max(0.) as f32
+    } else {
+        0.
+    });
     w.set_lyric_lines(model(vec![]));
-    w.set_lyrics_document("".into());
     w.set_lyrics_enrichment_status("".into());
-    w.set_lyrics_offset(*state.store.offsets.get(&track.path).unwrap_or(&0) as i32);
+    w.set_active_lyric_index(-1);
+    w.set_lyrics_status("Завантаження слів…".into());
+    w.set_lyrics_offset(state.store.offset_for(&track) as i32);
     drop(state);
     load_artwork(w, a, &track);
     let weak = w.as_weak();

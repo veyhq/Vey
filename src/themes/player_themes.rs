@@ -78,7 +78,7 @@ pub fn preset_id(source: &str) -> &'static str {
 pub fn resolve(theme: &NativeTheme, entire_player: bool) -> PlayerThemeStyle {
     let id = preset_id(&theme.source);
     let active = entire_player
-        && ((id != "braccato" && !theme.source.trim().is_empty())
+        && ((id != "vey-lrc" && !theme.source.trim().is_empty())
             || theme.player != Overrides::default());
     let accent = theme.player.accent.unwrap_or_else(|| match id {
         "apple-music" => 0xfffa586a,

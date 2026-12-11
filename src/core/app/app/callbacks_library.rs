@@ -8,6 +8,8 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
         if let Some(task) = a.search_task.take() {
             task.abort();
         }
+        a.browse_loading = false;
+        ui.set_explore_loading(false);
         a.pending_search = None;
         if ui.get_active_view() == "search" {
             let App {
@@ -53,11 +55,16 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
             state.borrow_mut().page_results.remove("explore");
         }
         ui.set_status("".into());
-        state.borrow_mut().search_generation += 1;
-        state.borrow_mut().pending_search = None;
-        if let Some(task) = state.borrow_mut().search_task.take() {
-            task.abort();
+        {
+            let mut a = state.borrow_mut();
+            a.search_generation += 1;
+            a.pending_search = None;
+            if let Some(task) = a.search_task.take() {
+                task.abort();
+            }
+            a.browse_loading = false;
         }
+        ui.set_explore_loading(false);
         if view == "home" && !returning_from_player && ui.get_home_rotate() {
             ui.invoke_home_choose(-1);
         }
@@ -144,6 +151,8 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
                 if let Some(task) = app.search_task.take() {
                     task.abort();
                 }
+                app.browse_loading = false;
+                ui.set_explore_loading(false);
                 app.visible = tracks;
                 ui.set_catalog_title(context.title.clone().into());
                 ui.set_catalog_kind(context.kind.clone().into());
@@ -200,6 +209,8 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
         if let Some(task) = app.search_task.take() {
             task.abort();
         }
+        app.browse_loading = false;
+        ui.set_explore_loading(false);
         let generation = app.search_generation;
         let tx = app.tx.clone();
         app.visible.clear();
@@ -277,6 +288,8 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
         if let Some(task) = app.search_task.take() {
             task.abort();
         }
+        app.browse_loading = false;
+        ui.set_explore_loading(false);
         let generation = app.search_generation;
         let tx = app.tx.clone();
         refresh(&ui, &mut app);
@@ -322,6 +335,8 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
             if let Some(task) = a.search_task.take() {
                 task.abort();
             }
+            a.browse_loading = false;
+            ui.set_explore_loading(false);
             let App {
                 search_index,
                 library,

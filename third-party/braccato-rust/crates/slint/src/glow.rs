@@ -145,6 +145,7 @@ pub struct GlowCache {
     entries: HashMap<GlowKey, WordGlow>,
     order: VecDeque<GlowKey>,
     capacity: usize,
+    max_bytes: usize,
     resident_bytes: usize,
     metrics: HashMap<FontKey, Rc<WordMetrics>>,
     metric_order: VecDeque<FontKey>,
@@ -187,6 +188,34 @@ impl GlowCache {
             entries: HashMap::new(),
             order: VecDeque::new(),
             capacity: capacity.max(1),
+            max_bytes: 32 * 1024 * 1024,
+            resident_bytes: 0,
+            metrics: HashMap::new(),
+            metric_order: VecDeque::new(),
+            metric_glyphs: 0,
+            metric_builds: 0,
+            shadow_builds: 0,
+        }
+    }
+
+    /// Share caller-owned font bytes (e.g. static embedded fonts) across threads without copying.
+    pub fn with_shared_fonts(
+        fonts: impl IntoIterator<Item = std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>>,
+        capacity: usize,
+        max_bytes: usize,
+    ) -> Self {
+        let mut options = usvg::Options::default();
+        for font in fonts {
+            options
+                .fontdb_mut()
+                .load_font_source(usvg::fontdb::Source::Binary(font));
+        }
+        Self {
+            options,
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            capacity: capacity.max(1),
+            max_bytes: max_bytes.max(1024 * 1024),
             resident_bytes: 0,
             metrics: HashMap::new(),
             metric_order: VecDeque::new(),
@@ -285,7 +314,7 @@ impl GlowCache {
             &metrics,
         );
         let bytes = image.bytes();
-        while self.entries.len() >= self.capacity || self.resident_bytes + bytes > 32 * 1024 * 1024
+        while self.entries.len() >= self.capacity || self.resident_bytes + bytes > self.max_bytes
         {
             let Some(old) = self.order.pop_front() else {
                 break;

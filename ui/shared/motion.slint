@@ -15,4 +15,6 @@ export global Motion {
     out property <int> navigation-min: reduced ? 0 : 120;
     out property <int> navigation-max: reduced ? 0 : 220;
     out property <int> navigation-distance: reduced ? 0 : 70;
+    // Standard easing (Samsung One UI curve) — single easing family
+    out property <string> standard-easing: "cubic-bezier(0.22, 1, 0.36, 1)";
 }

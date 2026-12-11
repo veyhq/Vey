@@ -228,9 +228,9 @@ pub fn wrap_rows(
             + after
             + options.font_size
                 * if row.secondary {
-                    0.7
+                    0.68
                 } else if background {
-                    0.95
+                    1.03
                 } else {
                     options.line_spacing
                 };

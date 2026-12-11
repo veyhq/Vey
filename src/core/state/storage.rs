@@ -76,9 +76,13 @@ impl SaveWorker {
         let shared = queue.clone();
         let thread = std::thread::spawn(move || loop {
             let (lock, wake) = &*shared;
-            let mut state = lock.lock().unwrap();
+            let mut state = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             while state.pending.is_none() && !state.closing {
-                state = wake.wait(state).unwrap();
+                state = wake
+                    .wait(state)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
             let Some(store) = state.pending.take() else {
                 break;
@@ -95,14 +99,18 @@ impl SaveWorker {
     }
     pub fn request(&self, store: Store) {
         let (lock, wake) = &*self.queue;
-        lock.lock().unwrap().pending = Some(store);
+        lock.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pending = Some(store);
         wake.notify_one();
     }
 }
 impl Drop for SaveWorker {
     fn drop(&mut self) {
         let (lock, wake) = &*self.queue;
-        lock.lock().unwrap().closing = true;
+        lock.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .closing = true;
         wake.notify_one();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();

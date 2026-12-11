@@ -19,7 +19,7 @@ component PlayerTab inherits Rectangle {
         : hit.has-hover ? PhoneColors.text.with-alpha(0.08)
         : keys.has-focus ? PhoneColors.focus
         : transparent;
-    border-width: keys.has-focus ? 1px : 0px;
+    border-width: keys.has-focus ? 2px : 0px;
     border-color: keys.has-focus ? PhoneColors.text.with-alpha(0.5) : transparent;
     animate background { duration: hit.pressed ? 0ms : Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     Text {
@@ -263,10 +263,24 @@ export component PhonePlayer inherits Rectangle {
             Rectangle {
                 width: 32px; height: 32px;
                 Artwork { art: root.art; width: 32px; height: 32px; border-radius: 12px; }
+                cover-thumb-focus := FocusScope {
+                    focus-on-click: false;
+                    key-pressed(event) => {
+                        if event.text == Key.Return || event.text == Key.Space { root.select-tab("cover"); return accept; }
+                        reject
+                    }
+                }
+                if cover-thumb-focus.has-focus: Rectangle {
+                    width: 100%; height: 100%; border-radius: 12px;
+                    background: transparent; border-width: 2px; border-color: PhoneColors.text.with-alpha(0.65);
+                }
                 TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { root.select-tab("cover"); }
+                    clicked => { cover-thumb-focus.focus(); root.select-tab("cover"); }
                 }
+                accessible-role: button;
+                accessible-label: I18n.tr("Обкладинка");
+                accessible-action-default => { root.select-tab("cover"); }
             }
         }
         VerticalLayout {
@@ -279,12 +293,12 @@ export component PhonePlayer inherits Rectangle {
                 overflow: elide;
             }
             if !root.show-cover && root.artist != "": Rectangle {
-                height: 18px;
+                height: 22px;
                 Text {
                     width: 100%; height: 100%;
                     text: root.artist;
                     color: root.artist-clickable && header-artist-hit.pressed ? PhoneColors.accent : PhoneColors.muted;
-                    font-size: 11px; vertical-alignment: center; overflow: elide;
+                    font-size: 12px; vertical-alignment: center; overflow: elide;
                 }
                 header-artist-hit := TouchArea {
                     enabled: root.artist-clickable;

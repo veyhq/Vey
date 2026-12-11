@@ -1,6 +1,7 @@
 /target/
 /dist/
 /web/pkg/
+/third-party/*/target/
 /docs/smoke-data/
 *-build.txt
 *-link.txt

@@ -106,38 +106,6 @@ pub(super) fn start_event_timer(
                     }
                 }
             }
-            #[cfg(target_os = "windows")]
-            {
-                let expired = shared
-                    .borrow()
-                    .embedded_challenge
-                    .as_ref()
-                    .is_some_and(|challenge| Instant::now() >= challenge.deadline);
-                if expired {
-                    let mut app = shared.borrow_mut();
-                    app.embedded_challenge.take();
-                    let _ = app.tx.send(Event::ChallengeTimeout);
-                } else if let Some(bounds) = challenge_bounds(&w) {
-                    let mut app = shared.borrow_mut();
-                    if let Some(challenge) = app.embedded_challenge.as_mut() {
-                        if bounds != challenge.bounds {
-                            let _span = crate::player_debug::begin_span(
-                                &w,
-                                "embedded_browser_set_bounds",
-                            );
-                            match challenge.webview.set_bounds(bounds) {
-                                Ok(()) => challenge.bounds = bounds,
-                                Err(_) => {
-                                    app.embedded_challenge.take();
-                                    let _ = app.tx.send(Event::ChallengeIpc(
-                                        crate::challenge::ChallengeSignal::BrowserFallback,
-                                    ));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             let batch_start = Instant::now();
             let mut playlist_art_changed = false;
             for event in rx.try_iter().take(8) {
@@ -489,6 +457,21 @@ pub(super) fn start_event_timer(
                                     if let Some((t, p)) = a.last_playing.clone() {
                                         a.current = Some(t.clone());
                                         a.loaded_path = p;
+                                        #[cfg(all(
+                                            not(target_os = "android"),
+                                            not(target_arch = "wasm32")
+                                        ))]
+                                        if let Some(session) = a.media_session.as_mut() {
+                                            session.set_track(&t);
+                                        }
+                                        w.set_current_downloaded(is_downloaded(&a, &t.path));
+                                        w.set_current_downloading(
+                                            a.download_pending.contains(&t.path),
+                                        );
+                                        w.set_current_download_progress(
+                                            a.download_progress.get(&t.path).copied().unwrap_or(-1),
+                                        );
+                                        w.set_current_local(local_file(&a, &t).is_some());
                                         w.set_current_track_key(t.path.clone().into());
                                         w.set_current_title(t.title.clone().into());
                                         w.set_current_artist(t.artist.clone().into());
@@ -502,16 +485,72 @@ pub(super) fn start_event_timer(
                                         w.set_current_clip_video_id(
                                             t.clip_video_id.clone().unwrap_or_default().into(),
                                         );
+                                        let status = core::player_status(&a.audio)
+                                            .ok()
+                                            .filter(|s| {
+                                                s.current_path.as_deref()
+                                                    == Some(a.loaded_path.as_str())
+                                            });
+                                        if let Some(s) = status {
+                                            w.set_position(s.position_secs as f32);
+                                            w.set_duration(s.duration_secs as f32);
+                                            w.set_player_state(
+                                                match s.state {
+                                                    core::PlaybackState::Playing => "playing",
+                                                    core::PlaybackState::Paused => "paused",
+                                                    _ => "stopped",
+                                                }
+                                                .into(),
+                                            );
+                                        } else {
+                                            w.set_duration(if t.duration_secs.is_finite() {
+                                                t.duration_secs.max(0.) as f32
+                                            } else {
+                                                0.
+                                            });
+                                            w.set_player_state("stopped".into());
+                                        }
                                         w.set_lyrics_offset(a.store.offset_for(&t) as i32);
                                         if let Some(task) = a.lyric_task.take() {
                                             task.abort();
                                         }
                                         a.alternatives.clear();
                                         w.set_lyric_lines(model(vec![]));
-                                        w.set_lyrics_document("".into());
                                         drop(a);
                                         lyrics_request(&shared, &w, false);
                                     } else {
+                                        a.current = None;
+                                        a.loaded_path.clear();
+                                        if let Some(task) = a.lyric_task.take() {
+                                            task.abort();
+                                        }
+                                        a.alternatives.clear();
+                                        let locale = crate::i18n::current();
+                                        w.set_current_track_key("".into());
+                                        w.set_current_title(
+                                            crate::i18n::translate(locale, "Нічого не грає").into(),
+                                        );
+                                        w.set_current_artist(
+                                            crate::i18n::translate(locale, "Виберіть пісню")
+                                                .into(),
+                                        );
+                                        w.set_current_album("".into());
+                                        w.set_current_art(slint::Image::default());
+                                        w.set_current_liked(false);
+                                        w.set_current_disliked(false);
+                                        w.set_current_downloaded(false);
+                                        w.set_current_downloading(false);
+                                        w.set_current_download_progress(-1);
+                                        w.set_current_local(false);
+                                        w.set_current_video_id("".into());
+                                        w.set_current_clip_video_id("".into());
+                                        w.set_position(0.);
+                                        w.set_duration(0.);
+                                        w.set_lyric_lines(model(vec![]));
+                                        w.set_active_lyric_index(-1);
+                                        w.set_lyrics_status(
+                                            "Виберіть пісню, щоб побачити слова".into(),
+                                        );
                                         w.set_player_state("stopped".into());
                                     }
                                 }
@@ -528,7 +567,7 @@ pub(super) fn start_event_timer(
                                     let identity = a.store.identity_key(&track);
                                     a.kugou_supplement_attempts.insert(identity);
                                 }
-                                let alts = crate::braccato::providers::merge_refreshed_alternatives(alts, &a.alternatives);
+                                let alts = crate::vey_lrc_core::providers::merge_refreshed_alternatives(alts, &a.alternatives);
                                 a.store.cache_lyrics(path, alts.clone());
                                 a.alternatives = alts;
                                 persist(&w, &a);
@@ -540,23 +579,21 @@ pub(super) fn start_event_timer(
                         if generation == a.lyric_generation
                             && a.current.as_ref().is_some_and(|t| t.path == path)
                         {
-                            a.alternatives = crate::braccato::providers::merge_refreshed_alternatives(alts, &a.alternatives);
+                            a.alternatives = crate::vey_lrc_core::providers::merge_refreshed_alternatives(alts, &a.alternatives);
                             let saved = a.alternatives.clone();
                             a.store.cache_lyrics(path, saved);
                             persist(&w, &a);
                             show_preferred_lyrics(&w, &a);
                         }
                     }
-                    Event::Lyrics(path, generation, result, jwt) => {
-                        a.jwt = jwt;
-                        w.set_jwt_status(if a.jwt.token().is_some() { "JWT збережено · не прострочено" } else { "Потрібна перевірка" }.into());
+                    Event::Lyrics(path, generation, result) => {
                         if a.current.as_ref().is_some_and(|t| t.path == path)
                             && generation == a.lyric_generation
                         {
                             a.lyric_task.take();
                             match result {
                                 Ok(alts) => {
-                                    let alts = crate::braccato::providers::merge_refreshed_alternatives(alts, &a.alternatives);
+                                    let alts = crate::vey_lrc_core::providers::merge_refreshed_alternatives(alts, &a.alternatives);
                                     a.store.cache_lyrics(path, alts.clone());
                                     a.alternatives = alts;
                                     persist(&w, &a);
@@ -819,81 +856,6 @@ pub(super) fn start_event_timer(
                         Ok(_) => w.set_status("Непідтримувана версія копії".into()),
                         Err(error) => w.set_status(error.into()),
                     },
-                    #[cfg(target_os = "windows")]
-                    Event::OpenEmbeddedChallenge => {
-                        if let Err(error) = open_embedded_challenge(&w, &mut a) {
-                            eprintln!("[lyrics-auth] embedded WebView unavailable; using system browser: {error}");
-                            w.set_lyrics_auth_active(false);
-                            w.set_lyrics_auth_loading(false);
-                            w.set_jwt_status("Вбудована перевірка не запустилась; відкриваємо браузер".into());
-                            w.set_lyrics_status("Завершіть перевірку у браузері й поверніться до Vey".into());
-                            start_system_challenge(a.rt.clone(), a.tx.clone());
-                        }
-                    }
-                    #[cfg(target_os = "windows")]
-                    Event::ChallengeIpc(signal) => match signal {
-                        crate::challenge::ChallengeSignal::Token(token) => {
-                            a.embedded_challenge.take();
-                            w.set_lyrics_auth_active(false);
-                            w.set_lyrics_auth_loading(false);
-                            w.set_jwt_status("Обмінюємо токен перевірки…".into());
-                            let tx = a.tx.clone();
-                            a.rt.spawn(async move {
-                                let mut jwt = ls::JwtCache::load();
-                                let result = jwt.exchange(token).await.map(|_| jwt);
-                                let _ = tx.send(Event::Jwt(result));
-                            });
-                        }
-                        crate::challenge::ChallengeSignal::Cancel => {
-                            a.embedded_challenge.take();
-                            a.challenge_in_flight = false;
-                            w.set_lyrics_auth_active(false);
-                            w.set_lyrics_auth_loading(false);
-                            w.set_jwt_status("Перевірку скасовано".into());
-                            w.set_lyrics_status("Перевірку скасовано. Натисніть «Оновити слова», щоб повторити".into());
-                        }
-                        crate::challenge::ChallengeSignal::BrowserFallback => {
-                            a.embedded_challenge.take();
-                            w.set_lyrics_auth_active(false);
-                            w.set_lyrics_auth_loading(false);
-                            w.set_jwt_status("Перевірка у браузері — запасний варіант".into());
-                            w.set_lyrics_status("Завершіть перевірку у браузері й поверніться до Vey".into());
-                            start_system_challenge(a.rt.clone(), a.tx.clone());
-                        }
-                        crate::challenge::ChallengeSignal::FrameLoaded => {
-                            w.set_jwt_status("Перевірка завантажена".into());
-                        }
-                    },
-                    #[cfg(target_os = "windows")]
-                    Event::ChallengeTimeout => {
-                        a.embedded_challenge.take();
-                        a.challenge_in_flight = false;
-                        w.set_lyrics_auth_active(false);
-                        w.set_lyrics_auth_loading(false);
-                        w.set_jwt_status("Час перевірки вичерпано".into());
-                        w.set_lyrics_status("Час минув. Натисніть «Оновити слова», щоб спробувати знову".into());
-                    }
-                    Event::Jwt(result) => {
-                        a.challenge_in_flight = false;
-                        #[cfg(target_os = "windows")]
-                        {
-                            a.embedded_challenge.take();
-                            w.set_lyrics_auth_active(false);
-                            w.set_lyrics_auth_loading(false);
-                        }
-                        match result {
-                            Ok(jwt) => {
-                                a.jwt = jwt;
-                                w.set_jwt_status("JWT збережено · не прострочено".into());
-                                drop(a);
-                                lyrics_request(&shared, &w, true);
-                            }
-                            Err(e) => {
-                                w.set_jwt_status(e.into());
-                                w.set_lyrics_status("Доступ не отримано. Натисніть «Оновити слова», щоб повторити перевірку".into());
-                            }
-                        }
-                    }
                 }
                 // Yield to painting/input even when workers finish together.
                 if batch_start.elapsed() >= Duration::from_millis(3) {

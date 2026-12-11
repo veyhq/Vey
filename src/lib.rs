@@ -13,11 +13,8 @@ mod app;
 mod artwork;
 #[path = "core/audio/audio.rs"]
 pub mod audio;
-#[path = "lyrics/braccato.rs"]
-pub mod braccato;
-#[cfg(not(target_arch = "wasm32"))]
-#[path = "core/auth/challenge.rs"]
-mod challenge;
+#[path = "lyrics/vey_lrc.rs"]
+pub mod vey_lrc_core;
 #[path = "core/library/discovery.rs"]
 pub mod discovery;
 #[path = "core/library/home.rs"]
@@ -38,16 +35,8 @@ pub mod lyrics;
 pub mod lyrics_service;
 #[path = "lyrics/lyrics_translation.rs"]
 pub mod lyrics_translation;
-#[cfg(target_os = "windows")]
-#[path = "lyrics/lyrics_webview.rs"]
-mod lyrics_webview;
-#[cfg(any(test, not(target_os = "android")))]
-#[path = "lyrics/lyrics_widget.rs"]
-mod lyrics_widget;
 #[path = "themes/material.rs"]
 mod material;
-#[path = "themes/theme_engine.rs"]
-pub mod theme_engine;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "core/library/media_library.rs"]
 mod media_library;
@@ -111,6 +100,8 @@ mod spotify_import;
 pub mod storage;
 #[path = "themes/theme_colors.rs"]
 mod theme_colors;
+#[path = "themes/theme_engine.rs"]
+pub mod theme_engine;
 #[path = "themes/theme_presets.rs"]
 pub mod theme_presets;
 #[path = "themes/themes.rs"]
@@ -129,11 +120,6 @@ pub use vey_ui::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run() -> Result<(), slint::PlatformError> {
     app::run()
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn run_challenge() -> Result<(), String> {
-    challenge::run_helper()
 }
 
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]

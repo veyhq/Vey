@@ -9,8 +9,6 @@ pub fn run() -> Result<(), slint::PlatformError> {
     crate::i18n::install(&w);
     crate::player_themes::install(&w);
     crate::native_lyrics::install(&w);
-    #[cfg(target_os = "windows")]
-    let _lyrics_web = crate::lyrics_widget::install(&w);
     crate::navigation_fx::install(&w);
     let (tx, rx) = mpsc::channel();
     let rt = Arc::new(Runtime::new().expect("Rust async runtime"));
@@ -105,10 +103,6 @@ pub fn run() -> Result<(), slint::PlatformError> {
         art_failed: Default::default(),
         art_attempts: Default::default(),
         art_queue: ArtworkQueue::default(),
-        jwt: ls::JwtCache::load(),
-        challenge_in_flight: false,
-        #[cfg(target_os = "windows")]
-        embedded_challenge: None,
         snapshot,
         store_revision: Cell::new(0),
         save_due: Cell::new(None),
@@ -116,14 +110,6 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }));
     {
         let a = a.borrow();
-        w.set_jwt_status(
-            if a.jwt.token().is_some() {
-                "JWT збережено · не прострочено"
-            } else {
-                "Потрібна перевірка"
-            }
-            .into(),
-        );
         w.set_volume(a.store.settings.volume);
         w.set_rate(a.store.settings.rate);
         w.set_shuffle(a.store.settings.shuffle);

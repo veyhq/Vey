@@ -167,62 +167,6 @@ pub fn validate_and_normalize(mut t: VeyTheme) -> (VeyTheme, Vec<String>) {
     (t, warnings)
 }
 
-/// Converts a validated `VeyTheme` into CSS custom properties for injection into
-/// web/WebView surfaces (e.g. WASM shell or embedded lyric views).
-pub fn to_css_variables(theme: &VeyTheme) -> String {
-    let density_scale = match theme.layout.density.as_str() {
-        "compact" => 0.85,
-        "spacious" => 1.15,
-        _ => 1.0,
-    };
-    format!(
-        ":root {{\n\
-         --bg: {bg};\n\
-         --surface: {surface};\n\
-         --surface-2: {surface_elevated};\n\
-         --text: {text};\n\
-         --muted: {muted};\n\
-         --accent: {accent};\n\
-         --accent-hover: {accent_hover};\n\
-         --accent-text: {accent_text};\n\
-         --border: {border};\n\
-         --danger: {danger};\n\
-         --ok: {success};\n\
-         --radius: {r_card}px;\n\
-         --radius-control: {r_ctrl}px;\n\
-         --sidebar-width: {sb_w}px;\n\
-         --content-max-width: {max_w}px;\n\
-         --density-scale: {density};\n\
-         --effect-blur: {blur}px;\n\
-         --effect-glow: {glow};\n\
-         --effect-glass-opacity: {glass};\n\
-         --effect-motion: {motion};\n\
-         --effect-grain: {grain};\n\
-         }}",
-        bg = theme.colors.bg,
-        surface = theme.colors.surface,
-        surface_elevated = theme.colors.surface_elevated,
-        text = theme.colors.text,
-        muted = theme.colors.muted,
-        accent = theme.colors.accent,
-        accent_hover = theme.colors.accent_hover,
-        accent_text = theme.colors.accent_text,
-        border = theme.colors.border,
-        danger = theme.colors.danger,
-        success = theme.colors.success,
-        r_card = theme.radius.card,
-        r_ctrl = theme.radius.control,
-        sb_w = theme.layout.sidebar_width,
-        max_w = theme.layout.content_max_width,
-        density = density_scale,
-        blur = theme.effects.blur_px,
-        glow = theme.effects.glow_strength,
-        glass = theme.effects.glass_opacity,
-        motion = theme.effects.motion_scale,
-        grain = theme.effects.grain_opacity,
-    )
-}
-
 fn clamp_f32(v: f32, min: f32, max: f32, fallback: f32) -> f32 {
     if v.is_finite() {
         v.clamp(min, max)
@@ -278,6 +222,5 @@ mod tests {
         assert_eq!(normalized.radius.card, 28);
         assert_eq!(normalized.effects.glass_opacity, 0.55);
         assert!(!warnings.is_empty());
-        assert!(to_css_variables(&normalized).contains("--effect-blur:"));
     }
 }

@@ -61,11 +61,11 @@ export component LyricThemePicker inherits Rectangle {
         }
         if root.preview.description != "": Text { text: root.preview.description; color: Tokens.ink-200; font-size: 0.9286rem; wrap: word-wrap; }
         if root.presets.length > 0: HorizontalLayout {
-            spacing: Tokens.space-1;
-            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.active; }
-            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.inactive; }
-            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.glow; }
-            Text { text: root.preview.attribution; color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap; min-width: 0px; horizontal-stretch: 1; }
+            spacing: Tokens.space-2; alignment: center;
+            Rectangle { width: 14px; height: 14px; border-radius: 7px; background: root.active; border-width: 1px; border-color: Tokens.ink-100.with-alpha(0.15); }
+            Rectangle { width: 14px; height: 14px; border-radius: 7px; background: root.inactive; border-width: 1px; border-color: Tokens.ink-100.with-alpha(0.15); }
+            Rectangle { width: 14px; height: 14px; border-radius: 7px; background: root.glow; border-width: 1px; border-color: Tokens.ink-100.with-alpha(0.15); }
+            Text { text: root.preview.attribution; color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap; min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; }
         }
     }
 }

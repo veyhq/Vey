@@ -87,14 +87,21 @@ struct Endpoint {
     browser: String,
 }
 async fn endpoint(dir: &Path) -> Result<Endpoint, String> {
-    if std::fs::read(dir.join("vey-profile.txt")).ok().as_deref()
-        != Some(b"Vey-owned YouTube Music browser profile\n")
-    {
-        return Err("Відкрийте профіль YouTube Music через Vey".into());
-    }
-    // Only the profile Vey created is consulted. Never inspect ordinary profiles.
-    let bytes = std::fs::read(dir.join("DevToolsActivePort"))
-        .map_err(|_| "Відкрийте вхід YouTube Music у Vey знову")?;
+    let profile_dir = dir.to_path_buf();
+    let bytes = tokio::task::spawn_blocking(move || {
+        if std::fs::read(profile_dir.join("vey-profile.txt"))
+            .ok()
+            .as_deref()
+            != Some(b"Vey-owned YouTube Music browser profile\n")
+        {
+            return Err("Відкрийте профіль YouTube Music через Vey".to_string());
+        }
+        // Only the profile Vey created is consulted. Never inspect ordinary profiles.
+        std::fs::read(profile_dir.join("DevToolsActivePort"))
+            .map_err(|_| "Відкрийте вхід YouTube Music у Vey знову".to_string())
+    })
+    .await
+    .map_err(|_| "Не вдалося перевірити профіль браузера".to_string())??;
     if bytes.len() > 4096 {
         return Err("Некоректний файл підключення браузера".into());
     }
@@ -306,26 +313,32 @@ fn browser_program() -> Result<PathBuf, String> {
 
 #[cfg(not(target_os = "android"))]
 pub async fn connect(cancel: &AtomicBool) -> Result<Connected, String> {
-    let dir = prepare_profile()?;
-    // No headless/automation flags and no password handling. Google owns login.
-    let mut process = std::process::Command::new(browser_program()?)
-        .arg(format!("--user-data-dir={}", dir.display()))
-        .args([
-            "--remote-debugging-address=127.0.0.1",
-            "--remote-debugging-port=0",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "about:blank",
-        ])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|_| "Не вдалося відкрити Chrome/Edge для входу")?;
-    let _ = std::thread::Builder::new()
-        .name("vey-youtube-browser".into())
-        .spawn(move || {
-            let _ = process.wait();
-        });
+    cancelled(cancel)?;
+    let dir = tokio::task::spawn_blocking(|| -> Result<PathBuf, String> {
+        let dir = prepare_profile()?;
+        // No headless/automation flags and no password handling. Google owns login.
+        let mut process = std::process::Command::new(browser_program()?)
+            .arg(format!("--user-data-dir={}", dir.display()))
+            .args([
+                "--remote-debugging-address=127.0.0.1",
+                "--remote-debugging-port=0",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "about:blank",
+            ])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|_| "Не вдалося відкрити Chrome/Edge для входу")?;
+        let _ = std::thread::Builder::new()
+            .name("vey-youtube-browser".into())
+            .spawn(move || {
+                let _ = process.wait();
+            });
+        Ok(dir)
+    })
+    .await
+    .map_err(|_| "Не вдалося підготувати профіль браузера".to_string())??;
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     let endpoint = loop {
         cancelled(cancel)?;

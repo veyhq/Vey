@@ -1,52 +1,46 @@
 use super::*;
-#[allow(dead_code)]
-pub(super) fn extract_yt_video_id(html: &str) -> Option<String> {
-    // Pattern 1: "videoId":"XXXXXXXXXXX" (standard JSON)
-    if let Some(idx) = html.find("\"videoId\":\"") {
-        let rest = &html[idx + 12..];
-        if rest.len() >= 11 {
-            let id: String = rest.chars().take(11).collect();
-            if id.len() == 11
-                && id
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-            {
-                return Some(id);
-            }
-        }
+
+/// Extract a JSON array/object starting at `from` (must point at `[`/`{`),
+/// respecting strings and backslash escapes.
+fn extract_json_bracket(html: &str, from: usize) -> Option<String> {
+    let bytes = html.as_bytes();
+    if from >= bytes.len() {
+        return None;
     }
-    // Pattern 2: "videoId":"\\u..." (escaped unicode)
-    if let Some(idx) = html.find(r#""videoId":"\"#) {
-        let rest = &html[idx + 13..];
-        if rest.len() >= 11 {
-            let id: String = rest.chars().take(11).collect();
-            if id.len() == 11
-                && id
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-            {
-                return Some(id);
+    let open = bytes[from];
+    let close = if open == b'[' {
+        b']'
+    } else if open == b'{' {
+        b'}'
+    } else {
+        return None;
+    };
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escape = false;
+    let mut i = from;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if in_str {
+            if escape {
+                escape = false;
+            } else if c == b'\\' {
+                escape = true;
+            } else if c == b'"' {
+                in_str = false;
+            }
+        } else if c == b'"' {
+            in_str = true;
+        } else if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                // from/i both sit on ASCII brackets: char boundaries are safe.
+                return Some(html[from..=i].to_string());
             }
         }
-    }
-    // Pattern 3: Regex fallback - videoId key
-    if let Ok(re) = regex::Regex::new(r#""videoId"\s*:\s*"([a-zA-Z0-9_-]{11})""#) {
-        if let Some(caps) = re.captures(html) {
-            if let Some(match_id) = caps.get(1) {
-                let id = match_id.as_str();
-                if id.len() == 11 {
-                    return Some(id.to_string());
-                }
-            }
-        }
-    }
-    // Pattern 4: Watch URL /watch?v=
-    if let Ok(watch_re) = regex::Regex::new(r#"(?:v=|watch\?v=|/shorts/)([a-zA-Z0-9_-]{11})"#) {
-        if let Some(caps) = watch_re.captures(html) {
-            if let Some(match_id) = caps.get(1) {
-                return Some(match_id.as_str().to_string());
-            }
-        }
+        i += 1;
     }
     None
 }

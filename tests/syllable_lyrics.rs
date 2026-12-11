@@ -1,4 +1,4 @@
-use vey::{braccato, lyrics::*};
+use vey::{lyrics::*, vey_lrc_core};
 use slint::Model;
 
 fn alternative(raw: &str) -> LyricsAlternative {
@@ -8,6 +8,7 @@ fn alternative(raw: &str) -> LyricsAlternative {
         format: format.into(),
         sync_type,
         lyrics,
+            ..Default::default()
     }
 }
 
@@ -30,7 +31,7 @@ fn genuine_syllables_survive_ttml_lrc_qrc_json_and_unison_envelopes() {
         assert!(has_syllable_level_timing(&alt.lyrics));
         let original = alt.lyrics.clone();
         let document: serde_json::Value =
-            serde_json::from_str(&braccato::web_document(&alt, 5000)).unwrap();
+            serde_json::from_str(&vey_lrc_core::web_document(&alt, 5000)).unwrap();
         assert_eq!(document["options"]["syncType"], "richsync");
         let line = document["lyrics"]
             .as_array()
@@ -43,7 +44,7 @@ fn genuine_syllables_survive_ttml_lrc_qrc_json_and_unison_envelopes() {
         assert_eq!(line["parts"][1]["startTimeMs"], 1500);
         assert_eq!(line["parts"][1]["durationMs"], 500);
         assert_eq!(alt.lyrics, original);
-        let row = braccato::rows(&alt, 5000)
+        let row = vey_lrc_core::rows(&alt, 5000)
             .into_iter()
             .find(|row| row.text == "Single")
             .unwrap();
@@ -56,7 +57,7 @@ fn genuine_syllables_survive_ttml_lrc_qrc_json_and_unison_envelopes() {
 fn background_syllables_and_whitespace_survive_without_estimating_untimed_phrases() {
     let alt = alternative(include_str!("fixtures/syllables.ttml"));
     assert_eq!(alt.lyrics.lines[0].text, "Syllable test");
-    let line = braccato::display_lyrics(&alt, 5000)
+    let line = vey_lrc_core::display_lyrics(&alt, 5000)
         .into_iter()
         .find(|line| line.words == "Syllable test")
         .unwrap();
@@ -93,7 +94,7 @@ fn timed_romanization_syllables_retain_their_own_clock() {
         {"startTimeMs":1100,"durationMs":400,"words":"ni"}, {"startTimeMs":1600,"durationMs":600,"words":"hao"}
     ]}]}).to_string();
     let alt = alternative(&raw);
-    let rendered = braccato::display_lyrics(&alt, 4000);
+    let rendered = vey_lrc_core::display_lyrics(&alt, 4000);
     let roman = rendered
         .iter()
         .find(|line| line.words == "你好")
@@ -122,7 +123,7 @@ fn malformed_or_simultaneous_fragments_do_not_gain_syllable_sync() {
         assert_eq!(alt.sync_type, LyricsSyncType::Synced, "{raw}");
         assert!(!has_syllable_level_timing(&alt.lyrics));
         let document: serde_json::Value =
-            serde_json::from_str(&braccato::web_document(&alt, 4000)).unwrap();
+            serde_json::from_str(&vey_lrc_core::web_document(&alt, 4000)).unwrap();
         assert_eq!(document["options"]["syncType"], "synced");
     }
 }
@@ -132,7 +133,7 @@ fn explicit_backing_phrases_keep_one_interval_and_untimed_phrases_stay_line_sync
     for begin in [1, 2] {
         let alt = alternative(&format!("<tt xmlns:ttm='http://www.w3.org/ns/ttml#metadata'><body><p begin='1s' end='6s'>Hold<span ttm:role='x-bg' begin='{begin}s' end='5s'>(куди йти…)</span><span ttm:role='x-bg'>(line only echo)</span></p></body></tt>"));
         let original = alt.lyrics.clone();
-        let display = braccato::display_lyrics(&alt, 7000);
+        let display = vey_lrc_core::display_lyrics(&alt, 7000);
         let line = display.iter().find(|l| l.words == "Hold").unwrap();
         let parts = line.parts.as_ref().unwrap();
         let phrase = parts.iter().find(|p| p.words == "(куди йти…)").unwrap();
@@ -149,7 +150,7 @@ fn explicit_backing_phrases_keep_one_interval_and_untimed_phrases_stay_line_sync
             .iter()
             .filter(|p| !p.is_background)
             .all(|p| p.duration_ms == 0));
-        let rows = braccato::rows(&alt, 7000);
+        let rows = vey_lrc_core::rows(&alt, 7000);
         let row = rows.iter().find(|r| r.text == "Hold").unwrap();
         let backing = (0..row.words.row_count())
             .filter_map(|i| row.words.row_data(i))
@@ -169,7 +170,7 @@ fn real_background_cues_do_not_invent_lead_or_phrase_timings() {
     let raw = "[00:01.00]Hold [bg:<00:01.500>ye<00:02.000>ah<00:02.500>]\n[00:04.00]Line only";
     let alt = alternative(raw);
     assert_eq!(alt.sync_type, LyricsSyncType::RichSync);
-    let display = braccato::display_lyrics(&alt, 6000);
+    let display = vey_lrc_core::display_lyrics(&alt, 6000);
     let line = display.iter().find(|line| line.words == "Hold").unwrap();
     let parts = line.parts.as_ref().unwrap();
     assert!(parts
@@ -202,7 +203,7 @@ fn syllable_matching_preserves_non_latin_text_and_source_boundaries() {
         let raw = format!("<tt><body><p begin='1s' end='3s'><span begin='1s' end='1.5s'>{first}</span><span begin='1.5s' end='2s'>{second}</span></p></body></tt>");
         let alt = alternative(&raw);
         assert_eq!(alt.sync_type, LyricsSyncType::RichSync);
-        let display = braccato::display_lyrics(&alt, 4000);
+        let display = vey_lrc_core::display_lyrics(&alt, 4000);
         let expected = format!("{first}{second}");
         let line = display.iter().find(|line| line.words == expected).unwrap();
         let parts = line.parts.as_ref().unwrap();
@@ -221,11 +222,7 @@ fn syllable_matching_preserves_non_latin_text_and_source_boundaries() {
 fn provider_selection_prefers_actual_syllables_without_trusting_quality_labels() {
     let word = alternative("[00:01.00]<00:01.00>Hello <00:02.00>world");
     let syllable = alternative(include_str!("fixtures/syllables.ttml"));
-    let envelope = serde_json::json!({"provider":"golyrics","results":{"lyrics":include_str!("fixtures/syllables.ttml")}});
-    let from_sse = parse_provider_sse(&format!("event: provider\ndata: {envelope}\n\n"));
-    assert_eq!(from_sse.len(), 1);
-    assert!(has_syllable_level_timing(&from_sse[0].lyrics));
     let mut alternatives = vec![word, syllable];
-    braccato::providers::normalize_alternatives(&mut alternatives);
+    vey_lrc_core::providers::normalize_alternatives(&mut alternatives);
     assert!(has_syllable_level_timing(&alternatives[0].lyrics));
 }

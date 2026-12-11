@@ -10,6 +10,8 @@ export class VideoSurface {
     this.video.style.cssText = 'position:fixed;display:none;object-fit:contain;background:#000;border-radius:24px;pointer-events:none;z-index:2';
     parent.append(this.video);
     this.failed = false;
+    this.autoplayBlocked = false;
+    this.playPending = false;
     this.url = '';
     this.video.addEventListener('error', () => { this.failed = true; this.video.style.display = 'none'; });
     for (const event of ['loadedmetadata','loadeddata','canplay','seeked'])
@@ -19,8 +21,9 @@ export class VideoSurface {
     if (!state) return false;
     this.state = state;
     const v = this.video;
-    if (this.url !== state.url) {
-      v.pause(); this.failed = false; this.url = state.url || '';
+    const nextUrl = state.url || '';
+    if (this.url !== nextUrl) {
+      v.pause(); this.failed = false; this.autoplayBlocked = false; this.playPending = false; this.url = nextUrl;
       if (this.url) v.src = this.url;
       else { v.removeAttribute('src'); v.load(); }
     }
@@ -41,13 +44,35 @@ export class VideoSurface {
     if (v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime-target) > (state.playing ? 0.25 : 0.04)) v.currentTime = target;
     v.playbackRate = Math.max(0.25,Math.min(4,state.rate || 1));
     v.muted = true;
-    if (state.playing && v.paused && !v.ended) v.play().catch(() => { v.style.display = 'none'; });
+    if (state.playing && v.paused && !v.ended && !this.autoplayBlocked && !this.playPending) {
+      const url = this.url;
+      this.playPending = true;
+      Promise.resolve(v.play())
+        .then(() => { if (this.url === url) this.playPending = false; })
+        .catch(err => {
+          if (this.url === url) {
+            this.playPending = false;
+            if (err?.name !== 'AbortError') this.autoplayBlocked = true;
+          }
+          v.style.display = 'none';
+        });
+    }
     if (!state.playing) v.pause();
-    const ready = v.readyState >= 2 && !v.ended;
+    const ready = v.readyState >= 2 && !v.ended && !this.autoplayBlocked;
     v.style.display = ready ? 'block' : 'none';
     return ready;
   }
-  dispose() { this.video.pause(); this.video.removeAttribute('src'); this.video.load(); this.video.remove(); }
+  dispose() {
+    this.video.pause();
+    this.video.removeAttribute('src');
+    this.video.load();
+    this.video.remove();
+    this.state = undefined;
+    this.url = '';
+    this.autoplayBlocked = false;
+    this.playPending = false;
+    if (surface === this) surface = undefined;
+  }
 }
 let surface;
 export function updateVideoSurface(json) {

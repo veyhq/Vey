@@ -1,14 +1,6 @@
 use super::*;
 pub(super) type Shared = Rc<RefCell<App>>;
 
-#[cfg(target_os = "windows")]
-pub(super) struct EmbeddedChallenge {
-    pub(super) webview: wry::WebView,
-    pub(super) _page: crate::challenge::EmbeddedPageServer,
-    pub(super) bounds: wry::Rect,
-    pub(super) deadline: Instant,
-}
-
 pub(super) struct App {
     pub(super) store: Store,
     pub(super) visible: Vec<Track>,
@@ -75,10 +67,6 @@ pub(super) struct App {
     pub(super) art_failed: std::collections::HashMap<String, Instant>,
     pub(super) art_attempts: std::collections::HashMap<String, u8>,
     pub(super) art_queue: ArtworkQueue,
-    pub(super) jwt: ls::JwtCache,
-    pub(super) challenge_in_flight: bool,
-    #[cfg(target_os = "windows")]
-    pub(super) embedded_challenge: Option<EmbeddedChallenge>,
     pub(super) snapshot: bool,
     pub(super) store_revision: Cell<u64>,
     pub(super) save_due: Cell<Option<Instant>>,
@@ -166,12 +154,7 @@ pub(super) enum Event {
     DownloadLocal(String, u64, String),
     MissingDownload(String, String),
     Relink(String, Result<Track, String>),
-    Lyrics(
-        String,
-        u64,
-        Result<Vec<LyricsAlternative>, String>,
-        ls::JwtCache,
-    ),
+    Lyrics(String, u64, Result<Vec<LyricsAlternative>, String>),
     LyricsPreview(String, u64, Vec<LyricsAlternative>),
     LyricsSupplement(String, u64, Result<Vec<LyricsAlternative>, String>),
     Enriched(
@@ -184,11 +167,4 @@ pub(super) enum Event {
     Message(String),
     Migration(u64, Result<(Store, usize), String>),
     Restore(u64, Result<Store, String>),
-    Jwt(Result<ls::JwtCache, String>),
-    #[cfg(target_os = "windows")]
-    OpenEmbeddedChallenge,
-    #[cfg(target_os = "windows")]
-    ChallengeIpc(crate::challenge::ChallengeSignal),
-    #[cfg(target_os = "windows")]
-    ChallengeTimeout,
 }

@@ -1,4 +1,4 @@
-import { LyricsView, BraccatoRow, InstrumentalFrames } from "@braccato/lyrics.slint";
+import { LyricsView, VeyLrcRow, InstrumentalFrames } from "@vey-lrc/lyrics.slint";
 import { Action } from "../shared/controls.slint";
 import { I18n } from "../shared/i18n.slint";
 import { Tokens } from "../shared/tokens.slint";
@@ -14,11 +14,11 @@ export struct LyricStyle {
     wobble-duration: float, wobble-strength: float,
 }
 
-// Vey host bindings; the renderer itself is the copied Rust Braccato component.
+// Vey LRC native lyrics surface host bindings.
 export component NativeLyrics inherits Rectangle {
-    in property <[BraccatoRow]> lines;
+    in property <[VeyLrcRow]> lines;
     in property <[float]> focus-values;
-    in property <[BraccatoRow]> render-lines;
+    in property <[VeyLrcRow]> render-lines;
     in property <int> render-start: 0;
     in property <int> render-end: -1;
     in property <float> render-top: 0;
@@ -57,12 +57,27 @@ export component NativeLyrics inherits Rectangle {
     callback seek(int,int);
     callback user-scroll();
     callback resume();
-    changed width => {root.geometry(root.width / 1px,root.height / 1px);}
-    changed height => {root.geometry(root.width / 1px,root.height / 1px);}
+    // Slint can resolve the final geometry without emitting `changed width` on
+    // the first layout pass. Poll only while the reported size is stale, then
+    // stop, so the renderer never starts from a zero-width column.
+    private property <length> reported-width: 0px;
+    private property <length> reported-height: 0px;
+    changed width => { root.reported-width = root.width; root.geometry(root.width / 1px,root.height / 1px); }
+    changed height => { root.reported-height = root.height; root.geometry(root.width / 1px,root.height / 1px); }
+    Timer {
+        interval: 120ms;
+        running: root.reported-width != root.width || root.reported-height != root.height;
+        triggered => {
+            root.reported-width = root.width;
+            root.reported-height = root.height;
+            root.geometry(root.width / 1px,root.height / 1px);
+        }
+    }
     VerticalLayout {
         spacing: 0px;
         view := LyricsView {
             interactive: root.interactive;
+            horizontal-stretch: 1;
             vertical-stretch: 1;
             lines: root.lines;
             focus-values: root.focus-values;
@@ -73,8 +88,10 @@ export component NativeLyrics inherits Rectangle {
             instrumental-frames: root.instrumental-frames;
             background-color: transparent;
             foreground-color: root.active-color;
+            // 0.68 alpha over muted ink was unreadable at secondary sizes;
+            // the cap now only removes the last 15% of the inactive alpha.
             muted-color: root.timed && !root.manual
-                ? root.inactive-color.with-alpha(min(root.inactive-color.alpha / 255.0, 0.5))
+                ? root.inactive-color.with-alpha(min(root.inactive-color.alpha / 255.0, 0.85))
                 : root.inactive-color;
             accent-color: root.active-color;
             font-family: root.style.family;
@@ -87,8 +104,8 @@ export component NativeLyrics inherits Rectangle {
             target-scroll-pos-ratio: root.scroll-ratio;
             scroll-duration-ms: root.scroll-duration;
             scroll-easing-profile: 7;
-            line-padding: root.compact-padding ? 8px : root.size >= 40 ? 32px : 20px;
-            scroll-padding: root.compact-padding ? 8px : root.size >= 40 ? 36px : 24px;
+            line-padding: root.compact-padding ? 8px : root.size >= 40 ? 20px : 14px;
+            scroll-padding: root.compact-padding || root.height < 220px ? 6px : min(24px, max(8px, root.height * 0.08));
             line-spacing: root.style.line-spacing;
             active-scale: root.style.active-scale;
             inactive-scale: root.style.inactive-scale;
@@ -143,7 +160,7 @@ export component NativeLyrics inherits Rectangle {
         // both would paint the button straight over the credits line.
         if root.credits != "" && !root.stage && !root.manual: Text {
             text: I18n.tr("Автори: ") + root.credits;
-            color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap;
+            color: Tokens.ink-200; font-size: 0.8571rem; wrap: word-wrap;
         }
     }
     if root.manual: Action {

@@ -27,7 +27,7 @@ impl Default for Appearance {
         Self {
             family: "Satoshi".into(),
             glow_color: None,
-            glow_radius: 6.,
+            glow_radius: 10.,
             glow_duration: 1200.,
             glow: true,
             swipe: true,
@@ -38,8 +38,8 @@ impl Default for Appearance {
             fade: true,
             inactive_blur: 2.,
             line_spacing: 1.333,
-            active_scale: 1.,
-            inactive_scale: 0.95,
+            active_scale: 1.02,
+            inactive_scale: 0.94,
             swipe_duration: 1.6,
             swipe_lead: 0.1,
             wave_duration: 900.,
@@ -62,7 +62,7 @@ pub struct NativeTheme {
     #[serde(default)]
     pub appearance: Appearance,
     #[serde(default)]
-    pub settings: crate::braccato::settings::ThemeSettings,
+    pub settings: crate::vey_lrc_core::settings::ThemeSettings,
 }
 impl Default for NativeTheme {
     fn default() -> Self {
@@ -87,7 +87,7 @@ impl NativeTheme {
             family: a.family.clone().into(),
             glow_color: slint::Color::from_argb_encoded(
                 a.glow_color
-                    .unwrap_or((self.active & 0xffffff) | 0x50000000),
+                    .unwrap_or((self.active & 0xffffff) | 0x54000000),
             ),
             glow_radius: a.glow_radius,
             glow_duration: a.glow_duration,
@@ -258,11 +258,11 @@ pub fn apply_settings(w: &crate::MainWindow, settings: &crate::services::Setting
 }
 pub fn convert(css: &str) -> NativeTheme {
     let source = css.to_owned();
-    let compiled = crate::braccato::rics::compile(css, Default::default());
+    let compiled = crate::vey_lrc_core::rics::compile(css, Default::default());
     let css = compiled.css.as_str();
     let mut theme = NativeTheme {
         source,
-        settings: crate::braccato::settings::ThemeSettings::from_css(css),
+        settings: crate::vey_lrc_core::settings::ThemeSettings::from_css(css),
         ..Default::default()
     };
     theme.errors = compiled.errors;
@@ -296,6 +296,7 @@ pub fn convert(css: &str) -> NativeTheme {
             || selector == ":host"
             || selector.contains("blyrics")
             || selector.contains("braccato")
+            || selector.contains("vey-lrc")
             || player_selector;
         if !valid {
             theme.unsupported.push(selector.into());
@@ -375,19 +376,19 @@ pub fn convert(css: &str) -> NativeTheme {
                     .filter(|n| n.is_finite())
                     .map(|v| theme.settings.target_ratio = v.clamp(0., 1.))
                     .is_some(),
-                "--blyrics-line-scroll-duration" => crate::braccato::settings::milliseconds(value)
+                "--blyrics-line-scroll-duration" => crate::vey_lrc_core::settings::milliseconds(value)
                     .filter(|n| *n >= 0)
                     .map(|n| theme.settings.scroll_duration_ms = n as u64)
                     .is_some(),
                 "--blyrics-richsync-timing-offset" => {
-                    crate::braccato::settings::milliseconds(value)
+                    crate::vey_lrc_core::settings::milliseconds(value)
                         .map(|n| theme.settings.richsync_offset_ms = n)
                         .is_some()
                 }
-                "--blyrics-scroll-timing-offset" => crate::braccato::settings::milliseconds(value)
+                "--blyrics-scroll-timing-offset" => crate::vey_lrc_core::settings::milliseconds(value)
                     .map(|n| theme.settings.scroll_offset_ms = n.clamp(-60000, 60000))
                     .is_some(),
-                "--blyrics-timing-offset" => crate::braccato::settings::milliseconds(value)
+                "--blyrics-timing-offset" => crate::vey_lrc_core::settings::milliseconds(value)
                     .map(|n| theme.settings.line_offset_ms = n)
                     .is_some(),
                 "font-weight" | "--blyrics-font-weight" => value
@@ -427,7 +428,7 @@ pub fn convert(css: &str) -> NativeTheme {
                     .map(|v| theme.appearance.glow_radius = v)
                     .is_some(),
                 "--blyrics-highlight-glow-min-duration" | "--blyrics-letter-wave-duration" => {
-                    crate::braccato::settings::milliseconds(value)
+                    crate::vey_lrc_core::settings::milliseconds(value)
                         .filter(|n| *n > 0 && *n <= 10000)
                         .map(|n| {
                             if name.contains("glow") {
@@ -450,7 +451,7 @@ pub fn convert(css: &str) -> NativeTheme {
                 "--blyrics-inactive-blur" => number(value, "px", 0., 12.)
                     .map(|v| theme.appearance.inactive_blur = v)
                     .is_some(),
-                "--blyrics-wobble-duration" => crate::braccato::settings::milliseconds(value)
+                "--blyrics-wobble-duration" => crate::vey_lrc_core::settings::milliseconds(value)
                     .filter(|n| *n > 0 && *n <= 10000)
                     .map(|n| theme.appearance.wobble_duration = n as f32)
                     .is_some(),
@@ -516,7 +517,7 @@ pub fn convert(css: &str) -> NativeTheme {
                 "--vey-ambient-strength" => number(value, "", 0., 1.5)
                     .map(|v| theme.player.ambient = Some(v))
                     .is_some(),
-                "--vey-theme-duration" => crate::braccato::settings::milliseconds(value)
+                "--vey-theme-duration" => crate::vey_lrc_core::settings::milliseconds(value)
                     .filter(|v| *v >= 0 && *v <= 2000)
                     .map(|v| theme.player.motion_ms = Some(v as f32))
                     .is_some(),
@@ -699,8 +700,8 @@ mod tests {
     fn normal_fill_is_light_with_whole_word_motion_and_optional_letter_waves() {
         let default = NativeTheme::default();
         assert!(!default.appearance.wave && default.appearance.wobble);
-        assert_eq!(default.appearance.glow_radius, 6.);
-        assert_eq!(default.style().glow_color.alpha(), 0x50);
+        assert_eq!(default.appearance.glow_radius, 10.);
+        assert_eq!(default.style().glow_color.alpha(), 0x54);
         let enabled=convert(":root{--blyrics-animate-letter-wave:1;--blyrics-animate-word-wobble:1;--blyrics-highlight-glow-radius-from:12.8px;}");
         assert!(enabled.appearance.wave && enabled.appearance.wobble);
         assert_eq!(enabled.appearance.glow_radius, 12.8);
@@ -743,7 +744,7 @@ mod tests {
     fn invalid_effect_values_are_reported_without_invalidating_defaults() {
         let theme=convert(":root {--blyrics-highlight-glow-radius-from:NaNpx;--blyrics-line-height:-10;--blyrics-animate-highlight-glow:maybe;}");
         assert_eq!(theme.unsupported.len(), 3);
-        assert_eq!(theme.appearance.glow_radius, 6.);
+        assert_eq!(theme.appearance.glow_radius, 10.);
         assert_eq!(theme.appearance.line_spacing, 1.333);
         assert!(theme.appearance.glow);
     }

@@ -340,7 +340,9 @@ pub async fn import_playlist(id: String) -> Result<ImportedPlaylist, String> {
         return Err("Некоректний ID плейліста Spotify.".into());
     }
     let (name, rows) = public_embed(&id).await?;
-    let mut match_cache = load_matches();
+    let mut match_cache = tokio::task::spawn_blocking(load_matches)
+        .await
+        .unwrap_or_default();
     let mut row_ids = Vec::with_capacity(rows.len());
     let mut candidates = Vec::new();
     let mut candidate_ids = HashSet::new();
@@ -394,7 +396,7 @@ pub async fn import_playlist(id: String) -> Result<ImportedPlaylist, String> {
     }
     // Keep successful individual mappings after an all-or-nothing playlist
     // failure so a retry does not repeat work already verified as exact.
-    let _ = save_matches(&match_cache);
+    let _ = tokio::task::spawn_blocking(move || save_matches(&match_cache)).await;
     if !failures.is_empty() {
         let failure_count = failures.len();
         failures.truncate(5);

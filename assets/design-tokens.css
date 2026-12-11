@@ -16,7 +16,7 @@
   --i-100: #f5f5f5;
   --i-150: #dddddd;
   --i-200: #bdbdbd;
-  --i-300: #999999;
+  --i-300: #ababab;
 
   /* Brand + status */
   --brand-300: #75b4ff;
@@ -31,6 +31,7 @@
   --a-04: rgba(255, 255, 255, 0.04);
   --a-06: rgba(255, 255, 255, 0.06);
   --a-08: rgba(255, 255, 255, 0.08);
+  --a-10: rgba(255, 255, 255, 0.10);
   --a-12: rgba(255, 255, 255, 0.12);
   --a-16: rgba(255, 255, 255, 0.16);
   --a-24: rgba(255, 255, 255, 0.24);
@@ -49,7 +50,7 @@
   --surface-raised: var(--n-150);
   --surface-overlay: var(--n-200);
   --surface-sunken: var(--n-50);
-  --surface-hover: var(--a-08);
+  --surface-hover: var(--a-06);
   --surface-press: var(--a-12);
   --surface-selected: var(--a-16);
 
@@ -96,8 +97,9 @@
   --dur-fast: 120ms;
   --dur-base: 180ms;
   --dur-slow: 280ms;
-  --ease: var(--dur-base) cubic-bezier(0.2, 0, 0, 1);
-  --ease-out: var(--dur-slow) cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease: var(--dur-base) var(--ease-standard);
+  --ease-out: var(--dur-slow) var(--ease-standard);
 
   /* Elevation */
   --shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);

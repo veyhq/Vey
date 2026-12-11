@@ -1,6 +1,6 @@
-//! Native Braccato view driver. Only active/changed rows are written per frame.
+//! Native Vey LRC view driver. Only active/changed rows are written per frame.
 use crate::{
-    braccato::{engine::*, render::PreparedText},
+    vey_lrc_core::{engine::*, render::PreparedText},
     *,
 };
 use slint::{ComponentHandle, Model, ModelRc};
@@ -26,6 +26,10 @@ struct View {
     geometry_dirty: bool,
     passive: PassiveScroll,
     richsync: bool,
+    last_ms: i64,
+    last_stage: bool,
+    last_effective_offset: Option<i32>,
+    last_user_scrolling: bool,
 }
 pub fn install(w: &MainWindow) {
     let view = Rc::new(RefCell::new(View::default()));
@@ -60,6 +64,7 @@ pub fn install(w: &MainWindow) {
     let owner: Rc<RefCell<Option<slint::Timer>>> = Rc::new(RefCell::new(None));
     let keep = owner.clone();
     let timer = slint::Timer::default();
+    let timer_ref = owner.clone();
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(32),
@@ -68,10 +73,21 @@ pub fn install(w: &MainWindow) {
                 keep.borrow_mut().take();
                 return;
             };
-            if w.get_active_view() != "lyrics"
-                || w.get_lyrics_web_ready()
-                || w.get_lyrics_web_required()
-            {
+            let visible = w.get_active_view() == "lyrics";
+            let playing = w.get_player_state() == "playing";
+            let interval = Duration::from_millis(if !visible {
+                200
+            } else if playing {
+                32
+            } else {
+                120
+            });
+            if let Some(t) = timer_ref.borrow().as_ref() {
+                if t.interval() != interval {
+                    t.set_interval(interval);
+                }
+            }
+            if !visible {
                 return;
             }
             let mut v = view.borrow_mut();
@@ -103,6 +119,7 @@ pub fn install(w: &MainWindow) {
                 v.scroll = ScrollState::default();
                 v.passive = PassiveScroll::default();
                 v.richsync = false;
+                v.last_ms = -1;
                 let mut spans = vec![];
                 for i in 0..model.row_count() {
                     if let Some(row) = model.row_data(i) {
@@ -140,14 +157,42 @@ pub fn install(w: &MainWindow) {
             } else {
                 w.get_lyrics_line_offset_ms()
             };
-            w.set_lyrics_effective_offset_ms(theme_offset);
+            // Guarded write, like the native driver: an unconditional set on
+            // every 32 ms tick invalidates the property (and its bindings)
+            // even when the offset has not changed.
+            if v.last_effective_offset != Some(theme_offset) {
+                w.set_lyrics_effective_offset_ms(theme_offset);
+                v.last_effective_offset = Some(theme_offset);
+            }
             let ms = v
                 .clock
                 .position_ms(now, (w.get_duration() as f64 * 1000.) as i64)
-                + w.get_lyrics_offset() as i64
-                + theme_offset as i64;
+                .saturating_add(w.get_lyrics_offset() as i64)
+                .saturating_add(theme_offset as i64);
             let restyle = replaced || v.style != style;
             v.style = style;
+            let stage_mode = w.get_lyrics_stage() && !plain;
+            // Drain queued row geometry before the idle early-return below.
+            // The queue is only consumed here and further down this tick;
+            // returning first left a paused view with `geometry_dirty` forever
+            // false, so a resize while paused never re-anchored the scroll.
+            for (index, geometry) in geometry_events.borrow_mut().drain(..) {
+                if let Some(slot) = v.geometry.get_mut(index) {
+                    *slot = geometry;
+                    v.geometry_dirty = true;
+                }
+            }
+            if !playing
+                && !restyle
+                && !v.geometry_dirty
+                && v.last_stage == stage_mode
+                && v.last_ms == ms
+                && v.scroll.user_scrolling(now as i64) == v.last_user_scrolling
+            {
+                return;
+            }
+            v.last_ms = ms;
+            v.last_stage = stage_mode;
             let mut active = std::mem::take(&mut v.active);
             if !plain {
                 v.timeline.active_into(ms, &mut active);
@@ -164,7 +209,6 @@ pub fn install(w: &MainWindow) {
                     .copied()
                     .collect::<Vec<_>>()
             };
-            let stage_mode = w.get_lyrics_stage() && !plain;
             let stage_key = if stage_mode {
                 v.enter.partition_point(|t| *t <= ms)
             } else {
@@ -180,54 +224,70 @@ pub fn install(w: &MainWindow) {
             dirty.sort_unstable();
             dirty.dedup();
             for i in dirty {
-                if let Some(mut row) = model.row_data(i) {
-                    let prior = (
+                let View {
+                    lead,
+                    backing,
+                    romanized,
+                    roles,
+                    ..
+                } = &mut *v;
+                let (Some(mut row), Some(lead), Some(backing), Some(romanized)) = (
+                    model.row_data(i),
+                    lead.get_mut(i),
+                    backing.get_mut(i),
+                    romanized.get_mut(i),
+                ) else {
+                    continue;
+                };
+                let prior = (
+                    row.active,
+                    row.stage_role,
+                    lead.updates(),
+                    backing.updates(),
+                    romanized.updates(),
+                );
+                let on = plain || active.binary_search(&i).is_ok();
+                row.active = on;
+                row.stage_role = if stage_mode {
+                    match roles.get(i) {
+                        Some(StageRole::Current) => 2,
+                        Some(StageRole::Previous) => 1,
+                        _ => 0,
+                    }
+                } else {
+                    -1
+                };
+                row.rendered = lead.render(ms, on, foreground, background, weight, false, reduced);
+                row.background_rendered =
+                    backing.render(ms, on, foreground, background, 600, true, reduced);
+                row.roman_rendered =
+                    romanized.render(ms, on, foreground, background, 500, false, reduced);
+                if prior
+                    != (
                         row.active,
                         row.stage_role,
-                        v.lead[i].updates(),
-                        v.backing[i].updates(),
-                        v.romanized[i].updates(),
-                    );
-                    let on = plain || active.binary_search(&i).is_ok();
-                    row.active = on;
-                    row.stage_role = if stage_mode {
-                        match v.roles.get(i) {
-                            Some(StageRole::Current) => 2,
-                            Some(StageRole::Previous) => 1,
-                            _ => 0,
-                        }
-                    } else {
-                        -1
-                    };
-                    row.rendered =
-                        v.lead[i].render(ms, on, foreground, background, weight, false, reduced);
-                    row.background_rendered =
-                        v.backing[i].render(ms, on, foreground, background, 600, true, reduced);
-                    row.roman_rendered =
-                        v.romanized[i].render(ms, on, foreground, background, 500, false, reduced);
-                    if prior
-                        != (
-                            row.active,
-                            row.stage_role,
-                            v.lead[i].updates(),
-                            v.backing[i].updates(),
-                            v.romanized[i].updates(),
-                        )
-                    {
-                        model.set_row_data(i, row);
-                    }
+                        lead.updates(),
+                        backing.updates(),
+                        romanized.updates(),
+                    )
+                {
+                    model.set_row_data(i, row);
                 }
             }
             for (index, geometry) in geometry_events.borrow_mut().drain(..) {
-                if index < v.geometry.len() {
-                    v.geometry[index] = geometry;
+                if let Some(slot) = v.geometry.get_mut(index) {
+                    *slot = geometry;
                     v.geometry_dirty = true;
                 }
             }
             if !plain {
+                // Same construction as the native driver: lookahead/ending come
+                // from the window (seeded from ThemeSettings, whose defaults
+                // derive from ScrollPolicy::default), the rest from Default.
                 let policy = ScrollPolicy {
                     target_ratio: w.get_lyrics_scroll_ratio(),
                     lookahead_ms: w.get_lyrics_lookahead_ms() as i64,
+                    ending_threshold_ms: w.get_lyrics_ending_threshold_ms() as i64,
                     ..Default::default()
                 };
                 let changed = {
@@ -243,7 +303,7 @@ pub fn install(w: &MainWindow) {
                     if let Some(anchor) = anchor {
                         let end = v.timeline.lookahead_end(ms, policy.lookahead_ms);
                         let mut indices = active.clone();
-                        indices.extend(anchor + 1..end);
+                        indices.extend(anchor.saturating_add(1)..end);
                         indices.sort_unstable();
                         indices.dedup();
                         let geometry = indices
@@ -288,7 +348,11 @@ pub fn install(w: &MainWindow) {
                     w.set_lyrics_scroll_target(target);
                 }
             }
-            w.set_lyrics_user_scrolling(v.scroll.user_scrolling(now as i64));
+            let manual_now = v.scroll.user_scrolling(now as i64);
+            if manual_now != v.last_user_scrolling {
+                w.set_lyrics_user_scrolling(manual_now);
+                v.last_user_scrolling = manual_now;
+            }
             w.set_lyrics_position(ms.clamp(0, i32::MAX as i64) as i32);
             v.previous.clear();
             v.previous.extend_from_slice(&active);

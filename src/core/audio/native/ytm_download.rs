@@ -1,4 +1,18 @@
 use super::*;
+async fn read_bounded_body(mut res: reqwest::Response, max_bytes: u64) -> Result<Vec<u8>, String> {
+    if res.content_length().is_some_and(|len| len > max_bytes) {
+        return Err("audio download exceeds size limit".into());
+    }
+    let mut out = Vec::with_capacity(res.content_length().unwrap_or(0).min(max_bytes) as usize);
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
+        if (out.len() as u64).saturating_add(chunk.len() as u64) > max_bytes {
+            return Err("audio download exceeds size limit".into());
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 pub(super) async fn download_audio_bytes(
     client: &reqwest::Client,
@@ -31,13 +45,19 @@ pub(super) async fn download_audio_bytes_with_progress(
         if status.is_success() {
             // Server ignored Range: treat the body as the whole file.
             let total = res.content_length();
+            if total.is_some_and(|size| size == 0 || size > MAX_AUDIO_BYTES) {
+                return Err("audio download exceeds size limit".into());
+            }
             let mut response = res;
-            let mut body = Vec::with_capacity(total.unwrap_or(0).min(usize::MAX as u64) as usize);
+            let mut body = Vec::with_capacity(total.unwrap_or(0).min(MAX_AUDIO_BYTES) as usize);
             while let Some(chunk) = response
                 .chunk()
                 .await
                 .map_err(|e| e.without_url().to_string())?
             {
+                if (body.len() as u64).saturating_add(chunk.len() as u64) > MAX_AUDIO_BYTES {
+                    return Err("audio download exceeds size limit".into());
+                }
                 body.extend_from_slice(&chunk);
                 report_audio_progress(&progress, body.len() as u64, total);
             }
@@ -55,16 +75,12 @@ pub(super) async fn download_audio_bytes_with_progress(
         .get(reqwest::header::CONTENT_RANGE)
         .and_then(|value| value.to_str().ok())
         .and_then(parse_content_range_total);
-    if total.is_some_and(|size| size == 0 || size > AUDIO_CHUNK_BYTES * AUDIO_MAX_CHUNKS as u64) {
+    if total.is_some_and(|size| size == 0 || size > MAX_AUDIO_BYTES) {
         return Err("audio download exceeds size limit".into());
     }
     let first = match total {
         Some(total) => audio_chunk(res, 0, end0.min(total - 1), total).await?,
-        None => res
-            .bytes()
-            .await
-            .map_err(|e| e.without_url().to_string())?
-            .to_vec(),
+        None => read_bounded_body(res, MAX_AUDIO_BYTES).await?,
     };
     if first.is_empty() {
         return Err("audio download too small".to_string());
@@ -184,7 +200,8 @@ pub(super) async fn download_audio_bytes_sequential(
             .map_err(|e| e.to_string())?;
         match res.status() {
             s if s == reqwest::StatusCode::PARTIAL_CONTENT => {
-                let chunk = res.bytes().await.map_err(|e| e.to_string())?;
+                let remaining = MAX_AUDIO_BYTES.saturating_sub(out.len() as u64);
+                let chunk = read_bounded_body(res, remaining).await?;
                 if chunk.is_empty() || chunk.len() < AUDIO_CHUNK_BYTES as usize {
                     out.extend_from_slice(&chunk);
                     report_audio_progress(&progress, out.len() as u64, None);
@@ -195,7 +212,8 @@ pub(super) async fn download_audio_bytes_sequential(
             }
             s if s == reqwest::StatusCode::RANGE_NOT_SATISFIABLE => break,
             s if s.is_success() => {
-                let body = res.bytes().await.map_err(|e| e.to_string())?;
+                let remaining = MAX_AUDIO_BYTES.saturating_sub(out.len() as u64);
+                let body = read_bounded_body(res, remaining).await?;
                 out.extend_from_slice(&body);
                 report_audio_progress(&progress, out.len() as u64, None);
                 break;
@@ -268,7 +286,7 @@ pub(super) fn cached_audio_from_index(dir: &Path, id: &str) -> Option<YtmCachedT
     let index: AudioCacheIndex = serde_json::from_slice(&std::fs::read(index_path).ok()?).ok()?;
     if index.video_id != id
         || !matches!(index.format.as_str(), "m4a" | "mp3" | "webm")
-        || !(1024..=AUDIO_CHUNK_BYTES * AUDIO_MAX_CHUNKS as u64).contains(&index.byte_len)
+        || !(1024..=MAX_AUDIO_BYTES).contains(&index.byte_len)
     {
         return None;
     }
@@ -331,12 +349,17 @@ pub(super) async fn ytm_cache_stream_with_progress(
         return Ok(None);
     }
     let dir = std::env::temp_dir().join("vey-yt");
-    if let Some(track) = cached_audio_from_index(&dir, &id) {
+    let cache_dir = dir.clone();
+    let cache_id = id.clone();
+    if let Some(track) =
+        tokio::task::spawn_blocking(move || cached_audio_from_index(&cache_dir, &cache_id))
+            .await
+            .map_err(|e| e.to_string())?
+    {
         report_audio_progress(&progress, 1, Some(1));
         return Ok(Some(track));
     }
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(25))
         .timeout(Duration::from_secs(60))
         .build()
         .map_err(|e| e.to_string())?;
@@ -344,15 +367,24 @@ pub(super) async fn ytm_cache_stream_with_progress(
         Some(audio) => audio,
         None => return Ok(None),
     };
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(format!("{id}.{}", audio_ext_for_mime(&audio.mime)));
     let expected_size = reqwest::Url::parse(&audio.url).ok().and_then(|url| {
         url.query_pairs()
             .find(|(key, _)| key == "clen")
             .and_then(|(_, value)| value.parse::<u64>().ok())
     });
-    let cached_size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-    let fresh = cached_size > 1024 && expected_size.is_none_or(|size| cached_size == size);
+    let (cached_size, fresh) = {
+        let dir = dir.clone();
+        let path = path.clone();
+        tokio::task::spawn_blocking(move || {
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let cached_size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+            let fresh = cached_size > 1024 && expected_size.is_none_or(|size| cached_size == size);
+            Ok::<_, String>((cached_size, fresh))
+        })
+        .await
+        .map_err(|e| e.to_string())??
+    };
     if !fresh {
         let bytes =
             download_audio_with_fresh_stream(&client, &id, &audio, progress.clone()).await?;
@@ -363,7 +395,10 @@ pub(super) async fn ytm_cache_stream_with_progress(
             return Err("audio incomplete download".to_string());
         }
         // Publish only a complete file; interruption cannot leave a playable-looking cache entry.
-        publish_cached_audio(&path, &bytes)?;
+        let publish_path = path.clone();
+        tokio::task::spawn_blocking(move || publish_cached_audio(&publish_path, &bytes))
+            .await
+            .map_err(|e| e.to_string())??;
     }
     let track = YtmCachedTrack {
         path: path.to_string_lossy().to_string(),
@@ -373,9 +408,16 @@ pub(super) async fn ytm_cache_stream_with_progress(
         artist: audio.artist,
     };
     if !fresh || expected_size == Some(cached_size) {
-        if let Ok(metadata) = std::fs::metadata(&path) {
-            write_audio_cache_index(&dir, &id, &track, metadata.len());
-        }
+        let meta_dir = dir;
+        let meta_id = id;
+        let meta_path = path;
+        let meta_track = track.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Ok(metadata) = std::fs::metadata(&meta_path) {
+                write_audio_cache_index(&meta_dir, &meta_id, &meta_track, metadata.len());
+            }
+        })
+        .await;
     }
     Ok(Some(track))
 }

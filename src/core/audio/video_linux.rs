@@ -78,7 +78,14 @@ impl Surface {
                 .spawn()
             {
                 Ok(mut child) => {
-                    let mut output = child.stdout.take().unwrap();
+                    let Some(mut output) = child.stdout.take() else {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        self.failed_url = url.into();
+                        w.set_video_frame(Default::default());
+                        w.set_video_ready(false);
+                        return;
+                    };
                     let (tx, rx) = mpsc::sync_channel(2);
                     std::thread::spawn(move || loop {
                         let mut bytes = vec![0; 480 * 270 * 4];

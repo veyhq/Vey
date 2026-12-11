@@ -1,6 +1,6 @@
 //! Bounded, lazy inactive-line paint. Never rasterize a whole song on a frame.
 use crate::native_lyric_masks::{Job, MaskWorker};
-use crate::BraccatoRow;
+use crate::VeyLrcRow;
 use slint::{Model, ModelRc};
 
 #[derive(Default)]
@@ -44,6 +44,7 @@ pub struct FocusPaint {
     builds: usize,
     blends: Vec<(usize, Blend)>,
     cleared: Vec<usize>,
+    anim_dirty: bool,
 }
 
 #[cfg(test)]
@@ -53,7 +54,7 @@ mod tests {
     fn focus_frames_change_only_float_cells_and_manual_scroll_restores_sharp_ink() {
         use slint::{Rgba8Pixel, SharedPixelBuffer, VecModel};
         use std::rc::Rc;
-        let rows: ModelRc<BraccatoRow> = Rc::new(VecModel::from(vec![BraccatoRow {
+        let rows: ModelRc<VeyLrcRow> = Rc::new(VecModel::from(vec![VeyLrcRow {
             sustain_blurred: slint::Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::new(1, 1)),
             ..Default::default()
         }]))
@@ -92,9 +93,9 @@ mod tests {
     }
     #[test]
     fn inactive_masks_are_bounded_cached_and_released_outside_the_view() {
-        let rows: ModelRc<BraccatoRow> = Rc::new(VecModel::from(
+        let rows: ModelRc<VeyLrcRow> = Rc::new(VecModel::from(
             (0..100)
-                .map(|i| BraccatoRow {
+                .map(|i| VeyLrcRow {
                     text: format!("Native focus line {i}").into(),
                     font_family: "Satoshi".into(),
                     source_index: i,
@@ -133,8 +134,19 @@ impl FocusPaint {
         self.cursor = 0;
         self.blends.clear();
         self.cleared.clear();
+        self.anim_dirty = true;
     }
-    pub fn poll(&mut self, rows: &ModelRc<BraccatoRow>) {
+    pub fn invalidate_animation(&mut self) {
+        self.anim_dirty = true;
+    }
+    pub fn is_animating(&self) -> bool {
+        !self.cleared.is_empty()
+            || self
+                .blends
+                .iter()
+                .any(|(_, b)| (b.value - b.target).abs() > 1e-4)
+    }
+    pub fn poll(&mut self, rows: &ModelRc<VeyLrcRow>) {
         let Some(result) = self.worker.as_ref().and_then(MaskWorker::take) else {
             return;
         };
@@ -160,22 +172,18 @@ impl FocusPaint {
         self.painted.retain(|(i, _)| *i != result.index);
         self.painted.push((result.index, result.key));
         self.builds += 1;
+        self.anim_dirty = true;
     }
-    pub fn sync(
-        &mut self,
-        rows: &ModelRc<BraccatoRow>,
-        visual: usize,
-        source: usize,
-        enabled: bool,
-    ) {
+    pub fn sync(&mut self, rows: &ModelRc<VeyLrcRow>, visual: usize, source: usize, enabled: bool) {
         let key = (visual, source, enabled);
         if self.key == Some(key) {
             return;
         }
         self.key = Some(key);
+        self.anim_dirty = true;
         self.cursor = 0;
         let range = if enabled {
-            visual.saturating_sub(5)..(visual + 9).min(rows.row_count())
+            visual.saturating_sub(5)..visual.saturating_add(9).min(rows.row_count())
         } else {
             0..0
         };
@@ -207,7 +215,7 @@ impl FocusPaint {
                 self.near.push(index);
             }
         }
-        // Paint the next line first; it is the main visual handoff in Braccato.
+        // Paint the next line first; it is the main visual handoff in Vey LRC.
         self.near.sort_by_key(|i| {
             (
                 rows.row_data(*i)
@@ -218,7 +226,7 @@ impl FocusPaint {
     }
     pub fn prepare_one(
         &mut self,
-        rows: &ModelRc<BraccatoRow>,
+        rows: &ModelRc<VeyLrcRow>,
         size: f32,
         weight: u16,
         blur: f32,
@@ -226,14 +234,19 @@ impl FocusPaint {
         if self.in_flight {
             return false;
         }
-        while self.cursor < self.near.len() {
-            let index = self.near[self.cursor];
+        while let Some(&index) = self.near.get(self.cursor) {
             self.cursor += 1;
             let Some(row) = rows.row_data(index) else {
                 continue;
             };
-            let radius =
-                [3., 3., 4.5, 6., 7.][row.sustain_distance as usize] * size / 48. * blur / 2.;
+            let radius = [0., 1.6, 2.8, 4.2, 5.4]
+                .get(row.sustain_distance.clamp(0, 4) as usize)
+                .copied()
+                .unwrap_or(0.)
+                * size
+                / 48.
+                * blur
+                / 2.;
             let key = (radius * 100.).round() as u16;
             if self.painted.contains(&(index, key)) {
                 continue;
@@ -268,11 +281,15 @@ impl FocusPaint {
     /// rasterization, source reads or allocation once the nearby band is warm.
     pub fn animate(
         &mut self,
-        rows: &ModelRc<BraccatoRow>,
+        rows: &ModelRc<VeyLrcRow>,
         values: &ModelRc<f32>,
         now: f64,
         snap: bool,
     ) {
+        if !self.anim_dirty && !self.is_animating() {
+            return;
+        }
+        self.anim_dirty = false;
         for index in self.cleared.drain(..) {
             values.set_row_data(index, 0.);
         }
@@ -300,10 +317,13 @@ impl FocusPaint {
                             started: now,
                         },
                     ));
-                    self.blends.len() - 1
+                    self.blends.len().saturating_sub(1)
                 }
             };
-            let value = self.blends[position].1.tick(target, now, snap);
+            let Some((_, blend)) = self.blends.get_mut(position) else {
+                continue;
+            };
+            let value = blend.tick(target, now, snap);
             if values.row_data(index) != Some(value) {
                 values.set_row_data(index, value);
             }

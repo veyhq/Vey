@@ -31,6 +31,9 @@ pub(crate) struct Camera {
     initialized: bool,
 }
 impl Camera {
+    pub fn is_moving(&self, now: f64) -> bool {
+        self.segment.is_some_and(|s| now < s.at + s.duration)
+    }
     pub fn reset(&mut self, position: f32) {
         self.position = position as f64;
         self.target = self.position;

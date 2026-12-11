@@ -47,6 +47,27 @@ pub(super) const PLAYER_CLIENTS: &[PlayerClient] = &[
     },
 ];
 
+pub(super) const FALLBACK_AUDIO_PLAYERS: &[PlayerClient] = &[
+    PlayerClient {
+        name: "ANDROID_VR",
+        version: "1.60.19",
+        header_name: "28",
+        host: "https://youtubei.googleapis.com",
+        origin: "https://www.youtube.com",
+    },
+    PlayerClient {
+        name: "IOS",
+        version: "20.10.4",
+        header_name: "5",
+        host: "https://youtubei.googleapis.com",
+        origin: "https://www.youtube.com",
+    },
+];
+
+const ANDROID_UA: &str = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
+const ANDROID_VR_UA: &str = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
+const IOS_UA: &str = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
+
 /// Raw player JSON for one client. Ok(None) = this client has no playable
 /// response (non-OK playability); try the next client.
 pub(super) async fn ytm_player_json(
@@ -56,55 +77,81 @@ pub(super) async fn ytm_player_json(
     player: &PlayerClient,
     video_id: &str,
 ) -> Result<Option<serde_json::Value>, String> {
+    let is_web = player.name == "WEB_REMIX";
     let mut body = serde_json::json!({
-        "context": innertube_context(player.name, player.version, visitor),
+        "context": innertube_context(player.name, player.version, if is_web { visitor } else { None }),
         "videoId": video_id,
-        "playbackContext": {
+        "contentCheckOk": true,
+        "racyCheckOk": true,
+    });
+    if is_web {
+        body["playbackContext"] = serde_json::json!({
             "contentPlaybackContext": {
                 "referer": format!("https://music.youtube.com/watch?v={video_id}"),
             }
-        },
-    });
-    if player.name == "VISIONOS" {
-        let context = &mut body["context"]["client"];
-        context["deviceMake"] = "Apple".into();
-        context["deviceModel"] = "RealityDevice17,1".into();
-        context["osName"] = "visionOS".into();
-        context["osVersion"] = "26.6.0.23O770".into();
-        context["userAgent"] = VISIONOS_UA.into();
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-            .to_le_bytes();
-        body["cpn"] = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(&nonce[..12])
-            .into();
-        body["contentCheckOk"] = true.into();
-        body["racyCheckOk"] = true.into();
+        });
     }
+    let ua = match player.name {
+        "VISIONOS" => {
+            let context = &mut body["context"]["client"];
+            context["deviceMake"] = "Apple".into();
+            context["deviceModel"] = "RealityDevice17,1".into();
+            context["osName"] = "visionOS".into();
+            context["osVersion"] = "26.6.0.23O770".into();
+            context["userAgent"] = VISIONOS_UA.into();
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+                .to_le_bytes();
+            body["cpn"] = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(&nonce[..12])
+                .into();
+            VISIONOS_UA
+        }
+        "ANDROID_VR" => {
+            let context = &mut body["context"]["client"];
+            context["deviceMake"] = "Oculus".into();
+            context["deviceModel"] = "Quest 3".into();
+            context["osName"] = "Android".into();
+            context["androidSdkVersion"] = 32.into();
+            context["userAgent"] = ANDROID_VR_UA.into();
+            ANDROID_VR_UA
+        }
+        "IOS" => {
+            let context = &mut body["context"]["client"];
+            context["deviceMake"] = "Apple".into();
+            context["deviceModel"] = "iPhone16,2".into();
+            context["osName"] = "iPhone".into();
+            context["osVersion"] = "18.3.2.22D82".into();
+            context["userAgent"] = IOS_UA.into();
+            IOS_UA
+        }
+        "ANDROID" => {
+            let context = &mut body["context"]["client"];
+            context["androidSdkVersion"] = 34.into();
+            context["userAgent"] = ANDROID_UA.into();
+            ANDROID_UA
+        }
+        _ => YT_UA,
+    };
     let mut req = client
         .post(format!(
             "{}/youtubei/v1/player?key={}&prettyPrint=false&alt=json",
             player.host, api_key
         ))
-        .header(
-            "User-Agent",
-            if player.name == "VISIONOS" {
-                VISIONOS_UA
-            } else {
-                YT_UA
-            },
-        )
+        .header("User-Agent", ua)
         .header("X-Goog-Api-Format-Version", "2")
         .header("Content-Type", "application/json")
         .header("Origin", player.origin)
         .header("Referer", format!("{}/", player.origin))
         .header("x-youtube-client-name", player.header_name)
-        .header("x-youtube-client-version", player.version)
-        .header("sec-ch-ua-full-version", YT_SEC_CH_UA_FULL);
-    if let Some(data) = visitor {
-        req = req.header("X-Goog-Visitor-Id", data);
+        .header("x-youtube-client-version", player.version);
+    if is_web {
+        req = req.header("sec-ch-ua-full-version", YT_SEC_CH_UA_FULL);
+        if let Some(data) = visitor {
+            req = req.header("X-Goog-Visitor-Id", data);
+        }
     }
     let res = req.json(&body).send().await.map_err(|e| e.to_string())?;
     if !res.status().is_success() {
@@ -220,7 +267,10 @@ pub(super) async fn ytm_audio_stream(
     let visitor = auth.visitor.clone();
     let mut last_error: Option<String> = None;
     let mut best: Option<YtmAudio> = None;
-    for player in std::iter::once(&AUDIO_PLAYER).chain(PLAYER_CLIENTS) {
+    for player in std::iter::once(&AUDIO_PLAYER)
+        .chain(PLAYER_CLIENTS)
+        .chain(FALLBACK_AUDIO_PLAYERS)
+    {
         match ytm_player_json(client, &auth.api_key, visitor.as_deref(), player, video_id).await {
             Err(error) => {
                 eprintln!(
@@ -243,11 +293,8 @@ pub(super) async fn ytm_audio_stream(
                     pick.as_ref().map(|audio| audio.bitrate).unwrap_or(0)
                 );
                 if let Some(pick) = pick {
-                    if player.name == "VISIONOS"
-                        && audio_container_rank(&pick.mime) == audio_container_rank("audio/mp4")
-                    {
-                        return Ok(Some(pick));
-                    }
+                    let is_mp4 =
+                        audio_container_rank(&pick.mime) == audio_container_rank("audio/mp4");
                     let better = best
                         .as_ref()
                         .map(|current| is_better_audio_pick(&pick.mime, pick.bitrate, current))
@@ -255,8 +302,13 @@ pub(super) async fn ytm_audio_stream(
                     if better {
                         best = Some(pick);
                     }
+                    if is_mp4
+                        && matches!(player.name, "VISIONOS" | "ANDROID" | "ANDROID_VR" | "IOS")
+                    {
+                        return Ok(best);
+                    }
                 }
-                // OK playability but cipher-only: a later client may differ.
+                // OK playability but cipher-only or webm-only: keep trying fallback clients.
             }
         }
     }
@@ -471,6 +523,7 @@ pub(super) fn sanitize_filename(text: &str) -> String {
 /// concatenate, like yt-dlp does.
 pub(super) const AUDIO_CHUNK_BYTES: u64 = 512 * 1024;
 pub(super) const AUDIO_MAX_CHUNKS: usize = 256;
+pub(super) const MAX_AUDIO_BYTES: u64 = AUDIO_CHUNK_BYTES * AUDIO_MAX_CHUNKS as u64;
 
 /// Parse `Content-Range: bytes 0-65535/1234567` → total size.
 /// Rejects the `bytes */N` (range-unsatisfied) form.
@@ -498,18 +551,21 @@ pub(super) const YT_ANDROID_REFERER: &str = "https://www.youtube.com/";
 pub(super) const AUDIO_DL_CONCURRENCY: usize = 4;
 
 pub(super) fn audio_user_agent(url: &str) -> &'static str {
-    if reqwest::Url::parse(url).ok().is_some_and(|url| {
+    let client = reqwest::Url::parse(url).ok().and_then(|url| {
         url.query_pairs()
-            .any(|(key, value)| key == "c" && value == "VISIONOS")
-    }) {
-        VISIONOS_UA
-    } else {
-        YT_ANDROID_UA
+            .find(|(key, _)| key == "c")
+            .map(|(_, value)| value.into_owned())
+    });
+    match client.as_deref() {
+        Some("VISIONOS") => VISIONOS_UA,
+        Some("ANDROID_VR") => ANDROID_VR_UA,
+        Some("IOS") => IOS_UA,
+        _ => YT_ANDROID_UA,
     }
 }
 
 pub(super) async fn audio_chunk(
-    res: reqwest::Response,
+    mut res: reqwest::Response,
     start: u64,
     end: u64,
     total: u64,
@@ -523,12 +579,22 @@ pub(super) async fn audio_chunk(
     {
         return Err(format!("audio invalid Content-Range (expected {expected})"));
     }
-    let chunk = res
-        .bytes()
-        .await
-        .map_err(|e| e.without_url().to_string())?
-        .to_vec();
-    if chunk.len() as u64 != end - start + 1 {
+    let expected_len = end
+        .checked_sub(start)
+        .and_then(|d| d.checked_add(1))
+        .filter(|&len| len <= MAX_AUDIO_BYTES)
+        .ok_or_else(|| format!("audio invalid range (bytes {start}-{end})"))?;
+    if res.content_length().is_some_and(|len| len > expected_len) {
+        return Err(format!("audio range exceeds limit (bytes {start}-{end})"));
+    }
+    let mut chunk = Vec::with_capacity(expected_len.min(AUDIO_CHUNK_BYTES) as usize);
+    while let Some(part) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
+        if (chunk.len() as u64).saturating_add(part.len() as u64) > expected_len {
+            return Err(format!("audio range exceeds limit (bytes {start}-{end})"));
+        }
+        chunk.extend_from_slice(&part);
+    }
+    if chunk.len() as u64 != expected_len {
         return Err(format!("audio incomplete range (bytes {start}-{end})"));
     }
     Ok(chunk)

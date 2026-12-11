@@ -618,16 +618,6 @@ pub(super) fn shots() -> Vec<Shot> {
             s_dialog_add,
         ),
         shot(
-            "71-dialog-auth",
-            "settings",
-            d.0,
-            d.1,
-            false,
-            "auth",
-            "account",
-            s_dialog_auth,
-        ),
-        shot(
             "72-dialog-bulk-add",
             "library",
             d.0,

@@ -22,15 +22,6 @@ function Find-Upx {
 Push-Location $projectRoot
 try {
     if (-not $SkipBuild) {
-        Push-Location tools/braccato-widget
-        try {
-            if (-not (Test-Path 'node_modules/esbuild')) {
-                npm ci --no-audit --no-fund
-                if ($LASTEXITCODE -ne 0) { throw 'Widget dependency install failed' }
-            }
-            npm run build
-            if ($LASTEXITCODE -ne 0) { throw 'Widget build failed' }
-        } finally { Pop-Location }
         cargo build --release --bin vey --locked
         if ($LASTEXITCODE -ne 0) { throw 'Release compilation failed' }
     }
@@ -55,18 +46,20 @@ try {
     $packagePath = Join-Path $projectRoot "dist/$packageName"
     New-Item -ItemType Directory -Force -Path $packagePath | Out-Null
     Copy-Item -LiteralPath $binaryPath -Destination (Join-Path $packagePath 'vey.exe') -Force
-    Copy-Item -LiteralPath docs/guides/RELEASE.md -Destination (Join-Path $packagePath 'README.md') -Force
-    Copy-Item -LiteralPath docs/guides/ACCOUNTS.md -Destination (Join-Path $packagePath 'ACCOUNTS.md') -Force
-    Copy-Item -LiteralPath docs/guides/MUSIC-ACCOUNTS.md -Destination (Join-Path $packagePath 'MUSIC-ACCOUNTS.md') -Force
-    Copy-Item -LiteralPath web/braccato/LICENSES.txt -Destination (Join-Path $packagePath 'THIRD-PARTY-LICENSES.txt') -Force
+    $docs = @(
+        @{ Source = 'docs/guides/RELEASE.md'; Name = 'README.md' },
+        @{ Source = 'docs/guides/ACCOUNTS.md'; Name = 'ACCOUNTS.md' },
+        @{ Source = 'docs/guides/MUSIC-ACCOUNTS.md'; Name = 'MUSIC-ACCOUNTS.md' }
+    )
+    $payload = @('vey.exe')
+    foreach ($doc in $docs) {
+        if (Test-Path -LiteralPath $doc.Source -PathType Leaf) {
+            Copy-Item -LiteralPath $doc.Source -Destination (Join-Path $packagePath $doc.Name) -Force
+            $payload += $doc.Name
+        }
+    }
     $archivePath = Join-Path $projectRoot "dist/$packageName.zip"
     Remove-Item -LiteralPath $archivePath -Force -ErrorAction SilentlyContinue
-    # Only the release payload ships. `vey.exe.WebView2` is the Edge profile the
-    # app generates next to the executable at runtime (History, Cookies, Login
-    # Data); running the packaged copy recreated it in dist/ and Compress-Archive
-    # swept it into the ZIP. Keep it out of the archive without deleting the
-    # local profile.
-    $payload = @('vey.exe', 'README.md', 'ACCOUNTS.md', 'MUSIC-ACCOUNTS.md', 'THIRD-PARTY-LICENSES.txt')
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [System.IO.Compression.ZipFile]::Open($archivePath, [System.IO.Compression.ZipArchiveMode]::Create)
     try {

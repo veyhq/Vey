@@ -10,7 +10,7 @@ export global Tokens {
     in-out property <color> ink-100: #f5f5f5;
     in-out property <color> ink-150: #dddddd;
     in-out property <color> ink-200: #bdbdbd;
-    in-out property <color> ink-300: #999999;
+    in-out property <color> ink-300: #ababab;
     in-out property <color> brand-300: #75b4ff;
     in-out property <color> brand-500: #3b82f6;
     in-out property <color> brand-600: #2563eb;
@@ -24,6 +24,14 @@ export global Tokens {
     // Keyboard focus indicator. Kept in the brand ramp so it reads on every
     // surface in the dark theme.
     in-out property <color> focus-ring: #75b4ff;
+    // Semantic surface state colors (alpha tokens from ink-100)
+    out property <color> surface-hover: #f5f5f50f;
+    out property <color> surface-press: #f5f5f51f;
+    out property <color> surface-selected: #f5f5f529;
+    out property <color> alpha-06: #f5f5f50f;
+    out property <color> alpha-10: #f5f5f51a;
+    out property <color> alpha-12: #f5f5f51f;
+    out property <color> alpha-16: #f5f5f529;
     // Type scale in px. Kept as a plain scale because rem is not allowed in a
     // global; the UI uses rem values derived from the 14px baseline instead.
     out property <length> font-micro: 11px;

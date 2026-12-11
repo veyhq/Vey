@@ -56,7 +56,7 @@ component AndroidNavItem inherits Rectangle {
     min-width: 44px;
     border-radius: Tokens.radius-sm;
     background: touch.pressed ? Tokens.neutral-150 : transparent;
-    border-width: keyboard.has-focus ? 1px : 0px;
+    border-width: keyboard.has-focus ? 2px : 0px;
     border-color: Tokens.focus-ring;
     VerticalLayout {
         alignment: center; spacing: 2px;
@@ -186,9 +186,14 @@ export component AndroidCoverStage inherits Rectangle {
     private property <length> details-height: 52px;
     private property <length> actions-height: 48px;
     private property <float> media-aspect: root.show-clip ? 16.0 / 9.0 : 1;
-    // Leave space for the track and its actions even when the allocated stage is short.
-    private property <length> media-height-limit: max(0px,
-        root.viewport-height - (root.compact ? 205px : 320px) - (root.volume-open ? 54px : 0px));
+    // Reserve only what this stage itself renders below the media (top inset,
+    // gaps, details, actions) and never more than the height actually
+    // allocated, so a short stage shrinks the cover instead of cropping it.
+    private property <length> stage-height: max(0px,
+        root.viewport-height - (root.compact ? 110px : 185px) - (root.volume-open ? 54px : 0px));
+    private property <length> below-media: root.top-inset
+        + (root.compact ? root.gap : 3 * root.gap + root.details-height + root.actions-height);
+    private property <length> media-height-limit: max(0px, root.stage-height - root.below-media);
     private property <length> media-width: min(root.media-height-limit * root.media-aspect,
         root.show-clip ? min(root.stage-width * 0.92, 440px) : min(root.stage-width * 0.64, 336px));
     vertical-stretch: 1;
@@ -221,7 +226,7 @@ export component AndroidCoverStage inherits Rectangle {
                 font-size: root.stage-width < 300px ? 1.4286rem : 1.7143rem; font-weight: 700;
                 min-width: 0px; horizontal-alignment: center; overflow: elide;
             }
-            Text { text: root.detail; color: Tokens.ink-300; font-size: 1rem; min-width: 0px; horizontal-alignment: center; overflow: elide; }
+            Text { text: root.detail; color: Tokens.ink-200; font-size: 1rem; min-width: 0px; horizontal-alignment: center; overflow: elide; }
         }
         Rectangle { vertical-stretch: 1; min-height: 0px; }
         if !root.compact: HorizontalLayout {

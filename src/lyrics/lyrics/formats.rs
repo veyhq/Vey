@@ -1,23 +1,55 @@
 use super::*;
 pub(super) fn parse_lrc_time(value: &str) -> Option<u64> {
-    let (minutes, rest) = value.trim().split_once(':')?;
+    // Accept `mm:ss(.frac)` and `hh:mm:ss(.frac)`. The previous split on the
+    // first ':' made the hour form fail: for `1:02:03.5` the fraction became
+    // `"03."`, which never parsed, silently dropping long-form cues.
+    let value = value.trim();
+    let mut fields = value.split(':');
+    let first = fields.next()?.trim();
+    let (hours, minutes, seconds_field) = match (fields.next(), fields.next()) {
+        (Some(second), None) => (0u64, first, second.trim()),
+        (Some(second), Some(third)) => {
+            if fields.next().is_some() {
+                return None;
+            }
+            (first.parse::<u64>().ok()?, second.trim(), third.trim())
+        }
+        _ => return None,
+    };
     let minutes = minutes.parse::<u64>().ok()?;
-    let (seconds, fraction) = rest.split_once(['.', ',', ':']).unwrap_or((rest, "0"));
+    if minutes >= 60 && hours > 0 {
+        return None;
+    }
+    let (seconds, fraction) = seconds_field
+        .split_once(['.', ','])
+        .unwrap_or((seconds_field, ""));
+    if seconds.is_empty()
+        || !seconds.bytes().all(|b| b.is_ascii_digit())
+        || !fraction.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
     let seconds = seconds.parse::<u64>().ok()?;
     if seconds >= 60 {
         return None;
     }
-    let fraction = fraction.chars().take(3).collect::<String>();
-    let millis = match fraction.len() {
-        0 => 0,
-        1 => fraction.parse::<u64>().ok()? * 100,
-        2 => fraction.parse::<u64>().ok()? * 10,
-        _ => fraction.parse::<u64>().ok()?,
-    };
+    // Round (do not truncate) sub-millisecond digits: `.9999` is 1000 ms,
+    // and the carry falls out of the saturating sum below.
+    let mut millis: u64 = 0;
+    let mut fraction_digits = fraction.bytes();
+    for scale in [100u64, 10, 1] {
+        if let Some(digit) = fraction_digits.next() {
+            millis += u64::from(digit - b'0') * scale;
+        }
+    }
+    if fraction_digits.next().is_some_and(|d| d >= b'5') {
+        millis += 1;
+    }
     Some(
-        minutes
-            .saturating_mul(60_000)
-            .saturating_add(seconds * 1_000)
+        hours
+            .saturating_mul(3_600_000)
+            .saturating_add(minutes.saturating_mul(60_000))
+            .saturating_add(seconds.saturating_mul(1_000))
             .saturating_add(millis),
     )
 }
@@ -30,7 +62,7 @@ pub(super) fn parse_media_time(value: &str) -> Option<u64> {
             .parse::<f64>()
             .ok()
             .filter(|n| n.is_finite())
-            .map(|n| n.max(0.0) as u64);
+            .map(|n| n.max(0.0).round() as u64);
     }
     if let Some(seconds) = value.strip_suffix('s') {
         return seconds
@@ -38,7 +70,7 @@ pub(super) fn parse_media_time(value: &str) -> Option<u64> {
             .parse::<f64>()
             .ok()
             .filter(|n| n.is_finite())
-            .map(|n| (n.max(0.0) * 1_000.0) as u64);
+            .map(|n| (n.max(0.0) * 1_000.0).round() as u64);
     }
     let fields = value.split(':').collect::<Vec<_>>();
     match fields.as_slice() {
@@ -52,7 +84,7 @@ pub(super) fn parse_media_time(value: &str) -> Option<u64> {
             Some(
                 h.saturating_mul(3_600_000)
                     .saturating_add(m.saturating_mul(60_000))
-                    .saturating_add((s * 1_000.0).max(0.0) as u64),
+                    .saturating_add((s * 1_000.0).round().max(0.0) as u64),
             )
         }
         _ => parse_lrc_time(value),
@@ -191,7 +223,7 @@ pub fn parse_lrc(input: &str) -> ParsedLyrics {
                     "au" | "lr" => {
                         result
                             .songwriters
-                            .extend(crate::braccato::credits::split_names(meta_value));
+                            .extend(crate::vey_lrc_core::credits::split_names(meta_value));
                         continue;
                     }
                     "by" | "length" | "re" | "tool" | "ve" => {
@@ -201,7 +233,7 @@ pub fn parse_lrc(input: &str) -> ParsedLyrics {
                         result.offset_ms = if meta_value.contains('.') {
                             meta_value
                                 .parse::<f64>()
-                                .map(|value| (value * 1_000.0) as i64)
+                                .map(|value| (value * 1_000.0).round() as i64)
                                 .unwrap_or(0)
                         } else {
                             meta_value.parse().unwrap_or(0)
@@ -234,7 +266,7 @@ pub fn parse_lrc(input: &str) -> ParsedLyrics {
             .any(|chunk| chunk.split('<').next().unwrap_or("").contains([':', '：']))
         {
             let clean_credit = LRC_WORD.replace_all(lead_raw, "");
-            if let Some(names) = crate::braccato::credits::credit_line(&clean_credit) {
+            if let Some(names) = crate::vey_lrc_core::credits::credit_line(&clean_credit) {
                 result.songwriters.extend(names);
                 continue;
             }
@@ -293,10 +325,11 @@ pub fn parse_lrc(input: &str) -> ParsedLyrics {
         }
     }
 
+    let offset_ms = result.offset_ms.saturating_neg();
     for line in &mut result.lines {
-        line.start_ms = adjust_time(line.start_ms, -result.offset_ms);
+        line.start_ms = adjust_time(line.start_ms, offset_ms);
         for part in &mut line.parts {
-            part.start_ms = adjust_time(part.start_ms, -result.offset_ms);
+            part.start_ms = adjust_time(part.start_ms, offset_ms);
         }
     }
     result.lines.sort_by_key(|line| line.start_ms);
@@ -317,7 +350,7 @@ pub fn parse_lrc(input: &str) -> ParsedLyrics {
         }
     }
     result.lines = merged;
-    result.songwriters = crate::braccato::credits::unique_names(result.songwriters);
+    result.songwriters = crate::vey_lrc_core::credits::unique_names(result.songwriters);
     for index in 0..result.lines.len() {
         if let Some(next) = result
             .lines
@@ -409,7 +442,7 @@ pub fn parse_qrc(input: &str) -> ParsedLyrics {
                 });
             }
         }
-        if let Some(names) = crate::braccato::credits::credit_line(&text) {
+        if let Some(names) = crate::vey_lrc_core::credits::credit_line(&text) {
             result.songwriters.extend(names);
             continue;
         }
@@ -463,7 +496,7 @@ pub fn parse_qrc(input: &str) -> ParsedLyrics {
             });
         }
     }
-    result.songwriters = crate::braccato::credits::unique_names(result.songwriters);
+    result.songwriters = crate::vey_lrc_core::credits::unique_names(result.songwriters);
     result.lines.sort_by_key(|line| line.start_ms);
     result
 }
@@ -471,7 +504,7 @@ pub fn parse_qrc(input: &str) -> ParsedLyrics {
 /// Parse timed-text markup with line and word spans into the shared lyric
 /// model. Unknown styling is intentionally ignored by the native renderer.
 pub fn parse_ttml(input: &str) -> ParsedLyrics {
-    crate::braccato::ttml::parse(input)
+    crate::vey_lrc_core::ttml::parse(input)
 }
 
 /// SubRip cues keep their explicit end times, including multiline text.

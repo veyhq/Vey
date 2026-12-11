@@ -134,12 +134,10 @@ async fn lyrics(
     Query(query): Query<HashMap<String, String>>,
     Json(track): Json<Track>,
 ) -> Result<Json<Vec<crate::lyrics::LyricsAlternative>>, ApiError> {
-    let jwt = lyrics_service::JwtCache::load().token();
     lyrics_service::fetch(
         &track,
         query.get("provider").map(String::as_str).unwrap_or("auto"),
         query.get("refresh").is_some_and(|v| v == "true"),
-        jwt,
     )
     .await
     .map(Json)
@@ -153,15 +151,6 @@ async fn enrich(
         .map(Json)
         .map_err(error)
 }
-async fn verify(Json(body): Json<HashMap<String, String>>) -> Result<StatusCode, ApiError> {
-    let token = body
-        .get("token")
-        .cloned()
-        .ok_or((StatusCode::BAD_REQUEST, "Missing token".into()))?;
-    let mut jwt = lyrics_service::JwtCache::load();
-    jwt.exchange(token).await.map_err(error)?;
-    Ok(StatusCode::NO_CONTENT)
-}
 async fn video(
     Json(track): Json<Track>,
 ) -> Result<Json<Option<crate::video::VideoSource>>, ApiError> {
@@ -170,9 +159,6 @@ async fn video(
 pub fn run() -> Result<(), String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     rt.block_on(async {
-        tokio::spawn(async {
-            let _ = lyrics_service::prewarm_authentication().await;
-        });
         let app = Router::new()
             .route("/api/search", get(search))
             .route("/api/match", get(match_search))
@@ -184,7 +170,6 @@ pub fn run() -> Result<(), String> {
             .route("/api/video", post(video))
             .route("/api/lyrics", post(lyrics))
             .route("/api/lyrics/enrich", post(enrich))
-            .route("/api/verify", post(verify))
             .fallback_service(tower_http::services::ServeDir::new("web"));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:4173")
             .await

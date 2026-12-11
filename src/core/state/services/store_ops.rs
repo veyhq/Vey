@@ -538,7 +538,7 @@ impl Store {
     }
     pub fn cached_lyrics(&self, path: &str) -> Option<Vec<crate::lyrics::LyricsAlternative>> {
         let c = self.lyrics_cache.get(path)?;
-        ((c.parser_version == 4 || c.alternatives.iter().all(|a| a.provider == "Власні слова"))
+        ((c.parser_version == 5 || c.alternatives.iter().all(|a| a.provider == "Власні слова"))
             && now_ms().saturating_sub(c.saved_at) < 30 * 24 * 3600 * 1000)
             .then(|| c.alternatives.clone())
     }
@@ -550,7 +550,7 @@ impl Store {
         self.lyrics_cache.insert(
             path,
             std::sync::Arc::new(CachedLyrics {
-                parser_version: 4,
+                parser_version: 5,
                 saved_at: now_ms(),
                 alternatives,
             }),

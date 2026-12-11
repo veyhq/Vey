@@ -13,7 +13,7 @@ fn main() {
         .to_path_buf();
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let config = slint_build::CompilerConfiguration::new().with_library_paths(HashMap::from([(
-        "braccato".into(),
+        "vey-lrc".into(),
         root.join("third-party/braccato-rust/crates/slint/ui"),
     )]));
     // Native platforms have independently editable screen trees. The browser
@@ -40,31 +40,37 @@ fn main() {
         other => panic!("invalid VEY_UI_LAYOUT: {other}"),
     };
     let embed_flag = std::env::var("SLINT_EMBED_RESOURCES").unwrap_or_default();
+    let layout_out = out_dir.join(&selected);
     let cache_dir = root.join("target/vey-ui-cache").join(&selected);
     let cache_stamp = compute_slint_inputs_hash(&root, &source, &selected, &embed_flag);
-    // Keep exact Cargo dependency tracking across all .slint inputs on both cache hit and miss.
-    emit_slint_rerun_directives(&root, &source);
-    println!(
-        "cargo:rustc-env=SLINT_INCLUDE_GENERATED={}",
-        out_dir.join("main.rs").display()
-    );
-    if !restore_cached_ui(&cache_dir, &out_dir, &cache_stamp) {
+    // Keep exact Cargo dependency tracking across the active layout's inputs on both cache hit and miss.
+    emit_slint_rerun_directives(&root, &source, &selected);
+    if !restore_cached_ui(&cache_dir, &layout_out, &cache_stamp) {
         // All entry points use the same output basename for include_modules and fonts.
         slint_build::compile_with_config(source, config).expect("failed to compile Slint UI");
         export_bundled_fonts(&root, &out_dir);
-        split_generated_ui_into_submodules(&out_dir);
-        save_cached_ui(&cache_dir, &out_dir, &cache_stamp);
+        split_generated_ui_into_submodules(&out_dir, &layout_out);
+        let _ = std::fs::write(layout_out.join("stamp.txt"), &cache_stamp);
+        save_cached_ui(&cache_dir, &layout_out, &cache_stamp);
     }
+    println!(
+        "cargo:rustc-env=SLINT_INCLUDE_GENERATED={}",
+        layout_out.join("main.rs").display()
+    );
 }
 
-fn collect_slint_inputs(root: &Path, entry: &Path) -> Vec<PathBuf> {
+fn collect_slint_inputs(root: &Path, entry: &Path, layout: &str) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    let dirs = [
+    let mut dirs = vec![
         root.join("ui"),
-        root.join("crates/vey-ui/src"),
         root.join("third-party/braccato-rust/crates/slint/ui"),
         root.join("assets/icons"),
     ];
+    match layout {
+        "pc" => dirs.push(root.join("crates/vey-ui/src/pc")),
+        "mobile" => dirs.push(root.join("crates/vey-ui/src/mobile")),
+        _ => {}
+    }
     for dir in dirs {
         collect_slint_dir(&dir, &mut files);
     }
@@ -93,18 +99,18 @@ fn collect_slint_dir(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn emit_slint_rerun_directives(root: &Path, entry: &Path) {
-    for path in collect_slint_inputs(root, entry) {
+fn emit_slint_rerun_directives(root: &Path, entry: &Path, layout: &str) {
+    for path in collect_slint_inputs(root, entry, layout) {
         println!("cargo:rerun-if-changed={}", path.display());
     }
 }
 
 fn compute_slint_inputs_hash(root: &Path, entry: &Path, layout: &str, embed: &str) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    "vey-ui-cache-v1".hash(&mut hasher);
+    "vey-ui-cache-v2".hash(&mut hasher);
     layout.hash(&mut hasher);
     embed.hash(&mut hasher);
-    for path in collect_slint_inputs(root, entry) {
+    for path in collect_slint_inputs(root, entry, layout) {
         path.to_string_lossy().hash(&mut hasher);
         if let Ok(bytes) = std::fs::read(&path) {
             bytes.hash(&mut hasher);
@@ -113,7 +119,13 @@ fn compute_slint_inputs_hash(root: &Path, entry: &Path, layout: &str, embed: &st
     format!("{:016x}", hasher.finish())
 }
 
-fn restore_cached_ui(cache_dir: &Path, out_dir: &Path, stamp: &str) -> bool {
+fn restore_cached_ui(cache_dir: &Path, layout_out: &Path, stamp: &str) -> bool {
+    if std::fs::read_to_string(layout_out.join("stamp.txt"))
+        .is_ok_and(|saved| saved.trim() == stamp)
+        && layout_out.join("main.rs").is_file()
+    {
+        return true;
+    }
     let Ok(saved_stamp) = std::fs::read_to_string(cache_dir.join("stamp.txt")) else {
         return false;
     };
@@ -128,10 +140,13 @@ fn restore_cached_ui(cache_dir: &Path, out_dir: &Path, stamp: &str) -> bool {
     let Ok(entries) = std::fs::read_dir(&cached_chunks) else {
         return false;
     };
-    let dst_chunks = out_dir.join("slint_generatedMainWindow").join("ui_chunks");
+    let dst_chunks = layout_out
+        .join("slint_generatedMainWindow")
+        .join("ui_chunks");
     if std::fs::create_dir_all(&dst_chunks).is_err() {
         return false;
     }
+    let mut copied_names = std::collections::HashSet::new();
     for entry in entries.flatten() {
         let src = entry.path();
         if src.extension().and_then(|e| e.to_str()) != Some("rs") {
@@ -140,29 +155,51 @@ fn restore_cached_ui(cache_dir: &Path, out_dir: &Path, stamp: &str) -> bool {
         let Ok(content) = std::fs::read_to_string(&src) else {
             return false;
         };
-        let dst = dst_chunks.join(entry.file_name());
+        let name = entry.file_name();
+        let dst = dst_chunks.join(&name);
         write_if_changed(&dst, &content);
+        copied_names.insert(name);
     }
-    write_if_changed(&out_dir.join("main.rs"), &main_content);
+    if let Ok(existing) = std::fs::read_dir(&dst_chunks) {
+        for entry in existing.flatten() {
+            if !copied_names.contains(&entry.file_name()) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    write_if_changed(&layout_out.join("main.rs"), &main_content);
+    let _ = std::fs::write(layout_out.join("stamp.txt"), stamp);
     true
 }
 
-fn save_cached_ui(cache_dir: &Path, out_dir: &Path, stamp: &str) {
+fn save_cached_ui(cache_dir: &Path, layout_out: &Path, stamp: &str) {
     let dst_chunks = cache_dir.join("ui_chunks");
     if std::fs::create_dir_all(&dst_chunks).is_err() {
         return;
     }
-    if let Ok(main_content) = std::fs::read_to_string(out_dir.join("main.rs")) {
+    if let Ok(main_content) = std::fs::read_to_string(layout_out.join("main.rs")) {
         write_if_changed(&cache_dir.join("main.rs"), &main_content);
     }
-    let src_chunks = out_dir.join("slint_generatedMainWindow").join("ui_chunks");
+    let src_chunks = layout_out
+        .join("slint_generatedMainWindow")
+        .join("ui_chunks");
+    let mut saved_names = std::collections::HashSet::new();
     if let Ok(entries) = std::fs::read_dir(&src_chunks) {
         for entry in entries.flatten() {
             let src = entry.path();
             if src.extension().and_then(|e| e.to_str()) == Some("rs") {
                 if let Ok(content) = std::fs::read_to_string(&src) {
-                    write_if_changed(&dst_chunks.join(entry.file_name()), &content);
+                    let name = entry.file_name();
+                    write_if_changed(&dst_chunks.join(&name), &content);
+                    saved_names.insert(name);
                 }
+            }
+        }
+    }
+    if let Ok(existing) = std::fs::read_dir(&dst_chunks) {
+        for entry in existing.flatten() {
+            if !saved_names.contains(&entry.file_name()) {
+                let _ = std::fs::remove_file(entry.path());
             }
         }
     }
@@ -254,23 +291,28 @@ fn export_bundled_fonts(root: &Path, out_dir: &Path) {
 ///   CPU cores instead of serializing one giant module.
 /// - Only writes a chunk file when its hash actually changed so incremental
 ///   compilation sees unchanged files.
-fn split_generated_ui_into_submodules(out_dir: &Path) {
-    const TARGET_CHUNKS: usize = 24;
-    let main_path = out_dir.join("main.rs");
-    let source = std::fs::read_to_string(&main_path).expect("read generated main.rs");
+fn split_generated_ui_into_submodules(slint_out_dir: &Path, layout_out: &Path) {
+    const TARGET_CHUNKS: usize = 48;
+    let src_main_path = slint_out_dir.join("main.rs");
+    let source = std::fs::read_to_string(&src_main_path).expect("read generated main.rs");
+    std::fs::create_dir_all(layout_out).expect("create layout output dir");
+    let dst_main_path = layout_out.join("main.rs");
 
     let Some(mod_open_idx) = source.find("mod slint_generatedMainWindow {") else {
+        write_if_changed(&dst_main_path, &source);
         return;
     };
     let body_start = mod_open_idx + "mod slint_generatedMainWindow {".len();
     // Locate the matching closing `}` of `mod slint_generatedMainWindow`.
     let Some(mod_close_idx) = find_matching_brace(&source, body_start - 1) else {
+        write_if_changed(&dst_main_path, &source);
         return;
     };
 
     let body = &source[body_start..mod_close_idx];
     let items = split_top_level_items(body);
     if items.len() < 40 {
+        write_if_changed(&dst_main_path, &source);
         return;
     }
 
@@ -298,6 +340,7 @@ fn split_generated_ui_into_submodules(out_dir: &Path) {
         }
     }
     if impl_items.len() < TARGET_CHUNKS * 2 {
+        write_if_changed(&dst_main_path, &source);
         return;
     }
 
@@ -315,20 +358,36 @@ fn split_generated_ui_into_submodules(out_dir: &Path) {
         groups.entry(key).or_default().push(rewritten);
     }
 
-    // Distribute groups evenly across TARGET_CHUNKS buckets using stable hash-based
-    // bucketing so editing one component does not churn other chunk files.
+    // Balance chunk byte sizes deterministically (LPT greedy bin-packing) so no single
+    // chunk accumulates multi-megabyte components and stalls parallel rustc/LLVM codegen.
+    let mut sized_groups: Vec<(usize, String, Vec<String>)> = groups
+        .into_iter()
+        .map(|(key, group_items)| {
+            let bytes: usize = group_items.iter().map(String::len).sum();
+            (bytes, key, group_items)
+        })
+        .collect();
+    sized_groups.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+
     let mut buckets: Vec<Vec<String>> = vec![Vec::new(); TARGET_CHUNKS];
-    for (key, group_items) in groups {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        key.hash(&mut hasher);
-        let bucket = (hasher.finish() as usize) % TARGET_CHUNKS;
+    let mut bucket_sizes = vec![0usize; TARGET_CHUNKS];
+    for (bytes, _key, group_items) in sized_groups {
+        let (bucket, _) = bucket_sizes
+            .iter()
+            .enumerate()
+            .min_by_key(|&(_, &sz)| sz)
+            .unwrap();
+        bucket_sizes[bucket] += bytes;
         buckets[bucket].extend(group_items);
     }
 
-    let chunks_dir = out_dir.join("slint_generatedMainWindow").join("ui_chunks");
+    let chunks_dir = layout_out
+        .join("slint_generatedMainWindow")
+        .join("ui_chunks");
     std::fs::create_dir_all(&chunks_dir).expect("create ui_chunks dir");
 
     let mut mod_decls = String::new();
+    let mut active_files = std::collections::HashSet::new();
     for (idx, bucket) in buckets.iter().enumerate() {
         if bucket.is_empty() {
             continue;
@@ -344,9 +403,17 @@ fn split_generated_ui_into_submodules(out_dir: &Path) {
             chunk_content.push('\n');
         }
         write_if_changed(&chunk_path, &chunk_content);
+        active_files.insert(std::ffi::OsString::from(&file_name));
         mod_decls.push_str(&format!(
             "#[path = \"ui_chunks/{file_name}\"] mod ui_part_{idx:02};\n"
         ));
+    }
+    if let Ok(existing) = std::fs::read_dir(&chunks_dir) {
+        for entry in existing.flatten() {
+            if !active_files.contains(&entry.file_name()) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
     }
 
     let mut rebuilt = String::with_capacity(source.len() / 8 + mod_decls.len() + 4096);
@@ -358,7 +425,8 @@ fn split_generated_ui_into_submodules(out_dir: &Path) {
     }
     rebuilt.push_str(&mod_decls);
     rebuilt.push_str(&source[mod_close_idx..]);
-    write_if_changed(&main_path, &rebuilt);
+    write_if_changed(&dst_main_path, &rebuilt);
+    let _ = std::fs::remove_file(&src_main_path);
 }
 
 fn write_if_changed(path: &Path, content: &str) {

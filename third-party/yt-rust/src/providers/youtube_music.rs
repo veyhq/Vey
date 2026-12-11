@@ -431,9 +431,24 @@ fn search_filter_params(filter: MusicSearchFilter) -> Option<&'static str> {
 }
 
 fn search_sections(response: &Value) -> Option<&Vec<Value>> {
-    response.pointer("/contents/tabbedSearchResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents")
+    if let Some(tabs) = response
+        .pointer("/contents/tabbedSearchResultsRenderer/tabs")
         .and_then(Value::as_array)
-        .or_else(|| response.pointer("/contents/sectionListRenderer/contents").and_then(Value::as_array))
+    {
+        let active = tabs
+            .iter()
+            .find(|tab| tab.pointer("/tabRenderer/selected") == Some(&Value::Bool(true)))
+            .or_else(|| tabs.first());
+        if let Some(contents) = active
+            .and_then(|tab| tab.pointer("/tabRenderer/content/sectionListRenderer/contents"))
+            .and_then(Value::as_array)
+        {
+            return Some(contents);
+        }
+    }
+    response
+        .pointer("/contents/sectionListRenderer/contents")
+        .and_then(Value::as_array)
 }
 
 /// Decode catalog responses supplied by a host application using its own transport.
@@ -471,17 +486,29 @@ pub fn parse_search(response: &Value) -> Result<MusicSearchPage> {
             .get("title")
             .and_then(text)
             .unwrap_or_default()
-            .to_ascii_lowercase();
+            .to_lowercase();
         let kind = category_kind(&category);
         if section.get("musicCardShelfRenderer").is_some() {
             let category = shelf
                 .get("subtitle")
                 .and_then(text)
                 .unwrap_or_default()
-                .to_ascii_lowercase();
+                .to_lowercase();
             if let Some((key, parsed)) = parse_card_shelf(shelf, category_kind(&category)) {
                 if seen.insert(key) {
                     push_search_item(&mut page, parsed);
+                }
+            }
+            if let Some(nested) = shelf.get("contents").and_then(Value::as_array) {
+                for item in nested {
+                    let Some(renderer) = item.get("musicResponsiveListItemRenderer") else {
+                        continue;
+                    };
+                    if let Some((key, parsed)) = parse_search_renderer(renderer, SearchKind::Song) {
+                        if seen.insert(key) {
+                            push_search_item(&mut page, parsed);
+                        }
+                    }
                 }
             }
         }
@@ -529,11 +556,46 @@ pub fn parse_search(response: &Value) -> Result<MusicSearchPage> {
                     .get("subtitle")
                     .and_then(text)
                     .unwrap_or_default()
-                    .to_ascii_lowercase();
+                    .to_lowercase();
                 let kind = category_kind(&category);
                 if let Some((key, parsed)) = parse_card_shelf(card, kind) {
                     if seen.insert(key) {
                         push_search_item(&mut page, parsed);
+                    }
+                }
+                if let Some(nested) = card.get("contents").and_then(Value::as_array) {
+                    for nested_item in nested {
+                        if let Some(renderer) = nested_item.get("musicResponsiveListItemRenderer") {
+                            if let Some((key, parsed)) =
+                                parse_search_renderer(renderer, SearchKind::Song)
+                            {
+                                if seen.insert(key) {
+                                    push_search_item(&mut page, parsed);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(shelf) = item.get("musicShelfRenderer") {
+                let category = shelf
+                    .get("title")
+                    .and_then(text)
+                    .unwrap_or_default()
+                    .to_lowercase();
+                let kind = category_kind(&category);
+                for row in shelf
+                    .get("contents")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(renderer) = row.get("musicResponsiveListItemRenderer") {
+                        if let Some((key, parsed)) = parse_search_renderer(renderer, kind) {
+                            if seen.insert(key) {
+                                push_search_item(&mut page, parsed);
+                            }
+                        }
                     }
                 }
             }
@@ -553,19 +615,49 @@ enum SearchKind {
 }
 
 fn category_kind(category: &str) -> SearchKind {
-    if category.contains("song") {
+    if category.contains("song")
+        || category.contains("пісн")
+        || category.contains("песн")
+        || category.contains("трек")
+    {
         SearchKind::Song
-    } else if category.contains("video") {
+    } else if category.contains("video")
+        || category.contains("відео")
+        || category.contains("видео")
+        || category.contains("клип")
+        || category.contains("кліп")
+    {
         SearchKind::Video
-    } else if category.contains("album") || category.contains("single") || category.contains("ep") {
+    } else if category.contains("album")
+        || category.contains("альбом")
+        || category.contains("single")
+        || category.contains("сингл")
+        || category.contains("ep")
+    {
         SearchKind::Album
-    } else if category.contains("artist") {
+    } else if category.contains("artist")
+        || category.contains("виконав")
+        || category.contains("исполнител")
+    {
         SearchKind::Artist
-    } else if category.contains("playlist") {
+    } else if category.contains("playlist")
+        || category.contains("плейлист")
+        || category.contains("спис")
+    {
         SearchKind::Playlist
     } else {
         SearchKind::Unknown
     }
+}
+
+fn watch_endpoint_video_id(value: &Value) -> Option<&str> {
+    value
+        .pointer("/watchEndpoint/videoId")
+        .or_else(|| value.pointer("/playNavigationEndpoint/watchEndpoint/videoId"))
+        .or_else(|| value.pointer("/navigationEndpoint/watchEndpoint/videoId"))
+        .or_else(|| value.pointer("/doubleTapCommand/watchEndpoint/videoId"))
+        .and_then(Value::as_str)
+        .filter(|id| !id.trim().is_empty())
 }
 
 fn parse_card_shelf(card: &Value, kind: SearchKind) -> Option<(String, SearchItem)> {
@@ -573,11 +665,33 @@ fn parse_card_shelf(card: &Value, kind: SearchKind) -> Option<(String, SearchIte
     let title = title_run.get("text")?.as_str()?.to_owned();
     let browse_id = title_run
         .pointer("/navigationEndpoint/browseEndpoint/browseId")
+        .or_else(|| card.pointer("/onTap/browseEndpoint/browseId"))
         .and_then(Value::as_str);
     let video_id = card
         .pointer("/onTap/watchEndpoint/videoId")
         .or_else(|| title_run.pointer("/navigationEndpoint/watchEndpoint/videoId"))
-        .and_then(Value::as_str);
+        .and_then(Value::as_str)
+        .or_else(|| {
+            card.pointer("/thumbnailOverlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer")
+                .and_then(watch_endpoint_video_id)
+        })
+        .or_else(|| {
+            card.get("buttons")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find_map(|button| {
+                    button
+                        .pointer("/buttonRenderer/command/watchEndpoint/videoId")
+                        .and_then(Value::as_str)
+                        .filter(|id| !id.trim().is_empty())
+                })
+        })
+        .or_else(|| {
+            card.pointer("/playlistItemData/videoId")
+                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+        });
     let kind = match kind {
         SearchKind::Unknown if browse_id.is_some_and(|id| id.starts_with("UC")) => {
             SearchKind::Artist
@@ -768,10 +882,31 @@ fn parse_search_renderer(renderer: &Value, shelf_kind: SearchKind) -> Option<(St
     let title = first.get("text").and_then(Value::as_str)?.to_owned();
     let browse_id = first
         .pointer("/navigationEndpoint/browseEndpoint/browseId")
+        .or_else(|| renderer.pointer("/navigationEndpoint/browseEndpoint/browseId"))
         .and_then(Value::as_str);
-    let video_id = renderer.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId")
-        .or_else(|| first.pointer("/navigationEndpoint/watchEndpoint/videoId"))
-        .and_then(Value::as_str);
+    let video_id = renderer
+        .pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer")
+        .and_then(watch_endpoint_video_id)
+        .or_else(|| watch_endpoint_video_id(first))
+        .or_else(|| watch_endpoint_video_id(renderer))
+        .or_else(|| {
+            renderer
+                .pointer("/playlistItemData/videoId")
+                .and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+        })
+        .or_else(|| {
+            renderer
+                .pointer("/menu/menuRenderer/items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find_map(|item| {
+                    item.pointer("/menuNavigationItemRenderer/navigationEndpoint/watchEndpoint/videoId")
+                        .and_then(Value::as_str)
+                        .filter(|id| !id.trim().is_empty())
+                })
+        });
     let video_type = renderer.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpointMusicSupportedConfigs/watchEndpointMusicConfig/musicVideoType")
         .or_else(|| renderer.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoType"))
         .and_then(Value::as_str).unwrap_or("");
@@ -1102,5 +1237,41 @@ mod tests {
         let values = filters.map(|filter| search_filter_params(filter).unwrap());
         let unique = values.iter().collect::<std::collections::HashSet<_>>();
         assert_eq!(unique.len(), filters.len());
+    }
+
+    #[test]
+    fn parses_playlist_item_data_and_card_shelf_buttons_and_nested_songs() {
+        let response = json!({"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"selected":true,"content":{"sectionListRenderer":{"contents":[
+            {"musicCardShelfRenderer":{
+                "title":{"runs":[{"text":"Top Song"}]},
+                "subtitle":{"runs":[{"text":"Пісня"},{"text":" • "},{"text":"Artist"}]},
+                "buttons":[{"buttonRenderer":{"command":{"watchEndpoint":{"videoId":"topvid00001"}}}}],
+                "contents":[
+                    {"musicResponsiveListItemRenderer":{
+                        "flexColumns":[
+                            {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Nested Song"}]}}},
+                            {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist"}]}}}
+                        ],
+                        "playlistItemData":{"videoId":"nestvid0002"}
+                    }}
+                ]
+            }},
+            {"musicShelfRenderer":{"title":{"runs":[{"text":"Пісні"}]},"contents":[
+                {"musicResponsiveListItemRenderer":{
+                    "flexColumns":[
+                        {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Row Song"}]}}},
+                        {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist"}]}}}
+                    ],
+                    "playlistItemData":{"videoId":"rowvid00003"}
+                }}
+            ]}}
+        ]}}}}]}}});
+        let page = parse_search(&response).unwrap();
+        let ids: Vec<_> = page
+            .songs
+            .iter()
+            .filter_map(|s| s.video_id.as_deref())
+            .collect();
+        assert_eq!(ids, ["topvid00001", "nestvid0002", "rowvid00003"]);
     }
 }

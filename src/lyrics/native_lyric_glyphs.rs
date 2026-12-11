@@ -1,5 +1,5 @@
 //! Immutable Slint models shared across cue updates, seeks and glow/color changes.
-use crate::BraccatoGlyph as LyricGlyph;
+use crate::VeyLrcGlyph as LyricGlyph;
 use braccato_slint::LyricsTheme;
 use braccato_slint::WordGlow;
 use slint::{Model, ModelRc, SharedString, VecModel};

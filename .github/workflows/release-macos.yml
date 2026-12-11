@@ -11,6 +11,9 @@ permissions:
 jobs:
   macos:
     runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: Vey
     strategy:
       fail-fast: false
       matrix:
@@ -23,12 +26,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.release_tag }}
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           key: macos-${{ matrix.target }}
+          workspaces: Vey
       - name: Compile native macOS app
         run: cargo build --locked --release --bin vey --target ${{ matrix.target }}
       - name: Package application bundle

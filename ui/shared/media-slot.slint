@@ -13,7 +13,9 @@ export component MediaSlot inherits Rectangle {
     private property <float> cover-scale: !root.active && root.playing && (root.motion-mode == "zoom" || root.motion-mode == "parallax") ? 1.06 : 1;
     private property <float> cover-drift: !root.active && root.playing && root.motion-mode == "parallax" ? sin(root.position * 18deg) * 0.02 : 0;
     animate cover-scale { duration: Motion.reduced ? 0ms : 2200ms; easing: ease-out; }
-    animate cover-drift { duration: Motion.reduced ? 0ms : 120ms; easing: linear; }
+    // No animation on cover-drift: it derives from the interpolated playback
+    // position, which already updates every frame; animating it only added
+    // restart churn on each tick.
     callback geometry(float, float, float, float);
     private property <length> frame-inset: 0px;
     private property <float> left: (self.absolute-position.x + root.frame-inset) / 1px;

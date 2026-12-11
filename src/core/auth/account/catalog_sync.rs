@@ -232,7 +232,7 @@ pub(super) fn lyric_variant_score(
         quality,
         has_syllables,
         has_layers,
-        std::cmp::Reverse(crate::braccato::providers::provider_rank(&item.provider)),
+        std::cmp::Reverse(crate::vey_lrc_core::providers::provider_rank(&item.provider)),
         timed_parts,
         non_empty_lines,
     )
@@ -293,15 +293,15 @@ pub(super) fn pack_lyric_alternatives(
         sync_type_rank(a.sync_type)
             .cmp(&sync_type_rank(b.sync_type))
             .then_with(|| {
-                crate::braccato::providers::provider_rank(&a.provider)
-                    .cmp(&crate::braccato::providers::provider_rank(&b.provider))
+                crate::vey_lrc_core::providers::provider_rank(&a.provider)
+                    .cmp(&crate::vey_lrc_core::providers::provider_rank(&b.provider))
             })
             .then_with(|| a.provider.cmp(&b.provider))
     });
     if sorted.len() <= 1 {
         return sorted;
     }
-    let best_rank = crate::braccato::providers::provider_rank(&sorted[0].provider);
+    let best_rank = crate::vey_lrc_core::providers::provider_rank(&sorted[0].provider);
     let best_has_layers = !catalog_lyrics_tracks(&sorted[0].lyrics).is_empty();
     let mut packed = Vec::with_capacity(sorted.len());
     for (idx, item) in sorted.into_iter().enumerate() {
@@ -309,7 +309,7 @@ pub(super) fn pack_lyric_alternatives(
             packed.push(item);
             continue;
         }
-        let rank = crate::braccato::providers::provider_rank(&item.provider);
+        let rank = crate::vey_lrc_core::providers::provider_rank(&item.provider);
         let adds_layers = !best_has_layers && !catalog_lyrics_tracks(&item.lyrics).is_empty();
         if rank < best_rank || adds_layers {
             packed.push(item);

@@ -5,7 +5,7 @@ Push-Location $root
 $stage = Join-Path $root ('dist/.web-package-' + [guid]::NewGuid().ToString('N'))
 try {
     if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build-web.ps1') }
-    foreach ($file in @('web/pkg/vey.js', 'web/pkg/vey_bg.wasm', 'web/braccato/widget.js')) {
+    foreach ($file in @('web/pkg/vey.js', 'web/pkg/vey_bg.wasm')) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing web asset: $file" }
     }
     $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([0-9.]+)"').Groups[1].Value
@@ -15,7 +15,6 @@ try {
     New-Item -ItemType Directory -Force -Path $package | Out-Null
     Copy-Item -LiteralPath web -Destination (Join-Path $package 'web') -Recurse
     Copy-Item -LiteralPath docs/guides/WEB-RELEASE.md -Destination (Join-Path $package 'README.md')
-    Copy-Item -LiteralPath web/braccato/LICENSES.txt -Destination (Join-Path $package 'THIRD-PARTY-LICENSES.txt')
     Set-Content -LiteralPath (Join-Path $package 'SOURCE-COMMIT.txt') -Value (git rev-parse HEAD) -Encoding ascii
     @'
 param([string]$Binary = (Join-Path $PSScriptRoot 'vey.exe'))

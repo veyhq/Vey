@@ -60,7 +60,7 @@ impl Worker {
             weight,
         });
     }
-    pub(super) fn poll(&mut self) -> Option<(Vec<BraccatoRow>, Vec<f32>)> {
+    pub(super) fn poll(&mut self) -> Option<(Vec<VeyLrcRow>, Vec<f32>)> {
         if self.channels.is_none() {
             let (send, jobs) = mpsc::sync_channel::<Job>(1);
             let (done, receive) = mpsc::sync_channel(1);
@@ -146,7 +146,7 @@ struct Word {
     source_part: i32,
 }
 impl Word {
-    fn capture(row: BraccatoWord) -> Self {
+    fn capture(row: VeyLrcWord) -> Self {
         Self {
             text: row.text.to_string(),
             font_family: row.font_family.to_string(),
@@ -163,8 +163,8 @@ impl Word {
             source_part: row.source_part,
         }
     }
-    fn restore(self) -> BraccatoWord {
-        BraccatoWord {
+    fn restore(self) -> VeyLrcWord {
+        VeyLrcWord {
             text: self.text.into(),
             font_family: self.font_family.into(),
             active: self.active,
@@ -289,7 +289,7 @@ mod tests {
     }
 }
 impl Row {
-    fn capture(row: BraccatoRow) -> Self {
+    fn capture(row: VeyLrcRow) -> Self {
         Self {
             text: row.text.to_string(),
             agent: row.agent.to_string(),
@@ -308,8 +308,8 @@ impl Row {
                 .collect(),
         }
     }
-    fn restore(self) -> BraccatoRow {
-        BraccatoRow {
+    fn restore(self) -> VeyLrcRow {
+        VeyLrcRow {
             text: self.text.into(),
             agent: self.agent.into(),
             font_family: self.font_family.into(),

@@ -1,6 +1,6 @@
 //! Retained source-to-visual lookup. Wrapped rows never acquire inferred cues.
-use crate::braccato::engine::{scroll_top, LineGeometry, ScrollPolicy, Timeline};
-use crate::BraccatoRow;
+use crate::vey_lrc_core::engine::{scroll_top, LineGeometry, ScrollPolicy, Timeline};
+use crate::VeyLrcRow;
 use slint::{Model, ModelRc};
 use std::ops::Range;
 
@@ -87,7 +87,7 @@ impl FollowIndex {
             0
         })
     }
-    pub fn new(rows: &ModelRc<BraccatoRow>, sources: usize) -> Self {
+    pub fn new(rows: &ModelRc<VeyLrcRow>, sources: usize) -> Self {
         let mut index = Self {
             sources: vec![0..0; sources],
             cues: vec![vec![]; sources],
@@ -98,19 +98,32 @@ impl FollowIndex {
             extent: 0.,
             secondary_gap: 0.,
         };
+        let mut prev_row: Option<VeyLrcRow> = None;
         for visual in 0..rows.row_count() {
             let Some(row) = rows.row_data(visual) else {
+                prev_row = None;
                 continue;
             };
-            index.row_types.push(if row.secondary {
-                2
+            let row_type = if row.secondary {
+                let first_sec = prev_row.as_ref().is_none_or(|p| {
+                    p.source_index != row.source_index
+                        || p.translation != row.translation
+                        || p.romanization != row.romanization
+                });
+                if first_sec { 2 } else { 3 }
             } else if row.parts.row_data(0).is_some_and(|p| p.background) {
-                1
+                let first_bg = prev_row.as_ref().is_none_or(|p| {
+                    p.source_index != row.source_index
+                        || !p.parts.row_data(0).is_some_and(|w| w.background)
+                });
+                if first_bg { 1 } else { 4 }
             } else {
                 0
-            });
+            };
+            index.row_types.push(row_type);
             let source = row.source_index as usize;
             let Some(range) = index.sources.get_mut(source) else {
+                prev_row = Some(row);
                 continue;
             };
             if range.start == range.end {
@@ -163,6 +176,7 @@ impl FollowIndex {
                     }
                 }
             }
+            prev_row = Some(row);
         }
         for cues in &mut index.cues {
             cues.sort_unstable();
@@ -170,6 +184,15 @@ impl FollowIndex {
         index.word_events.sort_unstable();
         index.word_events.dedup();
         index
+    }
+    fn row_height(&self, row_type: u8, size: f32, spacing: f32) -> f32 {
+        size * match row_type {
+            2 => 0.68 + 0.24 * self.secondary_gap,
+            3 => 0.68,
+            1 => 1.03,
+            4 => 0.95,
+            _ => spacing,
+        }
     }
     pub fn set_geometry(&mut self, offsets: &[f32], size: f32, spacing: f32, secondary_gap: f32) {
         self.secondary_gap = secondary_gap.clamp(0., 1.5);
@@ -186,14 +209,17 @@ impl FollowIndex {
             .map(|(i, y)| y - if first[i] { padding } else { 0. })
             .collect();
         self.extent = offsets.last().map_or(0., |last| {
-            last + size
-                * match self.row_types.last() {
-                    Some(2) => 0.7 + self.secondary_gap,
-                    Some(1) => 0.95,
-                    _ => spacing,
-                }
+            last + self.row_height(self.row_types.last().copied().unwrap_or(0), size, spacing)
                 + padding
         });
+    }
+    fn scroll_pad(viewport: f32, size: f32, spacing: f32, ratio: f32) -> f32 {
+        let floor = if viewport < 220. {
+            6.
+        } else {
+            (viewport * 0.08).clamp(8., 24.)
+        };
+        (viewport * ratio - size * spacing / 2.).max(floor)
     }
     /// Keep exact full-document scroll geometry while instantiating only a
     /// viewport band. Overscan warms delegates before a line reaches the camera.
@@ -208,8 +234,7 @@ impl FollowIndex {
         if self.row_tops.is_empty() {
             return (0, 0, 0., 0.);
         }
-        let padding =
-            (viewport * ratio - size * spacing / 2.).max(if size >= 40. { 36. } else { 24. });
+        let padding = Self::scroll_pad(viewport, size, spacing, ratio);
         let top = (-y - padding).max(0.);
         let overscan = viewport.max(size * 8.);
         let first = self
@@ -279,15 +304,8 @@ impl FollowIndex {
         viewport: f32,
         ratio: f32,
     ) -> (f32, bool) {
-        let padding =
-            (viewport * ratio - size * spacing / 2.).max(if size >= 40. { 36. } else { 24. });
-        let height = |row: usize| {
-            size * match self.row_types[row] {
-                2 => 0.7,
-                1 => 0.95,
-                _ => spacing,
-            }
-        };
+        let padding = Self::scroll_pad(viewport, size, spacing, ratio);
+        let height = |row: usize| self.row_height(self.row_types[row], size, spacing);
         let geometry = |source: usize| {
             let range = self.sources[source].clone();
             let last = range.end - 1;
@@ -335,16 +353,16 @@ impl FollowIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::BraccatoWord;
+    use crate::VeyLrcWord;
     use slint::VecModel;
     use std::rc::Rc;
     #[test]
     fn synthetic_line_fragments_keep_focus_at_the_first_row_for_the_whole_cue() {
-        let rows: ModelRc<BraccatoRow> = Rc::new(VecModel::from(
+        let rows: ModelRc<VeyLrcRow> = Rc::new(VecModel::from(
             (0..4)
-                .map(|_| BraccatoRow {
+                .map(|_| VeyLrcRow {
                     source_index: 0,
-                    parts: Rc::new(VecModel::from(vec![BraccatoWord {
+                    parts: Rc::new(VecModel::from(vec![VeyLrcWord {
                         line_synced: true,
                         start_ms: 1000.,
                         ..Default::default()
@@ -363,12 +381,12 @@ mod tests {
 
     #[test]
     fn precalculated_targets_match_live_overlap_gap_and_policy_geometry() {
-        use crate::braccato::engine::ScrollState;
+        use crate::vey_lrc_core::engine::ScrollState;
         let spans = [(1000, 3000), (2200, 4000), (9000, 10000), (9300, 12000)];
         let timeline = Timeline::from_spans(spans);
-        let rows: ModelRc<BraccatoRow> = Rc::new(VecModel::from(
+        let rows: ModelRc<VeyLrcRow> = Rc::new(VecModel::from(
             (0..8)
-                .map(|i| BraccatoRow {
+                .map(|i| VeyLrcRow {
                     source_index: i / 2,
                     ..Default::default()
                 })
@@ -376,7 +394,7 @@ mod tests {
         ))
         .into();
         let mut index = FollowIndex::new(&rows, 4);
-        let offsets = (0..8).map(|i| 32. + i as f32 * 96.).collect::<Vec<_>>();
+        let offsets = (0..8).map(|i| 20. + i as f32 * 96.).collect::<Vec<_>>();
         index.set_geometry(&offsets, 48., 1.333, 0.65);
         for lead in [0, 400] {
             let policy = ScrollPolicy {
@@ -413,22 +431,22 @@ mod tests {
     }
     #[test]
     fn paint_window_retains_full_extent_and_covers_a_middle_seek() {
-        let rows: ModelRc<BraccatoRow> = Rc::new(VecModel::from(
+        let rows: ModelRc<VeyLrcRow> = Rc::new(VecModel::from(
             (0..300)
-                .map(|i| BraccatoRow {
+                .map(|i| VeyLrcRow {
                     source_index: i,
                     ..Default::default()
                 })
                 .collect::<Vec<_>>(),
         ))
         .into();
-        let offsets = (0..300).map(|i| 32. + i as f32 * 136.).collect::<Vec<_>>();
+        let offsets = (0..300).map(|i| 20. + i as f32 * 112.).collect::<Vec<_>>();
         let mut index = FollowIndex::new(&rows, 300);
         index.set_geometry(&offsets, 48., 1.5, 0.65);
-        assert_eq!(index.extent, 300. * 136.);
-        let (first, end, top, bottom) = index.paint_window(-13600., 600., 48., 1.5, 0.35);
+        assert_eq!(index.extent, 300. * 112.);
+        let (first, end, top, bottom) = index.paint_window(-11200., 600., 48., 1.5, 0.35);
         assert!(first > 0 && end < 300 && end - first < 20);
-        assert!(top < 13600. && index.row_tops[end] > 13600. + 600.);
+        assert!(top < 11200. && index.row_tops[end] > 11200. + 600.);
         assert_eq!(
             top + (index.row_tops[end] - index.row_tops[first]) + bottom,
             index.extent
@@ -437,14 +455,14 @@ mod tests {
     }
     #[test]
     fn word_events_cover_exact_cues_and_strict_paint_release_without_frame_scans() {
-        let rows: ModelRc<BraccatoRow> = Rc::new(VecModel::from(vec![BraccatoRow {
+        let rows: ModelRc<VeyLrcRow> = Rc::new(VecModel::from(vec![VeyLrcRow {
             parts: Rc::new(VecModel::from(vec![
-                BraccatoWord {
+                VeyLrcWord {
                     start_ms: 1000.,
                     duration_ms: 200.,
                     ..Default::default()
                 },
-                BraccatoWord {
+                VeyLrcWord {
                     start_ms: 1200.,
                     duration_ms: 300.,
                     ..Default::default()
@@ -475,10 +493,10 @@ mod tests {
     }
     #[test]
     fn sung_prefix_can_be_prepared_after_a_late_seek_and_releases_at_line_deadline() {
-        let rows: ModelRc<BraccatoRow> =
-            std::rc::Rc::new(slint::VecModel::from(vec![BraccatoRow {
+        let rows: ModelRc<VeyLrcRow> =
+            std::rc::Rc::new(slint::VecModel::from(vec![VeyLrcRow {
                 end_ms: 9000.,
-                parts: std::rc::Rc::new(slint::VecModel::from(vec![crate::BraccatoWord {
+                parts: std::rc::Rc::new(slint::VecModel::from(vec![crate::VeyLrcWord {
                     start_ms: 0.,
                     duration_ms: 300.,
                     ..Default::default()
@@ -509,12 +527,12 @@ mod tests {
     }
     #[test]
     fn one_long_cue_follows_its_fill_across_fragments_instead_of_jumping_to_the_last() {
-        let rows: ModelRc<BraccatoRow> = Rc::new(VecModel::from(
+        let rows: ModelRc<VeyLrcRow> = Rc::new(VecModel::from(
             [0., 0.5]
                 .into_iter()
-                .map(|offset| BraccatoRow {
+                .map(|offset| VeyLrcRow {
                     source_index: 0,
-                    parts: Rc::new(VecModel::from(vec![BraccatoWord {
+                    parts: Rc::new(VecModel::from(vec![VeyLrcWord {
                         start_ms: 1000.,
                         duration_ms: 4000.,
                         cue_offset: offset,
@@ -536,31 +554,31 @@ mod tests {
 
     #[test]
     fn follows_real_word_cues_into_wrapped_rows_and_seeks_back() {
-        let rows: ModelRc<BraccatoRow> = Rc::new(VecModel::from(vec![
-            BraccatoRow {
+        let rows: ModelRc<VeyLrcRow> = Rc::new(VecModel::from(vec![
+            VeyLrcRow {
                 source_index: 0,
-                parts: Rc::new(VecModel::from(vec![BraccatoWord {
+                parts: Rc::new(VecModel::from(vec![VeyLrcWord {
                     start_ms: 1000.,
                     ..Default::default()
                 }]))
                 .into(),
                 ..Default::default()
             },
-            BraccatoRow {
+            VeyLrcRow {
                 source_index: 0,
-                parts: Rc::new(VecModel::from(vec![BraccatoWord {
+                parts: Rc::new(VecModel::from(vec![VeyLrcWord {
                     start_ms: 2000.,
                     ..Default::default()
                 }]))
                 .into(),
                 ..Default::default()
             },
-            BraccatoRow {
+            VeyLrcRow {
                 source_index: 0,
                 secondary: true,
                 ..Default::default()
             },
-            BraccatoRow {
+            VeyLrcRow {
                 source_index: 1,
                 ..Default::default()
             },

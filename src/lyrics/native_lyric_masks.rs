@@ -31,7 +31,7 @@ impl MaskWorker {
         std::thread::Builder::new()
             .name("vey-lyric-focus".into())
             .spawn(move || {
-                let mut cache = crate::native_lyric_fonts::cache();
+                let mut cache = crate::native_lyric_fonts::shared_cache(64, 8 * 1024 * 1024);
                 let mut font_revision = 0;
                 while let Ok(job) = rx.recv() {
                     crate::native_lyric_fonts::refresh_cache(&mut cache, &mut font_revision);

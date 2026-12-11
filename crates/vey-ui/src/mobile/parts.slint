@@ -227,7 +227,7 @@ export component PhoneMiniPlayer inherits Rectangle {
                         x: root.swipe-x; y: 0px; width: parent.width; height: parent.height;
                         alignment: center; spacing: 1px;
                         Text { text: root.title; color: PhoneColors.text; font-size: 14px; font-weight: 600; overflow: elide; }
-                        Text { text: root.artist; color: PhoneColors.text.with-alpha(0.76); font-size: 11.5px; overflow: elide; }
+                        Text { text: root.artist; color: PhoneColors.text.with-alpha(0.88); font-size: 11.5px; overflow: elide; }
                     }
                 }
             }
@@ -287,10 +287,10 @@ export component PhoneMiniPlayer inherits Rectangle {
             alignment: center;
             HorizontalLayout {
                 height: 48px; opacity: root.content-opacity; spacing: 0px;
-                PhoneIcon { width: root.narrow ? 36px : 40px; height: 48px; icon-size: root.narrow ? 19px : 21px; enabled: root.has-track; icon: @image-url("previous.svg"); label: I18n.tr("Попередня композиція"); clicked => { root.previous(); } }
-                PhoneIcon { width: root.narrow ? 38px : 42px; height: 48px; icon-size: root.narrow ? 21px : 22px; icon: @image-url("play.svg"); alternate-icon: @image-url("pause.svg"); alternate: root.playing; label: root.playing ? I18n.tr("Пауза") : I18n.tr("Відтворити"); clicked => { root.toggle(); } }
-                PhoneIcon { width: root.narrow ? 36px : 40px; height: 48px; icon-size: root.narrow ? 19px : 21px; enabled: root.has-track; icon: @image-url("next.svg"); label: I18n.tr("Наступна композиція"); clicked => { root.next(); } }
-                PhoneIcon { width: root.narrow ? 36px : 40px; height: 48px; icon-size: root.narrow ? 18px : 19px; icon: @image-url("../../../../assets/icons/ListMusic.svg"); label: I18n.tr("Черга відтворення"); clicked => { root.queue(); } }
+                PhoneIcon { width: 40px; height: 48px; icon-size: root.narrow ? 19px : 21px; enabled: root.has-track; icon: @image-url("previous.svg"); label: I18n.tr("Попередня композиція"); clicked => { root.previous(); } }
+                PhoneIcon { width: 42px; height: 48px; icon-size: root.narrow ? 21px : 22px; icon: @image-url("play.svg"); alternate-icon: @image-url("pause.svg"); alternate: root.playing; label: root.playing ? I18n.tr("Пауза") : I18n.tr("Відтворити"); clicked => { root.toggle(); } }
+                PhoneIcon { width: 40px; height: 48px; icon-size: root.narrow ? 19px : 21px; enabled: root.has-track; icon: @image-url("next.svg"); label: I18n.tr("Наступна композиція"); clicked => { root.next(); } }
+                PhoneIcon { width: 40px; height: 48px; icon-size: root.narrow ? 18px : 19px; icon: @image-url("../../../../assets/icons/ListMusic.svg"); label: I18n.tr("Черга відтворення"); clicked => { root.queue(); } }
             }
         }
     }
@@ -309,7 +309,11 @@ export component PhoneScrubber inherits Rectangle {
     private property <length> rail-y: 16px;
     changed duration => { root.scrubbing = false; }
     pure function clock(seconds: float) -> string {
-        return floor(max(0, seconds) / 60) + ":" + (Math.mod(floor(max(0, seconds)), 60) < 10 ? "0" : "") + Math.mod(floor(max(0, seconds)), 60);
+        let total = floor(max(0, seconds));
+        let hours = floor(total / 3600);
+        let minutes = floor(Math.mod(total, 3600) / 60);
+        let secs = Math.mod(total, 60);
+        return (hours > 0 ? hours + ":" : "") + (hours > 0 && minutes < 10 ? "0" : "") + minutes + ":" + (secs < 10 ? "0" : "") + secs;
     }
     height: 44px;
     Rectangle {
@@ -341,8 +345,8 @@ export component PhoneScrubber inherits Rectangle {
         focus-on-click: false;
         key-pressed(event) => {
             if root.duration <= 0 { return reject; }
-            if event.text == Key.LeftArrow { root.seek(max(0, root.position - 5)); return accept; }
-            if event.text == Key.RightArrow { root.seek(min(root.duration, root.position + 5)); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow { root.seek(max(0, root.position - 5)); return accept; }
+            if event.text == Key.RightArrow || event.text == Key.UpArrow { root.seek(min(root.duration, root.position + 5)); return accept; }
             if event.text == Key.Home { root.seek(0); return accept; }
             if event.text == Key.End { root.seek(root.duration); return accept; }
             reject

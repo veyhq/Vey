@@ -1,6 +1,42 @@
-//! Braccato's bundled typography with a consistent native shaping/paint fallback.
-use std::sync::OnceLock;
+//! Vey LRC bundled typography with zero-copy font sharing and shaping fallback.
+use std::sync::{Arc, OnceLock};
 use ttf_parser::Face;
+
+struct StaticFont(&'static [u8]);
+impl AsRef<[u8]> for StaticFont {
+    fn as_ref(&self) -> &[u8] {
+        self.0
+    }
+}
+enum FontBytes {
+    Static(&'static [u8]),
+    Custom(Arc<Vec<u8>>),
+}
+impl FontBytes {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Static(b) => b,
+            Self::Custom(b) => b,
+        }
+    }
+}
+impl AsRef<[u8]> for FontBytes {
+    fn as_ref(&self) -> &[u8] {
+        self.as_slice()
+    }
+}
+fn shared_bundled() -> &'static [Arc<dyn AsRef<[u8]> + Send + Sync>; 5] {
+    static BUNDLED: OnceLock<[Arc<dyn AsRef<[u8]> + Send + Sync>; 5]> = OnceLock::new();
+    BUNDLED.get_or_init(|| {
+        [
+            Arc::new(StaticFont(vey_ui::FONT_SATOSHI_700)),
+            Arc::new(StaticFont(vey_ui::FONT_SATOSHI_500)),
+            Arc::new(StaticFont(vey_ui::FONT_NOTO_SANS)),
+            Arc::new(StaticFont(vey_ui::FONT_NOTO_SANS_JP)),
+            Arc::new(StaticFont(vey_ui::FONT_ROBOTO)),
+        ]
+    })
+}
 
 fn faces() -> &'static [Face<'static>; 3] {
     static FACES: OnceLock<[Face<'static>; 3]> = OnceLock::new();
@@ -124,7 +160,7 @@ pub fn restore() {
         }
     }
 }
-fn data(family: &str, weight: u16) -> Option<std::sync::Arc<Vec<u8>>> {
+fn data(family: &str, weight: u16) -> Option<FontBytes> {
     if let Some(font) = custom()
         .lock()
         .unwrap()
@@ -135,9 +171,9 @@ fn data(family: &str, weight: u16) -> Option<std::sync::Arc<Vec<u8>>> {
                 .map_or(u16::MAX, |face| face.weight().to_number().abs_diff(weight))
         })
     {
-        return Some(font.bytes.clone());
+        return Some(FontBytes::Custom(font.bytes.clone()));
     }
-    let bytes: &[u8] = match family {
+    let bytes: &'static [u8] = match family {
         "Satoshi" if weight < 600 => vey_ui::FONT_SATOSHI_500,
         "Satoshi" => vey_ui::FONT_SATOSHI_700,
         "Roboto" => vey_ui::FONT_ROBOTO,
@@ -145,30 +181,7 @@ fn data(family: &str, weight: u16) -> Option<std::sync::Arc<Vec<u8>>> {
         "Noto Sans JP" => vey_ui::FONT_NOTO_SANS_JP,
         _ => return None,
     };
-    // Bundled data is retained once, never copied for each measured text run.
-    static BUNDLED: OnceLock<std::collections::HashMap<String, std::sync::Arc<Vec<u8>>>> =
-        OnceLock::new();
-    let key = if family == "Satoshi" && weight < 600 {
-        "Satoshi 500"
-    } else {
-        family
-    };
-    BUNDLED
-        .get_or_init(|| {
-            [
-                ("Satoshi", vey_ui::FONT_SATOSHI_700.to_vec()),
-                ("Satoshi 500", vey_ui::FONT_SATOSHI_500.to_vec()),
-                ("Roboto", vey_ui::FONT_ROBOTO.to_vec()),
-                ("Noto Sans", vey_ui::FONT_NOTO_SANS.to_vec()),
-                ("Noto Sans JP", vey_ui::FONT_NOTO_SANS_JP.to_vec()),
-            ]
-            .into_iter()
-            .map(|(k, v)| (k.into(), std::sync::Arc::new(v)))
-            .collect()
-        })
-        .get(key)
-        .cloned()
-        .or_else(|| Some(std::sync::Arc::new(bytes.to_vec())))
+    Some(FontBytes::Static(bytes))
 }
 #[derive(Default)]
 struct Metrics {
@@ -184,17 +197,24 @@ fn with_metrics<T>(f: impl FnOnce(&mut Metrics) -> T) -> T {
     METRICS.with(|cache| {
         let mut cache = cache.borrow_mut();
         let next = revision();
-        if cache.revision != next
-            || cache.families.len() > 4096
+        if cache.revision != next {
+            *cache = Metrics {
+                revision: next,
+                ..Default::default()
+            };
+        } else if cache.families.len() > 4096
             || cache.widths.len() > 4096
             || cache.runs.len() > 4096
             || cache.letters.len() > 4096
             || cache.shapers.len() > 64
         {
-            *cache = Metrics {
-                revision: next,
-                ..Default::default()
-            };
+            cache.families.clear();
+            cache.widths.clear();
+            cache.runs.clear();
+            cache.letters.clear();
+            if cache.shapers.len() > 64 {
+                cache.shapers.clear();
+            }
         }
         f(&mut cache)
     })
@@ -221,8 +241,22 @@ pub fn family_for(text: &str, preferred: &str) -> String {
     family
 }
 fn family_uncached(text: &str, preferred: &str) -> String {
+    if let Some(bundled) = match preferred {
+        "Satoshi" => Some(&faces()[0]),
+        "Noto Sans" => Some(&faces()[1]),
+        "Noto Sans JP" => Some(&faces()[2]),
+        _ => None,
+    } {
+        if text
+            .chars()
+            .all(|c| c.is_whitespace() || bundled.glyph_index(c).is_some())
+        {
+            return preferred.into();
+        }
+        return family(text).into();
+    }
     if data(preferred, 700).is_some_and(|data| {
-        Face::parse(&data, 0).is_ok_and(|f| {
+        Face::parse(data.as_slice(), 0).is_ok_and(|f| {
             text.chars()
                 .all(|c| c.is_whitespace() || f.glyph_index(c).is_some())
         })
@@ -257,7 +291,7 @@ fn measure_uncached(text: &str, size: f32, preferred: &str, weight: u16) -> f32 
     let Some(bytes) = data(&family, weight) else {
         return nominal_measure(text, size);
     };
-    let Ok(mut face) = Face::parse(&bytes, 0) else {
+    let Ok(mut face) = Face::parse(bytes.as_slice(), 0) else {
         return nominal_measure(text, size);
     };
     face.set_variation(ttf_parser::Tag::from_bytes(b"wght"), weight as f32);
@@ -287,7 +321,7 @@ pub struct LetterGeometry {
 }
 
 struct ShapeFont {
-    bytes: std::sync::Arc<Vec<u8>>,
+    bytes: FontBytes,
     data: harfrust::ShaperData,
     instance: harfrust::ShaperInstance,
 }
@@ -295,7 +329,7 @@ struct ShapeFont {
 impl ShapeFont {
     fn new(family: &str, weight: u16) -> Option<Self> {
         let bytes = data(family, weight)?;
-        let font = harfrust::FontRef::from_index(&bytes, 0).ok()?;
+        let font = harfrust::FontRef::from_index(bytes.as_slice(), 0).ok()?;
         let data = harfrust::ShaperData::new(&font);
         let instance = harfrust::ShaperInstance::from_variations(
             &font,
@@ -312,7 +346,7 @@ impl ShapeFont {
     }
 
     fn shape(&self, text: &str) -> Option<ShapedRun> {
-        let font = harfrust::FontRef::from_index(&self.bytes, 0).ok()?;
+        let font = harfrust::FontRef::from_index(self.bytes.as_slice(), 0).ok()?;
         let shaper = self
             .data
             .shaper(&font)
@@ -521,27 +555,25 @@ pub fn refresh_cache(cache: &mut braccato_slint::GlowCache, previous: &mut u64) 
     *previous = next;
     true
 }
-pub fn cache() -> braccato_slint::GlowCache {
-    let mut cache = braccato_slint::GlowCache::new(
-        [
-            vey_ui::FONT_SATOSHI_700.to_vec(),
-            vey_ui::FONT_SATOSHI_500.to_vec(),
-            vey_ui::FONT_NOTO_SANS.to_vec(),
-            vey_ui::FONT_NOTO_SANS_JP.to_vec(),
-            vey_ui::FONT_ROBOTO.to_vec(),
-        ],
-        384,
+pub fn shared_cache(capacity: usize, max_bytes: usize) -> braccato_slint::GlowCache {
+    let mut cache = braccato_slint::GlowCache::with_shared_fonts(
+        shared_bundled().iter().cloned(),
+        capacity,
+        max_bytes,
     );
     for f in custom().lock().unwrap().iter() {
         cache.register_font_shared_data(f.bytes.clone());
     }
     cache
 }
+pub fn cache() -> braccato_slint::GlowCache {
+    shared_cache(192, 16 * 1024 * 1024)
+}
 pub fn padding(size: f32) -> f32 {
     if size >= 40. {
-        32.
-    } else {
         20.
+    } else {
+        14.
     }
 }
 

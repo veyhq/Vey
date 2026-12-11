@@ -219,10 +219,11 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         if a.store.rename_playlist(&id, &name) {
             ui.set_playlist_title(name.trim().into());
             persist(&ui, &a);
+            refresh(&ui, &mut a);
+            drop(a);
             if ui.get_account_signed_in() {
                 ui.invoke_account_command("push".into());
             }
-            refresh(&ui, &mut a);
         } else {
             ui.set_status("Введіть назву плейлиста".into());
         }
@@ -313,6 +314,7 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
             p.updated_at = crate::services::now_ms();
             persist(&ui, &a);
             refresh(&ui, &mut a);
+            drop(a);
             if ui.get_account_signed_in() {
                 if ui.get_account_busy() {
                     ui.set_status(
@@ -342,19 +344,6 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         }
     });
     bind!(on_refresh_lyrics, |ui, state| {
-        let needs_dacubeking_auth = {
-            let a = state.borrow();
-            a.current.as_ref().is_some_and(|track| {
-                let provider = a.store.lyrics_request_provider(track);
-                matches!(provider.as_str(), "auto" | "dacubeking")
-                    && a.jwt.token().is_none()
-                    && crate::services::track_video_id(track).is_some()
-            })
-        };
-        if needs_dacubeking_auth {
-            ui.invoke_open_challenge();
-            return;
-        }
         {
             let mut a = state.borrow_mut();
             a.enrichment_attempts.borrow_mut().clear();
@@ -441,7 +430,20 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
     bind!(on_import_lyrics, |ui, state, raw| {
         let mut a = state.borrow_mut();
         if let Some(t) = a.current.clone() {
-            if let Some((mut parsed, format, sync_type)) = crate::lyrics::parse_payload(&raw) {
+            if let Some(urls) = ls::extract_track_urls(&raw) {
+                a.lyric_generation += 1;
+                let generation = a.lyric_generation;
+                if let Some(task) = a.lyric_task.take() {
+                    task.abort();
+                }
+                a.alternatives.clear();
+                let tx = a.tx.clone();
+                ui.set_lyrics_status("Шукаємо слова пісні…".into());
+                a.lyric_task = Some(a.rt.spawn(async move {
+                    let result = ls::fetch_from_urls(&t, &urls).await;
+                    let _ = tx.send(Event::Lyrics(t.path, generation, result));
+                }));
+            } else if let Some((mut parsed, format, sync_type)) = crate::lyrics::parse_payload(&raw) {
                 if sync_type != LyricsSyncType::Plain {
                     crate::lyrics::complete_timing(
                         &mut parsed,
@@ -457,7 +459,8 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
                     sync_type,
                     format: format.into(),
                     lyrics: parsed,
-                }];
+                
+            ..Default::default()}];
                 let alts = a.alternatives.clone();
                 a.store.remember_lyrics_choice(&t, &alts[0]);
                 a.store.cache_lyrics(t.path.clone(), alts);
@@ -646,6 +649,7 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         let mut a = state.borrow_mut();
         a.store.history.clear();
         persist(&ui, &a);
+        refresh(&ui, &mut a);
         ui.set_status("Історію очищено".into());
     });
     bind!(on_migrate, |ui, state| {
@@ -790,44 +794,6 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
                 };
                 let _ = tx.send(Event::Message(msg));
             });
-        }
-    });
-    bind!(on_submit_auth, |ui, state, token| {
-        let a = state.borrow();
-        let tx = a.tx.clone();
-        ui.set_jwt_status("Перевірка…".into());
-        a.rt.spawn(async move {
-            let mut jwt = ls::JwtCache::load();
-            let result = jwt.exchange(token.to_string()).await.map(|_| jwt);
-            let _ = tx.send(Event::Jwt(result));
-        });
-    });
-    bind!(on_open_challenge, |ui, state| {
-        let mut a = state.borrow_mut();
-        if a.challenge_in_flight {
-            ui.set_jwt_status("Перевірка вже відкрита".into());
-            return;
-        }
-        a.challenge_in_flight = true;
-        let tx = a.tx.clone();
-        let rt = a.rt.clone();
-        drop(a);
-        ui.set_jwt_status("Завантажуємо перевірку…".into());
-        ui.set_lyrics_status("Відкриваємо перевірку доступу над текстом пісні…".into());
-        ui.set_lyrics_auth_active(true);
-        ui.set_lyrics_auth_loading(true);
-        #[cfg(target_os = "windows")]
-        rt.spawn(async move {
-            tokio::time::sleep(Duration::from_millis(80)).await;
-            let _ = tx.send(Event::OpenEmbeddedChallenge);
-        });
-        #[cfg(not(target_os = "windows"))]
-        {
-            ui.set_lyrics_auth_active(false);
-            ui.set_lyrics_auth_loading(false);
-            ui.set_jwt_status("Вбудована перевірка недоступна; відкриваємо браузер".into());
-            ui.set_lyrics_status("Завершіть перевірку у браузері й поверніться до Vey".into());
-            start_system_challenge(rt, tx);
         }
     });
     #[cfg(target_os = "android")]

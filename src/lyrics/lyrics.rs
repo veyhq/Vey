@@ -11,9 +11,9 @@ static QRC_WORD: LazyLock<Regex> =
 static QRC_CONTENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?is)LyricContent\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
 static LRC_LINE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[\d{1,4}:\d{2}(?:[.,:]\d{1,3})?\]").unwrap());
+    LazyLock::new(|| Regex::new(r"\[\d{1,4}:\d{2}(?::\d{2})?(?:[.,:]\d{1,3})?\]").unwrap());
 static LRC_WORD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<\d{1,4}:\d{2}(?:[.,:]\d{1,3})?>").unwrap());
+    LazyLock::new(|| Regex::new(r"<\d{1,4}:\d{2}(?::\d{2})?(?:[.,:]\d{1,3})?>").unwrap());
 static SRT_CUE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?m)^\s*\d{1,2}:\d{2}(?::\d{2})?[,.]\d{1,6}\s*-->\s*\d{1,2}:\d{2}(?::\d{2})?[,.]\d{1,6}",

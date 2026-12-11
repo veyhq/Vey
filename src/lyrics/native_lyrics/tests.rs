@@ -24,14 +24,14 @@ fn line_word_runs_preserve_spacing_without_empty_space_delegates() {
 #[test]
 fn hyphenated_syllables_share_motion_but_keep_their_fill_times() {
     let mut parts = vec![
-        BraccatoWord {
+        VeyLrcWord {
             text: "Sha-".into(),
             start_ms: 1000.,
             duration_ms: 225.,
             cue_span: 1.,
             ..Default::default()
         },
-        BraccatoWord {
+        VeyLrcWord {
             text: "ba,".into(),
             start_ms: 1225.,
             duration_ms: 224.,
@@ -51,21 +51,21 @@ fn hyphenated_syllables_share_motion_but_keep_their_fill_times() {
 #[test]
 fn word_motion_groups_syllables_without_touching_their_cues() {
     let mut parts = vec![
-        BraccatoWord {
+        VeyLrcWord {
             text: "Il".into(),
             start_ms: 1000.,
             duration_ms: 200.,
             cue_span: 1.,
             ..Default::default()
         },
-        BraccatoWord {
+        VeyLrcWord {
             text: "luminate\u{a0}".into(),
             start_ms: 1200.,
             duration_ms: 600.,
             cue_span: 1.,
             ..Default::default()
         },
-        BraccatoWord {
+        VeyLrcWord {
             text: "next".into(),
             start_ms: 2000.,
             duration_ms: 400.,
@@ -114,13 +114,14 @@ fn display_spaces_keep_word_gaps_without_separating_syllables() {
 
 fn imported(text: &str) -> ModelRc<LyricRow> {
     let (lyrics, format, sync_type) = crate::lyrics::parse_payload(text).unwrap();
-    model(crate::braccato::rows(
+    model(crate::vey_lrc_core::rows(
         &LyricsAlternative {
             provider: "fixture".into(),
             format: format.into(),
             lyrics,
             sync_type,
-        },
+        
+            ..Default::default()},
         12000,
     ))
 }

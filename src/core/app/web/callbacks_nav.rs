@@ -543,6 +543,7 @@ pub(super) fn bind_nav(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
         if let Some(t) = t {
             a.store.remember(t.clone());
             a.store.toggle_like_track(&t);
+            a.library = a.store.library_tracks();
             let liked = a.store.is_liked(&t);
             crate::track_model::update_path(&ui, &t.path, |row| row.liked = liked);
             if a.current
@@ -568,6 +569,7 @@ pub(super) fn bind_nav(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
         if let Some(track) = track {
             app.store.remember(track.clone());
             app.store.toggle_dislike_track(&track);
+            app.library = app.store.library_tracks();
             let liked = app.store.is_liked(&track);
             let disliked = app.store.is_disliked(&track);
             crate::track_model::update_path(&ui, &track.path, |row| row.liked = liked);
@@ -843,6 +845,7 @@ pub(super) fn bind_nav(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
                     a.store.toggle_like_track(track);
                 }
             }
+            a.library = a.store.library_tracks();
             save(&a);
             refresh(&ui, &mut a);
         } else if action == "queue" || action == "next" {
@@ -880,6 +883,7 @@ pub(super) fn bind_nav(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
         let mut a = state.borrow_mut();
         let selected = selected_library_tracks(&a);
         for track in selected {
+            a.store.remember(track.clone());
             a.store.playlist_add_track(&id, &track);
         }
         a.library_view.selected.clear();
