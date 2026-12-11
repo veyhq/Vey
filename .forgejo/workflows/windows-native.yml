@@ -1,0 +1,46 @@
+name: Windows native (VM runner)
+
+# Manual test for a real Windows Forgejo runner (VM with labels
+# windows-latest). Not triggered on push, so it never blocks CI/release
+# while the VM runner is being prepared.
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows-native:
+    if: github.server_url != 'https://github.com'
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: Vey
+    steps:
+      - name: Checkout sources via LAN Forgejo URL
+        working-directory: ${{ github.workspace }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
+          if ($env:GITHUB_SHA) { git -C Vey fetch --depth 1 origin $env:GITHUB_SHA; git -C Vey checkout FETCH_HEAD }
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
+      - name: Build Windows release (native MSVC)
+        run: cargo build --locked --release --bin vey
+      - name: Package Windows zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
+          $name = "Vey-$version-windows-x64"
+          $stage = Join-Path dist $name
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/vey.exe (Join-Path $stage vey.exe)
+          git rev-parse HEAD | Out-File -FilePath (Join-Path $stage SOURCE-COMMIT.txt) -Encoding ascii
+          Compress-Archive -Path $stage -DestinationPath "dist/$name.zip" -Force
+          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path "dist/$name.zip.sha256" -Value "$hash  $name.zip" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vey-windows-native-${{ github.ref_name }}
+          path: |
+            Vey/dist/Vey-*-windows-x64.zip
+            Vey/dist/Vey-*-windows-x64.zip.sha256
