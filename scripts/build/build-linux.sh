@@ -26,7 +26,11 @@ name=Vey-$version-linux-$arch
 portable=$stage/$name
 mkdir -p "$portable"
 install -m755 "$binary" "$portable/vey"
-cp docs/guides/LINUX-RELEASE.md "$portable/README.md"
+if [[ -f docs/guides/LINUX-RELEASE.md ]]; then
+  cp docs/guides/LINUX-RELEASE.md "$portable/README.md"
+else
+  printf 'Vey %s (Linux %s)\n\nNative Rust/Slint music player with synchronized lyrics.\nRun ./vey\n' "$version" "$arch" > "$portable/README.md"
+fi
 if git rev-parse HEAD > "$portable/SOURCE-COMMIT.txt" 2>/dev/null; then :
 elif [[ -f .release-source-commit ]]; then cp .release-source-commit "$portable/SOURCE-COMMIT.txt"
 else printf 'Source version %s\n' "$version" > "$portable/SOURCE-COMMIT.txt"; fi

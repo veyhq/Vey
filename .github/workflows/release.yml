@@ -1,0 +1,197 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Vey release tag to build and publish
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  create-release:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.release_tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Create GitHub release for the pushed tag if needed
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release $TAG already exists"
+              exit 0
+            fi
+            if gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Vey $TAG" --generate-notes; then
+              exit 0
+            fi
+            sleep $((attempt * 2))
+          done
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY"
+
+  windows:
+    if: github.server_url == 'https://github.com'
+    needs: [create-release]
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: Vey
+    env:
+      TAG: ${{ inputs.release_tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Vey
+          key: windows-release
+      - name: Build optimized native application
+        run: cargo build --locked --release --bin vey
+      - name: Package Windows zip
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
+          $name = "Vey-$version-windows-x64"
+          $stage = Join-Path dist $name
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/vey.exe (Join-Path $stage vey.exe)
+          git rev-parse HEAD | Out-File -FilePath (Join-Path $stage SOURCE-COMMIT.txt) -Encoding ascii
+          Compress-Archive -Path $stage -DestinationPath "dist/$name.zip" -Force
+          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path "dist/$name.zip.sha256" -Value "$hash  $name.zip" -Encoding ascii
+      - name: Upload to GitHub release
+        shell: pwsh
+        run: gh release upload $env:TAG dist/Vey-*-windows-x64.zip dist/Vey-*-windows-x64.zip.sha256 --repo $env:GITHUB_REPOSITORY --clobber
+
+  linux:
+    if: github.server_url == 'https://github.com'
+    needs: [create-release]
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: Vey
+    env:
+      TAG: ${{ inputs.release_tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install native build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libasound2-dev libfontconfig1-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libdbus-1-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libwayland-dev libegl-dev libgl-dev dpkg-dev
+      - name: Build optimized native application
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo build --locked --release --bin vey
+      - name: Package Linux tarball and Debian package
+        run: bash scripts/build/build-linux.sh --skip-build
+      - name: Upload to GitHub release
+        run: gh release upload "$TAG" dist/Vey-*-linux-x64.tar.gz dist/Vey-*-linux-x64.tar.gz.sha256 dist/Vey-*-linux-x64.deb dist/Vey-*-linux-x64.deb.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+
+  macos:
+    if: github.server_url == 'https://github.com'
+    needs: [create-release]
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: Vey
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            arch: arm64
+          - target: x86_64-apple-darwin
+            arch: x64
+    env:
+      TAG: ${{ inputs.release_tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-${{ matrix.target }}
+          workspaces: Vey
+      - name: Compile native macOS app
+        run: cargo build --locked --release --bin vey --target ${{ matrix.target }}
+      - name: Package application bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(awk -F'"' '/^version = / {print $2; exit}' Cargo.toml)
+          name="Vey-$version-macos-${{ matrix.arch }}"
+          mkdir -p "dist/$name/Vey.app/Contents/MacOS"
+          cp "target/${{ matrix.target }}/release/vey" "dist/$name/Vey.app/Contents/MacOS/vey"
+          cat > "dist/$name/Vey.app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>vey</string>
+          <key>CFBundleIdentifier</key><string>app.vey.player</string>
+          <key>CFBundleName</key><string>Vey</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>$version</string>
+          <key>CFBundleVersion</key><string>$version</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          plutil -lint "dist/$name/Vey.app/Contents/Info.plist"
+          codesign --force --deep --sign - "dist/$name/Vey.app"
+          codesign --verify --deep --strict "dist/$name/Vey.app"
+          file "dist/$name/Vey.app/Contents/MacOS/vey"
+          otool -L "dist/$name/Vey.app/Contents/MacOS/vey"
+          printf 'Native macOS ${{ matrix.arch }} build. Ad hoc signed; not notarized. Device playback and UI acceptance remain unverified.\n' > "dist/$name/README.txt"
+          if [[ -f LICENSE ]]; then cp LICENSE "dist/$name/LICENSE.txt"; fi
+          git rev-parse HEAD > "dist/$name/SOURCE-COMMIT.txt"
+          ditto -c -k --sequesterRsrc --keepParent "dist/$name" "dist/$name.zip"
+          (cd dist && shasum -a 256 "$name.zip" > "$name.zip.sha256")
+      - name: Upload to GitHub release
+        run: gh release upload "$TAG" dist/Vey-*-macos-${{ matrix.arch }}.zip dist/Vey-*-macos-${{ matrix.arch }}.zip.sha256 --repo "$GITHUB_REPOSITORY" --clobber
