@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 $Instance = if ($env:FORGEJO_INSTANCE) { $env:FORGEJO_INSTANCE } else { 'http://192.168.220.136:3000' }
 $Token = $env:FORGEJO_RUNNER_TOKEN
 $Name = if ($env:RUNNER_NAME) { $env:RUNNER_NAME } else { 'windows-1' }
-$Labels = if ($env:RUNNER_LABELS) { $env:RUNNER_LABELS } else { 'windows-latest,windows-2022' }
+$Labels = if ($env:RUNNER_LABELS) { $env:RUNNER_LABELS } else { 'windows-1,windows-latest,windows-2022' }
 $WorkDir = if ($env:RUNNER_WORKDIR) { $env:RUNNER_WORKDIR } else { Join-Path $env:ProgramData 'forgejo-runner' }
 
 if (-not $Token) {

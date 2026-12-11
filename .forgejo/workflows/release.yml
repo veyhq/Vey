@@ -13,7 +13,7 @@ on:
 jobs:
   build-linux:
     if: github.server_url != 'https://github.com'
-    runs-on: ubuntu-latest
+    runs-on: linux-1
     container: node:22-bookworm
     defaults:
       run:
@@ -57,43 +57,46 @@ jobs:
 
   build-windows:
     if: github.server_url != 'https://github.com'
-    runs-on: ubuntu-latest
-    container: node:22-bookworm
-    continue-on-error: true
+    runs-on: windows-1
     defaults:
       run:
         working-directory: Vey
     steps:
       - name: Checkout sources via LAN Forgejo URL
         working-directory: ${{ github.workspace }}
+        shell: pwsh
         env:
           INPUT_TAG: ${{ inputs.release_tag }}
         run: |
-          set -euo pipefail
+          $ErrorActionPreference = 'Stop'
           git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
-          TAG="${INPUT_TAG:-${GITHUB_REF_NAME:-}}"
-          if [ -n "$TAG" ]; then git -C Vey fetch --depth 1 origin "$TAG" && git -C Vey checkout FETCH_HEAD || true; fi
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
+          if ($tag) { git -C Vey fetch --depth 1 origin $tag; git -C Vey checkout FETCH_HEAD }
           git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
           git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
-      - name: Install deps + Rust MSVC target + cargo-xwin
+      - name: Install Rust if needed
+        shell: pwsh
         run: |
-          apt-get update
-          apt-get install -y build-essential pkg-config clang lld ninja-build zip curl
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --target x86_64-pc-windows-msvc
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          cargo install cargo-xwin --locked
-      - name: Cross-build Windows release (MSVC ABI via cargo-xwin)
-        run: cargo xwin build --locked --release --bin vey --target x86_64-pc-windows-msvc
+          if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+            Invoke-WebRequest https://win.rustup.rs -OutFile rustup-init.exe
+            .\rustup-init.exe -y --default-toolchain stable
+          }
+      - name: Build Windows release (native MSVC)
+        shell: pwsh
+        run: cargo build --locked --release --bin vey
       - name: Package Windows zip
+        shell: pwsh
         run: |
-          set -euo pipefail
-          version=$(awk -F'"' '/^version = / {print $2; exit}' Cargo.toml)
-          name="Vey-$version-windows-x64"
-          mkdir -p "dist/$name"
-          cp "target/x86_64-pc-windows-msvc/release/vey.exe" "dist/$name/vey.exe"
-          git rev-parse HEAD > "dist/$name/SOURCE-COMMIT.txt"
-          (cd dist && zip -r "$name.zip" "$name")
-          (cd dist && sha256sum "$name.zip" > "$name.zip.sha256")
+          $ErrorActionPreference = 'Stop'
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
+          $name = "Vey-$version-windows-x64"
+          $stage = Join-Path dist $name
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/vey.exe (Join-Path $stage vey.exe)
+          git rev-parse HEAD | Out-File -FilePath (Join-Path $stage SOURCE-COMMIT.txt) -Encoding ascii
+          Compress-Archive -Path $stage -DestinationPath "dist/$name.zip" -Force
+          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path "dist/$name.zip.sha256" -Value "$hash  $name.zip" -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: vey-windows-release-${{ github.ref_name }}
@@ -103,7 +106,7 @@ jobs:
 
   build-android:
     if: github.server_url != 'https://github.com'
-    runs-on: ubuntu-latest
+    runs-on: android-1
     container: node:22-bookworm
     defaults:
       run:
@@ -159,7 +162,7 @@ jobs:
   sync-to-github:
     needs: [build-linux, build-windows, build-android]
     if: github.server_url != 'https://github.com' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
-    runs-on: ubuntu-latest
+    runs-on: linux-1
     container: node:22-bookworm
     steps:
       - name: Checkout full history via LAN Forgejo URL

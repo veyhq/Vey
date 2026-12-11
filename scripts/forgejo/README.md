@@ -5,8 +5,11 @@ Real/native runners register themselves with the Forgejo instance at
 
 | Runner | Host | Labels | Used for |
 | --- | --- | --- | --- |
-| Linux (existing) | Linux server (`superstilist-runner`) | `ubuntu-latest`, `ubuntu-24.04` (Docker `node:22-bookworm`) | Forgejo CI + Linux release builds |
-| Windows VM (to create) | Windows VM on any host (KVM/Proxmox/Hyper-V/VirtualBox) | `windows-latest`, `windows-2022` | Native Windows builds in Forgejo |
+| Linux (existing universal) | Linux server (`superstilist-runner`) | `ubuntu-latest`, `ubuntu-24.04` (Docker `node:22-bookworm`) | Fallback/general Forgejo jobs |
+| Linux dedicated (to connect) | Linux host (`linux-1`) | `linux-1`, `ubuntu-latest`, `ubuntu-24.04` | Forgejo Linux desktop/release builds |
+| Windows VM (to create) | Windows VM on any host (KVM/Proxmox/Hyper-V/VirtualBox) (`windows-1`) | `windows-1`, `windows-latest`, `windows-2022` | Native Windows builds in Forgejo |
+| Android (to connect) | Linux host (`android-1`) | `android-1`, `android-latest`, `ubuntu-latest` | Android builds in Forgejo |
+| Web (to connect) | Linux host (`web-1`) | `web-1`, `web-latest`, `ubuntu-latest` | Web/WASM + Node checks in Forgejo |
 | macOS (to create) | Real Mac on the LAN (`macos-1`) | `macos-latest`, `macos-14` (host runner, macOS only) | Native macOS builds in Forgejo |
 
 ## Registration token

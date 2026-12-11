@@ -8,7 +8,7 @@ on:
 jobs:
   desktop:
     if: github.server_url != 'https://github.com'
-    runs-on: ubuntu-latest
+    runs-on: linux-1
     container: node:22-bookworm
     defaults:
       run:
@@ -32,7 +32,7 @@ jobs:
       - run: cargo build --locked
   wasm:
     if: github.server_url != 'https://github.com'
-    runs-on: ubuntu-latest
+    runs-on: web-1
     container: node:22-bookworm
     defaults:
       run:
@@ -54,7 +54,7 @@ jobs:
       - run: cargo build --locked --lib --target wasm32-unknown-unknown
   android:
     if: github.server_url != 'https://github.com'
-    runs-on: ubuntu-latest
+    runs-on: android-1
     container: node:22-bookworm
     defaults:
       run:
@@ -94,7 +94,7 @@ jobs:
   sync-to-github:
     needs: [desktop, wasm, android]
     if: github.server_url != 'https://github.com' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: linux-1
     container: node:22-bookworm
     steps:
       - name: Checkout full history via LAN Forgejo URL

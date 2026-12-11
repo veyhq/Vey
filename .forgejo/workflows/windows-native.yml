@@ -9,7 +9,7 @@ on:
 jobs:
   build-windows-native:
     if: github.server_url != 'https://github.com'
-    runs-on: windows-latest
+    runs-on: windows-1
     defaults:
       run:
         working-directory: Vey

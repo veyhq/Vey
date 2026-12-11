@@ -14,7 +14,7 @@ set -euo pipefail
 INSTANCE="${FORGEJO_INSTANCE:-http://192.168.220.136:3000}"
 TOKEN="${FORGEJO_RUNNER_TOKEN:-}"
 NAME="${RUNNER_NAME:-linux-1}"
-LABELS="${RUNNER_LABELS:-ubuntu-latest:docker://node:22-bookworm,ubuntu-24.04:docker://node:22-bookworm}"
+LABELS="${RUNNER_LABELS:-linux-1:docker://node:22-bookworm,ubuntu-latest:docker://node:22-bookworm,ubuntu-24.04:docker://node:22-bookworm}"
 WORKDIR="${RUNNER_WORKDIR:-$HOME/forgejo-runner}"
 
 if [ -z "$TOKEN" ]; then
