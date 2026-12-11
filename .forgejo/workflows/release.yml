@@ -14,7 +14,9 @@ jobs:
   build-linux:
     if: github.server_url != 'https://github.com'
     runs-on: ubuntu-latest
-    container: node:22-bookworm
+    container:
+      image: node:22-bookworm
+      options: --add-host forgejo:host-gateway
     defaults:
       run:
         working-directory: Vey
@@ -59,7 +61,9 @@ jobs:
     needs: [build-linux]
     if: github.server_url != 'https://github.com' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
     runs-on: ubuntu-latest
-    container: node:22-bookworm
+    container:
+      image: node:22-bookworm
+      options: --add-host forgejo:host-gateway
     steps:
       - uses: actions/checkout@v4
         with:
