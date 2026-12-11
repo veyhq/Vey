@@ -54,8 +54,110 @@ jobs:
             Vey/dist/Vey-*-linux-*.tar.gz.sha256
             Vey/dist/Vey-*-linux-*.deb
             Vey/dist/Vey-*-linux-*.deb.sha256
+
+  build-windows:
+    if: github.server_url != 'https://github.com'
+    runs-on: ubuntu-latest
+    container: node:22-bookworm
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: Vey
+    steps:
+      - name: Checkout sources via LAN Forgejo URL
+        working-directory: ${{ github.workspace }}
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME:-}}"
+          if [ -n "$TAG" ]; then git -C Vey fetch --depth 1 origin "$TAG" && git -C Vey checkout FETCH_HEAD || true; fi
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
+      - name: Install deps + Rust MSVC target + cargo-xwin
+        run: |
+          apt-get update
+          apt-get install -y build-essential pkg-config clang lld ninja-build zip curl
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --target x86_64-pc-windows-msvc
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          cargo install cargo-xwin --locked
+      - name: Cross-build Windows release (MSVC ABI via cargo-xwin)
+        run: cargo xwin build --locked --release --bin vey --target x86_64-pc-windows-msvc
+      - name: Package Windows zip
+        run: |
+          set -euo pipefail
+          version=$(awk -F'"' '/^version = / {print $2; exit}' Cargo.toml)
+          name="Vey-$version-windows-x64"
+          mkdir -p "dist/$name"
+          cp "target/x86_64-pc-windows-msvc/release/vey.exe" "dist/$name/vey.exe"
+          git rev-parse HEAD > "dist/$name/SOURCE-COMMIT.txt"
+          (cd dist && zip -r "$name.zip" "$name")
+          (cd dist && sha256sum "$name.zip" > "$name.zip.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vey-windows-release-${{ github.ref_name }}
+          path: |
+            Vey/dist/Vey-*-windows-x64.zip
+            Vey/dist/Vey-*-windows-x64.zip.sha256
+
+  build-android:
+    if: github.server_url != 'https://github.com'
+    runs-on: ubuntu-latest
+    container: node:22-bookworm
+    defaults:
+      run:
+        working-directory: Vey
+    steps:
+      - name: Checkout sources via LAN Forgejo URL
+        working-directory: ${{ github.workspace }}
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME:-}}"
+          if [ -n "$TAG" ]; then git -C Vey fetch --depth 1 origin "$TAG" && git -C Vey checkout FETCH_HEAD || true; fi
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
+      - name: Install Android SDK/NDK and Rust
+        run: |
+          apt-get update
+          apt-get install -y build-essential pkg-config openjdk-17-jdk-headless unzip
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --target aarch64-linux-android
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          mkdir -p /opt/android-sdk/cmdline-tools
+          curl -sSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q /tmp/cmdline-tools.zip -d /opt/android-sdk/cmdline-tools
+          mv /opt/android-sdk/cmdline-tools/cmdline-tools /opt/android-sdk/cmdline-tools/latest
+          rm -f /tmp/cmdline-tools.zip
+          yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null || true
+          /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager 'platform-tools' 'ndk;28.2.13676358' 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build Android release library
+        run: |
+          export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+          export ANDROID_HOME=/opt/android-sdk
+          export ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          export ANDROID_NDK_HOME="$ANDROID_NDK"
+          export CC_aarch64_linux_android="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          cargo build --locked --release --lib --target aarch64-linux-android
+      - name: Package Android library
+        run: |
+          set -euo pipefail
+          mkdir -p dist/android-arm64
+          cp target/aarch64-linux-android/release/libvey.so dist/android-arm64/libvey.so
+          (cd dist/android-arm64 && sha256sum libvey.so > libvey.so.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vey-android-release-${{ github.ref_name }}
+          path: |
+            Vey/dist/android-arm64/libvey.so
+            Vey/dist/android-arm64/libvey.so.sha256
+
   sync-to-github:
-    needs: [build-linux]
+    needs: [build-linux, build-windows, build-android]
     if: github.server_url != 'https://github.com' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
     runs-on: ubuntu-latest
     container: node:22-bookworm
@@ -69,13 +171,43 @@ jobs:
           TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
           if [ -n "${GITHUB_SHA:-}" ]; then git checkout "$GITHUB_SHA" || true; fi
           if [ -n "$TAG" ] && [ "$TAG" != "main" ]; then git fetch --tags origin "$TAG" && git checkout "$TAG" || true; fi
-      - name: Push release tag to GitHub (triggers GitHub Release workflow)
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vey-*-release-*
+          path: artifacts
+          merge-multiple: true
+      - name: Push release tag to GitHub (triggers GitHub macOS release job)
         env:
           GH_PUSH_TOKEN: ${{ secrets.GH_PUSH_TOKEN }}
-          INPUT_TAG: ${{ inputs.release_tag }}
         run: |
           test -n "$GH_PUSH_TOKEN" || { echo "Missing secrets.GH_PUSH_TOKEN in Forgejo"; exit 1; }
           TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
           test -n "$TAG" || { echo "Not a tag push and no release_tag input"; exit 1; }
           git push "https://x-access-token:${GH_PUSH_TOKEN}@github.com/veyhq/Vey.git" "HEAD:refs/tags/$TAG"
           git push "https://x-access-token:${GH_PUSH_TOKEN}@github.com/veyhq/Vey.git" HEAD:refs/heads/main || true
+      - name: Create GitHub release and upload Forgejo-built assets
+        env:
+          GH_PUSH_TOKEN: ${{ secrets.GH_PUSH_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_PUSH_TOKEN" || { echo "Missing secrets.GH_PUSH_TOKEN in Forgejo"; exit 1; }
+          apt-get update && apt-get install -y jq curl
+          TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
+          API="https://api.github.com/repos/veyhq/Vey/releases"
+          AUTH="Authorization: Bearer ${GH_PUSH_TOKEN}"
+          resp=$(curl -s -H "$AUTH" -H "Accept: application/vnd.github+json" -X POST "$API" -d "{\"tag_name\":\"$TAG\",\"name\":\"Vey $TAG\",\"generate_release_notes\":true}")
+          upload_url=$(printf '%s' "$resp" | jq -r .upload_url 2>/dev/null | sed 's/{.*//')
+          if [ -z "$upload_url" ] || [ "$upload_url" = "null" ]; then
+            resp=$(curl -s -H "$AUTH" -H "Accept: application/vnd.github+json" "$API/tags/$TAG")
+            upload_url=$(printf '%s' "$resp" | jq -r .upload_url 2>/dev/null | sed 's/{.*//')
+          fi
+          if [ -z "$upload_url" ] || [ "$upload_url" = "null" ]; then
+            echo "Failed to create/fetch GitHub release: $resp"; exit 1
+          fi
+          for f in artifacts/*; do
+            [ -f "$f" ] || continue
+            fname=$(basename "$f")
+            echo "Uploading $fname"
+            curl -s -X POST -H "$AUTH" -H "Content-Type: application/octet-stream" --data-binary "@$f" "${upload_url}?name=$fname" >/dev/null
+          done

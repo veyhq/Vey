@@ -1,5 +1,8 @@
 name: Release
 
+# Linux/Windows/Android artifacts are built on Forgejo and uploaded to the
+# GitHub release by the Forgejo sync job. This workflow builds only macOS
+# (needs a macOS runner) and attaches it to the same release.
 on:
   push:
     tags: ["v*"]
@@ -38,89 +41,6 @@ jobs:
             sleep $((attempt * 2))
           done
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY"
-
-  windows:
-    if: github.server_url == 'https://github.com'
-    needs: [create-release]
-    runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: Vey
-    env:
-      TAG: ${{ inputs.release_tag || github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
-          path: Vey
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-lrc
-          path: vey-lrc
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-theme-engine
-          path: vey-theme-engine
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: Vey
-          key: windows-release
-      - name: Build optimized native application
-        run: cargo build --locked --release --bin vey
-      - name: Package Windows zip
-        shell: pwsh
-        run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
-          $name = "Vey-$version-windows-x64"
-          $stage = Join-Path dist $name
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item target/release/vey.exe (Join-Path $stage vey.exe)
-          git rev-parse HEAD | Out-File -FilePath (Join-Path $stage SOURCE-COMMIT.txt) -Encoding ascii
-          Compress-Archive -Path $stage -DestinationPath "dist/$name.zip" -Force
-          $hash = (Get-FileHash "dist/$name.zip" -Algorithm SHA256).Hash.ToLower()
-          Set-Content -Path "dist/$name.zip.sha256" -Value "$hash  $name.zip" -Encoding ascii
-      - name: Upload to GitHub release
-        shell: pwsh
-        run: gh release upload $env:TAG dist/Vey-*-windows-x64.zip dist/Vey-*-windows-x64.zip.sha256 --repo $env:GITHUB_REPOSITORY --clobber
-
-  linux:
-    if: github.server_url == 'https://github.com'
-    needs: [create-release]
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: Vey
-    env:
-      TAG: ${{ inputs.release_tag || github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
-          path: Vey
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-lrc
-          path: vey-lrc
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-theme-engine
-          path: vey-theme-engine
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install native build and packaging dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libasound2-dev libfontconfig1-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libdbus-1-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libwayland-dev libegl-dev libgl-dev dpkg-dev
-      - name: Build optimized native application
-        env:
-          CARGO_BUILD_JOBS: 2
-        run: cargo build --locked --release --bin vey
-      - name: Package Linux tarball and Debian package
-        run: bash scripts/build/build-linux.sh --skip-build
-      - name: Upload to GitHub release
-        run: gh release upload "$TAG" dist/Vey-*-linux-x64.tar.gz dist/Vey-*-linux-x64.tar.gz.sha256 dist/Vey-*-linux-x64.deb dist/Vey-*-linux-x64.deb.sha256 --repo "$GITHUB_REPOSITORY" --clobber
 
   macos:
     if: github.server_url == 'https://github.com'
