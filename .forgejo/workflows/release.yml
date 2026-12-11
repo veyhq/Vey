@@ -10,6 +10,15 @@ on:
         required: false
         type: string
 
+# Queue rule: NEVER run builds in parallel/async on the Forgejo server
+# (single host, low RAM). cancel-in-progress: false => a new run waits
+# in queue instead of running at the same time as the previous one.
+# Jobs below additionally chain with needs:
+# build-linux -> build-android -> build-windows -> sync-to-github.
+concurrency:
+  group: vey-forgejo-build-queue
+  cancel-in-progress: false
+
 jobs:
   build-linux:
     if: github.server_url != 'https://github.com'
@@ -56,6 +65,7 @@ jobs:
             Vey/dist/Vey-*-linux-*.deb.sha256
 
   build-windows:
+    needs: [build-android]
     if: github.server_url != 'https://github.com'
     runs-on: windows-1
     defaults:
@@ -105,6 +115,7 @@ jobs:
             Vey/dist/Vey-*-windows-x64.zip.sha256
 
   build-android:
+    needs: [build-linux]
     if: github.server_url != 'https://github.com'
     runs-on: android-1
     container: node:22-bookworm

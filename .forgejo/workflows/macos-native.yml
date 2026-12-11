@@ -7,6 +7,11 @@ name: macOS native (Mac runner)
 on:
   workflow_dispatch:
 
+# Queue rule: NEVER run builds in parallel/async on the Forgejo server.
+concurrency:
+  group: vey-forgejo-build-queue
+  cancel-in-progress: false
+
 jobs:
   build-macos-native:
     if: github.server_url != 'https://github.com'

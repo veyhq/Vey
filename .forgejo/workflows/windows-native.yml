@@ -6,6 +6,11 @@ name: Windows native (VM runner)
 on:
   workflow_dispatch:
 
+# Queue rule: NEVER run builds in parallel/async on the Forgejo server.
+concurrency:
+  group: vey-forgejo-build-queue
+  cancel-in-progress: false
+
 jobs:
   build-windows-native:
     if: github.server_url != 'https://github.com'
