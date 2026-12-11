@@ -9,26 +9,19 @@ jobs:
   desktop:
     if: github.server_url != 'https://github.com'
     runs-on: ubuntu-latest
-    container:
-      image: node:22-bookworm
-      options: --add-host forgejo:host-gateway
-    env:
-      GITHUB_SERVER_URL: http://192.168.220.136:3000
+    container: node:22-bookworm
     defaults:
       run:
         working-directory: Vey
     steps:
-      - uses: actions/checkout@v4
-        with:
-          path: Vey
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-lrc
-          path: vey-lrc
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-theme-engine
-          path: vey-theme-engine
+      - name: Checkout sources via LAN Forgejo URL
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
+          if [ -n "${GITHUB_SHA:-}" ]; then git -C Vey fetch --depth 1 origin "$GITHUB_SHA" && git -C Vey checkout FETCH_HEAD || true; fi
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
       - name: Install system deps and Rust toolchain
         run: |
           apt-get update
@@ -40,26 +33,19 @@ jobs:
   wasm:
     if: github.server_url != 'https://github.com'
     runs-on: ubuntu-latest
-    container:
-      image: node:22-bookworm
-      options: --add-host forgejo:host-gateway
-    env:
-      GITHUB_SERVER_URL: http://192.168.220.136:3000
+    container: node:22-bookworm
     defaults:
       run:
         working-directory: Vey
     steps:
-      - uses: actions/checkout@v4
-        with:
-          path: Vey
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-lrc
-          path: vey-lrc
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-theme-engine
-          path: vey-theme-engine
+      - name: Checkout sources via LAN Forgejo URL
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
+          if [ -n "${GITHUB_SHA:-}" ]; then git -C Vey fetch --depth 1 origin "$GITHUB_SHA" && git -C Vey checkout FETCH_HEAD || true; fi
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
       - name: Install Rust + wasm32 target
         run: |
           apt-get update && apt-get install -y build-essential pkg-config
@@ -69,26 +55,19 @@ jobs:
   android:
     if: github.server_url != 'https://github.com'
     runs-on: ubuntu-latest
-    container:
-      image: node:22-bookworm
-      options: --add-host forgejo:host-gateway
-    env:
-      GITHUB_SERVER_URL: http://192.168.220.136:3000
+    container: node:22-bookworm
     defaults:
       run:
         working-directory: Vey
     steps:
-      - uses: actions/checkout@v4
-        with:
-          path: Vey
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-lrc
-          path: vey-lrc
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-theme-engine
-          path: vey-theme-engine
+      - name: Checkout sources via LAN Forgejo URL
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
+          if [ -n "${GITHUB_SHA:-}" ]; then git -C Vey fetch --depth 1 origin "$GITHUB_SHA" && git -C Vey checkout FETCH_HEAD || true; fi
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
       - name: Install Android SDK/NDK and Rust
         run: |
           apt-get update
@@ -116,15 +95,13 @@ jobs:
     needs: [desktop, wasm, android]
     if: github.server_url != 'https://github.com' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    container:
-      image: node:22-bookworm
-      options: --add-host forgejo:host-gateway
-    env:
-      GITHUB_SERVER_URL: http://192.168.220.136:3000
+    container: node:22-bookworm
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - name: Checkout full history via LAN Forgejo URL
+        run: |
+          set -euo pipefail
+          git clone http://192.168.220.136:3000/veyhq/Vey.git .
+          if [ -n "${GITHUB_SHA:-}" ]; then git checkout "$GITHUB_SHA" || true; fi
       - name: Push verified main to GitHub
         env:
           GH_PUSH_TOKEN: ${{ secrets.GH_PUSH_TOKEN }}

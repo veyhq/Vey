@@ -14,27 +14,22 @@ jobs:
   build-linux:
     if: github.server_url != 'https://github.com'
     runs-on: ubuntu-latest
-    container:
-      image: node:22-bookworm
-      options: --add-host forgejo:host-gateway
-    env:
-      GITHUB_SERVER_URL: http://192.168.220.136:3000
+    container: node:22-bookworm
     defaults:
       run:
         working-directory: Vey
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          path: Vey
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-lrc
-          path: vey-lrc
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-theme-engine
-          path: vey-theme-engine
+      - name: Checkout sources via LAN Forgejo URL
+        working-directory: ${{ github.workspace }}
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
+          TAG="${INPUT_TAG:-${GITHUB_REF_NAME:-}}"
+          if [ -n "$TAG" ]; then git -C Vey fetch --depth 1 origin "$TAG" && git -C Vey checkout FETCH_HEAD || true; fi
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
       - name: Install system deps and Rust toolchain
         run: |
           apt-get update
@@ -63,16 +58,17 @@ jobs:
     needs: [build-linux]
     if: github.server_url != 'https://github.com' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
     runs-on: ubuntu-latest
-    container:
-      image: node:22-bookworm
-      options: --add-host forgejo:host-gateway
-    env:
-      GITHUB_SERVER_URL: http://192.168.220.136:3000
+    container: node:22-bookworm
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.release_tag || github.ref }}
-          fetch-depth: 0
+      - name: Checkout full history via LAN Forgejo URL
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          git clone http://192.168.220.136:3000/veyhq/Vey.git .
+          TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
+          if [ -n "${GITHUB_SHA:-}" ]; then git checkout "$GITHUB_SHA" || true; fi
+          if [ -n "$TAG" ] && [ "$TAG" != "main" ]; then git fetch --tags origin "$TAG" && git checkout "$TAG" || true; fi
       - name: Push release tag to GitHub (triggers GitHub Release workflow)
         env:
           GH_PUSH_TOKEN: ${{ secrets.GH_PUSH_TOKEN }}
