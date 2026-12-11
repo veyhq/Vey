@@ -1,0 +1,73 @@
+name: macOS native (Mac runner)
+
+# Manual test for a real Mac Forgejo runner (label macos-latest).
+# macOS only: no Linux, Windows, or Android jobs in this workflow.
+# Not triggered on push, so it never blocks CI/release while the
+# Mac runner is being prepared.
+on:
+  workflow_dispatch:
+
+jobs:
+  build-macos-native:
+    if: github.server_url != 'https://github.com'
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: Vey
+    steps:
+      - name: Checkout sources via LAN Forgejo URL
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/Vey.git Vey
+          if [ -n "${GITHUB_SHA:-}" ]; then git -C Vey fetch --depth 1 origin "$GITHUB_SHA" && git -C Vey checkout FETCH_HEAD || true; fi
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-lrc.git vey-lrc
+          git clone --depth 1 http://192.168.220.136:3000/veyhq/vey-theme-engine.git vey-theme-engine
+      - name: Install Rust if needed
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Build macOS release
+        run: cargo build --locked --release --bin vey
+      - name: Package macOS app bundle
+        run: |
+          set -euo pipefail
+          version=$(awk -F'"' '/^version = / {print $2; exit}' Cargo.toml)
+          case "$(uname -m)" in
+            arm64) arch=arm64 ;;
+            x86_64) arch=x64 ;;
+            *) echo "Unsupported arch: $(uname -m)" >&2; exit 1 ;;
+          esac
+          name="Vey-$version-macos-$arch"
+          mkdir -p "dist/$name/Vey.app/Contents/MacOS"
+          cp target/release/vey "dist/$name/Vey.app/Contents/MacOS/vey"
+          cat > "dist/$name/Vey.app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>vey</string>
+          <key>CFBundleIdentifier</key><string>app.vey.player</string>
+          <key>CFBundleName</key><string>Vey</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleShortVersionString</key><string>$version</string>
+          <key>CFBundleVersion</key><string>$version</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          plutil -lint "dist/$name/Vey.app/Contents/Info.plist"
+          codesign --force --deep --sign - "dist/$name/Vey.app"
+          codesign --verify --deep --strict "dist/$name/Vey.app"
+          file "dist/$name/Vey.app/Contents/MacOS/vey"
+          printf 'Native macOS %s build (Forgejo Mac runner). Ad hoc signed; not notarized.\n' "$arch" > "dist/$name/README.txt"
+          if [ -f LICENSE ]; then cp LICENSE "dist/$name/LICENSE.txt"; fi
+          git rev-parse HEAD > "dist/$name/SOURCE-COMMIT.txt"
+          ditto -c -k --sequesterRsrc --keepParent "dist/$name" "dist/$name.zip"
+          (cd dist && shasum -a 256 "$name.zip" > "$name.zip.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vey-macos-native-${{ github.ref_name }}
+          path: |
+            Vey/dist/Vey-*-macos-*.zip
+            Vey/dist/Vey-*-macos-*.zip.sha256

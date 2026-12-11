@@ -7,7 +7,7 @@ Real/native runners register themselves with the Forgejo instance at
 | --- | --- | --- | --- |
 | Linux (existing) | Linux server (`superstilist-runner`) | `ubuntu-latest`, `ubuntu-24.04` (Docker `node:22-bookworm`) | Forgejo CI + Linux release builds |
 | Windows VM (to create) | Windows VM on any host (KVM/Proxmox/Hyper-V/VirtualBox) | `windows-latest`, `windows-2022` | Native Windows builds in Forgejo |
-| macOS | GitHub hosted runners only (`macos-latest`) | n/a | macOS builds in GitHub Release workflow |
+| macOS (to create) | Real Mac on the LAN (`macos-1`) | `macos-latest`, `macos-14` (host runner, macOS only) | Native macOS builds in Forgejo |
 
 ## Registration token
 
@@ -52,9 +52,25 @@ powershell -ExecutionPolicy Bypass -File .\scripts\forgejo\setup-windows-runner.
    **"Windows native (VM runner)"** workflow (`.forgejo/workflows/windows-native.yml`)
    from the Actions tab to test a native `cargo build --release`.
 
-## macOS
+## macOS runner (real Mac only)
+
+On a real Mac (Apple Silicon or Intel) that can reach
+`http://192.168.220.136:3000`:
+
+```bash
+export FORGEJO_RUNNER_TOKEN='<org-token>'
+bash scripts/forgejo/setup-macos-runner.sh
+# optional overrides: RUNNER_NAME=macos-1 FORGEJO_INSTANCE=http://192.168.220.136:3000
+```
+
+The script downloads the matching darwin `forgejo-runner` binary, registers
+with labels `macos-latest,macos-14`, and installs a LaunchAgent so the
+runner starts at login. This runner is macOS-only (no Linux/Windows/Android
+jobs). Verify it is online under Organization **veyhq** → Actions → Runners,
+then manually run the **"macOS native (Mac runner)"** workflow
+(`.forgejo/workflows/macos-native.yml`) from the Actions tab.
 
 There is no supported way to build/sign macOS apps on a Linux runner
-(cross-compile at best is experimental; `codesign` needs macOS). Keep using
-GitHub's `macos-latest` runners in `.github/workflows/release.yml`, or add a
-real Mac mini on the LAN as a Forgejo runner with label `macos-latest`.
+(cross-compile at best is experimental; `codesign` needs macOS). Until a
+Mac runner is online, GitHub's `macos-latest` runners in
+`.github/workflows/release.yml` remain the macOS build path.
