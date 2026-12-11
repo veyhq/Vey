@@ -17,6 +17,8 @@ jobs:
     container:
       image: node:22-bookworm
       options: --add-host forgejo:host-gateway
+    env:
+      GITHUB_SERVER_URL: http://192.168.220.136:3000
     defaults:
       run:
         working-directory: Vey
@@ -64,6 +66,8 @@ jobs:
     container:
       image: node:22-bookworm
       options: --add-host forgejo:host-gateway
+    env:
+      GITHUB_SERVER_URL: http://192.168.220.136:3000
     steps:
       - uses: actions/checkout@v4
         with:
