@@ -73,6 +73,83 @@ pub fn validate(reference: &str, lyrics: &[Lyric], threshold: f64) -> bool {
         similarity(reference, &candidate) >= threshold.clamp(0.0, 1.0)
     }
 }
+/// Richness ordering for semantic de-duplication: word/syllable timing
+/// beats line-synced beats plain. Lower is richer. The sync type alone is
+/// not trusted: it is resolved first via `effective_sync_type` (which
+/// inspects the payload), so a stale `Plain` label on a word-timed
+/// alternative cannot win over a genuinely richer twin.
+fn timing_richness(alt: &LyricsAlternative) -> u8 {
+    rank(crate::vey_lrc_core::effective_sync_type(alt))
+}
+
+/// Plain lyric text: `line.text` only (parts carry timing, never read).
+fn alternative_plain_text(alt: &LyricsAlternative) -> String {
+    alt.lyrics
+        .lines
+        .iter()
+        .map(|line| line.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Semantic duplicate key: lowercased provider label + normalized plain
+/// text. Alternatives equal under this key are the same lyric from the same
+/// source differing only in metadata (timestamps, source URL, submitter,
+/// validation provenance, ...), so they collapse to one entry.
+fn semantic_dedup_key(alt: &LyricsAlternative) -> (String, String) {
+    let normalized = plain_text_to_normalized(&alternative_plain_text(alt));
+    (alt.provider.trim().to_lowercase(), normalized)
+}
+
+/// Normalize plain text for the semantic key. On native builds this is the
+/// `vey-lrc` contract normalizer (`vey_lrc::validation::normalize_lyrics_text`).
+/// On wasm the `vey-lrc` crate is not linked, so fall back to a local
+/// case-fold + whitespace collapse that agrees on the common inputs
+/// (case, surrounding whitespace, blank lines) used by dedup keys.
+fn plain_text_to_normalized(text: &str) -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        vey_lrc::validation::normalize_lyrics_text(text)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        text.split_whitespace()
+            .map(str::to_lowercase)
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// De-duplicate alternatives semantically: two alternatives with the same
+/// lowercased provider label and the same normalized plain text are
+/// duplicates even when their metadata or timing payloads differ. The
+/// richest variant per key wins (word/syllable timing > line-synced >
+/// plain); ties keep the first occurrence. The relative order of kept
+/// items is preserved.
+///
+/// This is the single shared de-duplication helper for the vey-side lyrics
+/// pipeline: `normalize_alternatives` (this module) and the
+/// `lyrics_service` convert/integrate paths all route through it.
+pub(crate) fn dedup_alternatives(alternatives: Vec<LyricsAlternative>) -> Vec<LyricsAlternative> {
+    let mut slot_by_key: HashMap<(String, String), usize> = HashMap::new();
+    let mut kept: Vec<LyricsAlternative> = Vec::with_capacity(alternatives.len());
+    for alt in alternatives {
+        let key = semantic_dedup_key(&alt);
+        match slot_by_key.get(&key) {
+            Some(&slot) => {
+                if timing_richness(&alt) < timing_richness(&kept[slot]) {
+                    kept[slot] = alt;
+                }
+            }
+            None => {
+                slot_by_key.insert(key, kept.len());
+                kept.push(alt);
+            }
+        }
+    }
+    kept
+}
+
 pub fn normalize_alternatives(alternatives: &mut Vec<LyricsAlternative>) {
     alternatives.retain(|a| !a.lyrics.lines.is_empty());
     for alternative in alternatives.iter_mut() {
@@ -87,8 +164,10 @@ pub fn normalize_alternatives(alternatives: &mut Vec<LyricsAlternative>) {
             provider_rank(&a.provider),
         )
     });
-    let mut seen = std::collections::HashSet::new();
-    alternatives.retain(|a| serde_json::to_vec(a).map_or(true, |value| seen.insert(value)));
+    // Semantic (not byte-identical) de-duplication: after the quality sort
+    // the first variant of each (provider, normalized text) key is the
+    // richest one, so `dedup_alternatives` keeps it and drops its twins.
+    *alternatives = dedup_alternatives(std::mem::take(alternatives));
 }
 
 /// Keep distinct previous versions when a refresh returns only partial results.
@@ -249,8 +328,7 @@ pub mod chain {
                                     .collect::<Vec<_>>()
                                     .join("\n");
                                 let validation = vey_lrc::validation::validate_lyrics_candidate(
-                                    reference,
-                                    &candidate,
+                                    reference, &candidate,
                                 );
                                 // Fixed acceptance floor: >=80% on both
                                 // metrics, unless the caller raised it via
@@ -291,8 +369,9 @@ pub mod chain {
                             sync_type: LyricsSyncType::Plain,
                             format: "txt".into(),
                             lyrics: crate::lyrics::parse_plain(&ctx.song),
-                        
-            ..Default::default()}))
+
+                            ..Default::default()
+                        }))
                     })
                 }),
             });
@@ -346,8 +425,9 @@ mod tests {
             sync_type: LyricsSyncType::Plain,
             format: "txt".into(),
             lyrics: crate::lyrics::parse_plain(text),
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         let mut versions = vec![
             make("LRCLib", "one"),
             make("Unison", "first"),
@@ -362,29 +442,35 @@ mod tests {
     }
     #[test]
     fn synchronized_lyrics_outrank_plain_lyrics_across_providers() {
+        // Distinct plain text on purpose: a plain variant with the same
+        // provider and normalized text as a synced one is now a semantic
+        // duplicate (see `semantic_dedup_*` tests) and would collapse.
         let plain = LyricsAlternative {
             provider: "Unison".into(),
             sync_type: LyricsSyncType::Plain,
             format: "txt".into(),
-            lyrics: crate::lyrics::parse_plain("line"),
-        
-            ..Default::default()};
+            lyrics: crate::lyrics::parse_plain("plain line"),
+
+            ..Default::default()
+        };
         let (lyrics, format, sync_type) = crate::lyrics::parse_payload("[00:01.00]line").unwrap();
         let synced = LyricsAlternative {
             provider: "LRCLib".into(),
             sync_type,
             format: format.into(),
             lyrics,
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         let (lyrics, format, sync_type) = crate::lyrics::parse_payload("[00:02.00]line").unwrap();
         let better_synced = LyricsAlternative {
             provider: "Unison".into(),
             sync_type,
             format: format.into(),
             lyrics,
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         let mut versions = vec![plain, synced, better_synced];
         normalize_alternatives(&mut versions);
         assert_eq!(versions[0].provider, "Unison");
@@ -397,5 +483,91 @@ mod tests {
         assert_eq!(similarity("hello", "hello"), 1.);
         assert_eq!(similarity("a", "a"), 0.);
         assert!(similarity("aaaa", "aabb") < 1.);
+    }
+    #[test]
+    fn semantic_dedup_collapses_metadata_only_twins_keeping_richest() {
+        // Same provider + same normalized text, differing only in timing
+        // and metadata: these survived the old byte-identical dedup.
+        let plain = LyricsAlternative {
+            provider: "unison".into(),
+            sync_type: LyricsSyncType::Plain,
+            format: "txt".into(),
+            lyrics: crate::lyrics::parse_plain("Hello world"),
+            source_url: Some("https://example.invalid/plain".into()),
+            ..Default::default()
+        };
+        let (lyrics, format, sync_type) =
+            crate::lyrics::parse_payload("[00:01.00]Hello world").unwrap();
+        let synced = LyricsAlternative {
+            provider: "Unison".into(),
+            sync_type,
+            format: format.into(),
+            lyrics,
+            source_url: Some("https://example.invalid/synced".into()),
+            ..Default::default()
+        };
+        let mut versions = vec![plain, synced];
+        normalize_alternatives(&mut versions);
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].sync_type, LyricsSyncType::Synced);
+        assert_eq!(versions[0].lyrics.lines[0].start_ms, 1000);
+        assert_eq!(
+            versions[0].source_url.as_deref(),
+            Some("https://example.invalid/synced")
+        );
+    }
+    #[test]
+    fn semantic_dedup_case_and_whitespace_variants_collide() {
+        let make = |provider: &str, text: &str| LyricsAlternative {
+            provider: provider.into(),
+            sync_type: LyricsSyncType::Plain,
+            format: "txt".into(),
+            lyrics: crate::lyrics::parse_plain(text),
+            ..Default::default()
+        };
+        let mut versions = vec![
+            make("LRCLib", "Hello world"),
+            make("lrclib", "hello   World"),
+            make("LRCLib", "different line"),
+        ];
+        normalize_alternatives(&mut versions);
+        assert_eq!(versions.len(), 2);
+    }
+    #[test]
+    fn semantic_dedup_keeps_richest_regardless_of_order() {
+        // A later synced twin replaces an earlier plain one in place;
+        // the slot (and thus relative order) is the first occurrence's.
+        let (lyrics, format, sync_type) =
+            crate::lyrics::parse_payload("[00:03.00]line one").unwrap();
+        let synced = LyricsAlternative {
+            provider: "KuGou".into(),
+            sync_type,
+            format: format.into(),
+            lyrics,
+            ..Default::default()
+        };
+        let other = LyricsAlternative {
+            provider: "LRCLib".into(),
+            sync_type: LyricsSyncType::Plain,
+            format: "txt".into(),
+            lyrics: crate::lyrics::parse_plain("other"),
+            ..Default::default()
+        };
+        let plain_twin = LyricsAlternative {
+            provider: "kugou".into(),
+            sync_type: LyricsSyncType::Plain,
+            format: "txt".into(),
+            lyrics: crate::lyrics::parse_plain("line one"),
+            ..Default::default()
+        };
+        let mut versions = vec![plain_twin, other, synced];
+        normalize_alternatives(&mut versions);
+        assert_eq!(versions.len(), 2);
+        let kugou = versions
+            .iter()
+            .find(|a| a.provider.eq_ignore_ascii_case("kugou"))
+            .unwrap();
+        assert_eq!(kugou.sync_type, LyricsSyncType::Synced);
+        assert_eq!(kugou.lyrics.lines[0].start_ms, 3000);
     }
 }

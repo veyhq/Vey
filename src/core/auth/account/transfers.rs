@@ -7,8 +7,30 @@ pub(super) fn load_session() -> Session {
     let text = web_sys::window()
         .and_then(|w| w.session_storage().ok().flatten())
         .and_then(|s| s.get_item("vey.account.session").ok().flatten());
-    text.and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    if let Some(session) = text.and_then(|s| serde_json::from_str::<Session>(&s).ok()) {
+        return session;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        // Website GUI stores the raw token in localStorage; adopt it with the
+        // current origin as the API base so the web player shares the session.
+        if let Some(token) = web_sys::window()
+            .and_then(|w| w.local_storage().ok().flatten())
+            .and_then(|s| s.get_item("vey_account_token").ok().flatten())
+            .filter(|value| !value.trim().is_empty())
+        {
+            let api = web_sys::window()
+                .and_then(|w| w.location().origin().ok())
+                .filter(|value| !value.is_empty() && value != "null")
+                .unwrap_or_else(|| "https://vey.superstilist.workers.dev".to_string());
+            return Session {
+                token,
+                api,
+                ..Session::default()
+            };
+        }
+    }
+    Session::default()
 }
 pub(super) fn save_session(s: &Session) -> Result<(), String> {
     let text = serde_json::to_string(s).map_err(|_| "Не вдалося зберегти сесію".to_string())?;
@@ -36,6 +58,11 @@ pub(super) fn save_session(s: &Session) -> Result<(), String> {
         storage
             .set_item("vey.account.session", &text)
             .map_err(|_| "Не вдалося зберегти сесію".to_string())?;
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        // Keep the website GUI in sync: raw token under its well-known key.
+        let _ = storage.set_item("vey_account_token", &s.token);
     }
     Ok(())
 }

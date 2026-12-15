@@ -154,7 +154,10 @@ async fn enrich(
 async fn video(
     Json(track): Json<Track>,
 ) -> Result<Json<Option<crate::video::VideoSource>>, ApiError> {
-    crate::video::resolve(&track).await.map(Json).map_err(error)
+    crate::video::resolve(&track, "auto")
+        .await
+        .map(Json)
+        .map_err(error)
 }
 pub fn run() -> Result<(), String> {
     let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;

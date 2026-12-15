@@ -27,7 +27,7 @@ fn backup_roundtrip_keeps_local_state_and_lyrics() {
             sync_type: vey::lyrics::LyricsSyncType::Synced,
             format: "lrc".into(),
             lyrics: vey::lyrics::parse_lrc("[00:01.00]Слова"),
-                    ..Default::default()
+            ..Default::default()
         }],
     );
     let restored: Store = serde_json::from_str(&serde_json::to_string(&store).unwrap()).unwrap();
@@ -44,8 +44,7 @@ fn backup_roundtrip_keeps_local_state_and_lyrics() {
 #[test]
 #[ignore = "requires a native output device; plays silent fixture audio"]
 fn native_audio_play_pause_seek_rate_volume_and_failed_load() {
-    let path =
-        std::env::temp_dir().join(format!("vey-audio-smoke-{}.wav", std::process::id()));
+    let path = std::env::temp_dir().join(format!("vey-audio-smoke-{}.wav", std::process::id()));
     let samples = vec![0u8; 32000];
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"RIFF");

@@ -549,6 +549,38 @@ fn carry_vey_lrc_provenance(converted: &mut LyricsAlternative, item: &vey_lrc::A
         .clone()
         .or_else(|| meta_str("track_album"))
         .or_else(|| meta_str("album"));
+    // Unison attribution: `source_url` from vey-lrc points at the API
+    // endpoint, so link the public song page instead. The submitter profile
+    // is `/curator/<keyId>`; only build URLs from bare alphanumeric ids.
+    if item.provider == "unison" {
+        let submitter = item.metadata.get("submitter");
+        converted.submitter = submitter
+            .and_then(|v| {
+                v.as_str()
+                    .map(str::to_owned)
+                    .or_else(|| v["displayName"].as_str().map(str::to_owned))
+            })
+            .filter(|name| !name.trim().is_empty());
+        let key_id = meta_str("submitter_key_id").or_else(|| {
+            submitter
+                .and_then(|v| v["keyId"].as_str())
+                .map(str::to_owned)
+        });
+        if let Some(key_id) =
+            key_id.filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()))
+        {
+            converted.submitter_url =
+                Some(format!("https://unison.betterlyrics.org/curator/{key_id}"));
+        }
+        if let Some(video_id) = meta_str("videoId").filter(|id| {
+            !id.is_empty()
+                && id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        }) {
+            converted.source_url = Some(format!("https://unison.betterlyrics.org/song/{video_id}"));
+        }
+    }
 }
 
 pub(super) fn convert_vey_lrc_response(
@@ -589,6 +621,10 @@ pub(super) fn convert_vey_lrc_response(
         .filter(|error| provider_matches_filter(requested_provider, error.provider))
         .map(|error| format!("{}: {}", provider_label(error.provider), error.message))
         .collect();
+    // De-duplicate fresh alternatives semantically (same provider + same
+    // normalized text, richest timing wins) so single-provider paths with
+    // an empty existing list are safe too.
+    let found = crate::vey_lrc_core::providers::dedup_alternatives(found);
     (found, errors)
 }
 
@@ -865,15 +901,18 @@ fn grade_label(word_accuracy: f64, sequence_similarity: f64) -> &'static str {
 
 /// Merge fresh candidates into the candidate list.
 ///
-/// - `existing` entries come first and are never modified or overwritten.
+/// - `existing` entries come first. They are semantically de-duplicated
+///   among themselves first (same provider + normalized text: richest
+///   timing wins, see `providers::dedup_alternatives`), and fresh
+///   candidates never overwrite the chosen existing entries.
 /// - With a suitable reference, only the reference and candidates passing
 ///   the core >=80%/>=80% text validation (and the track-identity check)
 ///   are appended, de-duplicated by provider+track identity+text hash.
 ///   Derivative (translation/romanization) candidates are excluded from
 ///   validation and retained unverified, preserving existing behaviour.
-/// - With no suitable reference, nothing is claimed verified: the existing
-///   list is returned unchanged when non-empty, otherwise fresh candidates
-///   pass through unverified (accuracy fields stay `None`).
+/// - With no suitable reference, nothing is claimed verified: the
+///   (de-duplicated) existing list is returned when non-empty, otherwise
+///   fresh candidates pass through unverified (accuracy fields stay `None`).
 /// - Malformed candidates (empty text) are dropped when a reference
 ///   exists; one bad candidate never rejects its neighbours.
 pub(super) fn integrate_candidates(
@@ -893,7 +932,10 @@ pub(super) fn integrate_candidates(
         .map(|(idx, _)| idx);
     let Some(reference_idx) = reference_idx else {
         if !existing.is_empty() {
-            return existing.to_vec();
+            // Even with no suitable reference, the existing list itself is
+            // de-duplicated semantically (richest variant per
+            // provider+text key) instead of being returned verbatim.
+            return crate::vey_lrc_core::providers::dedup_alternatives(existing.to_vec());
         }
         let mut seen = std::collections::HashSet::new();
         let mut out = Vec::new();
@@ -913,7 +955,13 @@ pub(super) fn integrate_candidates(
 
     let reference_text = candidate_text(&fresh[reference_idx]);
     let reference_provider = fresh[reference_idx].provider.clone();
-    let mut result: Vec<LyricsAlternative> = existing.to_vec();
+    // Seed from a semantically de-duplicated copy of `existing` (richest
+    // variant per provider+text key wins). Fresh candidates still never
+    // overwrite the chosen existing entries: the `seen` set below is
+    // seeded from this deduped list, so a fresh twin is dropped and the
+    // existing one in that slot is kept untouched.
+    let mut result: Vec<LyricsAlternative> =
+        crate::vey_lrc_core::providers::dedup_alternatives(existing.to_vec());
     let mut seen: std::collections::HashSet<String> = result
         .iter()
         .map(|alt| {

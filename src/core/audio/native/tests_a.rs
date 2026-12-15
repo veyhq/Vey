@@ -649,12 +649,19 @@ fn client_snapshots_are_pinned() {
 
 #[test]
 fn player_clients_try_remix_before_android() {
-    assert_eq!(PLAYER_CLIENTS.len(), 2);
+    // WEB_REMIX first (music entities), then the proven Android release,
+    // then the newer Android release as a second plain-URL source. The
+    // resolver collects candidates from all of them and ranks by
+    // container/bitrate, so order here is fallback order, not priority.
+    assert_eq!(PLAYER_CLIENTS.len(), 3);
     assert_eq!(PLAYER_CLIENTS[0].name, "WEB_REMIX");
     assert_eq!(PLAYER_CLIENTS[0].host, "https://music.youtube.com");
     assert_eq!(PLAYER_CLIENTS[1].name, "ANDROID");
     assert_eq!(PLAYER_CLIENTS[1].host, "https://www.youtube.com");
     assert_eq!(PLAYER_CLIENTS[1].version, YT_ANDROID_VERSION);
+    assert_eq!(PLAYER_CLIENTS[2].name, "ANDROID");
+    assert_eq!(PLAYER_CLIENTS[2].version, "20.42.32");
+    assert_eq!(PLAYER_CLIENTS[2].host, "https://www.youtube.com");
 }
 
 #[test]

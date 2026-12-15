@@ -231,8 +231,116 @@ fn parses_content_range_total() {
 #[test]
 fn only_refreshes_expired_audio_urls() {
     assert!(should_refresh_audio_url("audio HTTP 403 Forbidden"));
-    assert!(!should_refresh_audio_url("audio HTTP 416"));
+    // 416 = preview-limited URL: ranges past the preview are unsatisfiable,
+    // so the advertised URL must be re-resolved, not retried as-is.
+    assert!(should_refresh_audio_url("audio HTTP 416"));
+    assert!(should_refresh_audio_url("audio HTTP 401"));
+    assert!(should_refresh_audio_url(
+        "audio range-not-satisfiable on first chunk"
+    ));
     assert!(!should_refresh_audio_url("audio download too small"));
+    assert!(!should_refresh_audio_url(
+        "audio download exceeds size limit"
+    ));
+}
+
+#[test]
+fn sapisid_hash_matches_known_vector() {
+    // sha1("1700000000 SAPISIDTEST https://music.youtube.com") pinned; the
+    // timestamp prefix is wall-clock, so verify the digest half by
+    // recomputing with the same ts the function embedded.
+    use sha1::{Digest, Sha1};
+    let stamped = sapisid_hash("SAPISIDTEST", "https://music.youtube.com");
+    let (ts, digest) = stamped.split_once('_').expect("ts_digest stamped");
+    let expect = format!(
+        "{:x}",
+        Sha1::digest(format!("{ts} SAPISIDTEST https://music.youtube.com").as_bytes())
+    );
+    assert_eq!(digest, expect);
+    assert!(ts.parse::<u64>().is_ok_and(|value| value > 0));
+}
+
+#[test]
+fn audio_magic_accepts_real_containers_only() {
+    let mut m4a = vec![0u8, 0, 0, 0x18];
+    m4a.extend_from_slice(b"ftypdash");
+    assert!(audio_magic_ok(&m4a, "audio/mp4"));
+    assert!(!audio_magic_ok(b"<html>403 Forbidden</html>", "audio/mp4"));
+    let webm = [0x1A, 0x45, 0xDF, 0xA3, 0, 0, 0, 0];
+    assert!(audio_magic_ok(&webm, "audio/webm; codecs=\"opus\""));
+    assert!(!audio_magic_ok(&webm, "audio/mp4"));
+    assert!(audio_magic_ok(b"ID3\x04\x00\x00", "audio/mpeg"));
+    assert!(audio_magic_ok(b"OggS\x00", "audio/ogg"));
+    assert!(!audio_magic_ok(b"", "audio/mp4"));
+}
+
+#[test]
+fn preview_cap_detection_keys_on_high_range_403() {
+    assert!(is_preview_capped_error(
+        "audio HTTP 403 Forbidden (bytes 1048576-1572863)"
+    ));
+    assert!(is_preview_capped_error(
+        "audio HTTP 403 Forbidden (bytes 2097152-2621439)"
+    ));
+    assert!(!is_preview_capped_error(
+        "audio HTTP 403 Forbidden (bytes 0-524287)"
+    ));
+    assert!(!is_preview_capped_error("audio HTTP 403 Forbidden"));
+    assert!(!is_preview_capped_error("audio HTTP 416 (bytes 1048576-)"));
+}
+
+#[test]
+fn rank_candidates_dedups_and_orders_best_first() {
+    let mk = |url: &str, mime: &str, bitrate: u64| YtmAudio {
+        url: url.to_string(),
+        mime: mime.to_string(),
+        bitrate,
+        duration_secs: 200,
+        title: "T".into(),
+        artist: "A".into(),
+    };
+    let ranked = rank_audio_candidates(vec![
+        mk("https://x/opus", "audio/webm", 160_000),
+        mk("https://x/mp4lo", "audio/mp4", 50_000),
+        mk("https://x/mp4hi", "audio/mp4", 130_000),
+        mk("https://x/mp4hi", "audio/mp4", 130_000), // duplicate URL
+        mk("", "audio/mp4", 999_000),                // empty URL dropped
+    ]);
+    let urls: Vec<&str> = ranked.iter().map(|a| a.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        ["https://x/mp4hi", "https://x/mp4lo", "https://x/opus"]
+    );
+}
+
+#[test]
+fn netscape_cookies_extract_sapisid_and_youtube_pairs() {
+    let text = "# Netscape HTTP Cookie File\n\
+        .youtube.com\tTRUE\t/\tTRUE\t1899999999\tSAPISID\tabc123\n\
+        .google.com\tTRUE\t/\tTRUE\t1899999999\tSID\tsidval\n\
+        .example.com\tTRUE\t/\tFALSE\t1899999999\tother\tnope\n\
+        malformed line\n";
+    let auth = parse_netscape_cookies(text);
+    assert_eq!(auth.sapisid.as_deref(), Some("abc123"));
+    let cookie = auth.cookie.expect("youtube cookie header");
+    assert!(cookie.contains("SAPISID=abc123"));
+    assert!(cookie.contains("SID=sidval"));
+    assert!(!cookie.contains("other=nope"));
+}
+
+#[test]
+fn probed_session_persists_as_netscape_and_reparses() {
+    let auth = YtSessionAuth {
+        sapisid: Some("persisted-sap".to_string()),
+        cookie: Some("SAPISID=persisted-sap; SID=persisted-sid".to_string()),
+    };
+    let text = session_to_netscape(&auth);
+    let reparsed = parse_netscape_cookies(&text);
+    assert_eq!(reparsed.sapisid.as_deref(), Some("persisted-sap"));
+    assert!(reparsed
+        .cookie
+        .expect("cookie header")
+        .contains("SID=persisted-sid"));
 }
 
 #[test]
@@ -247,6 +355,8 @@ fn cached_audio_index_requires_matching_complete_file() {
         format: "m4a".into(),
         title: "Title".into(),
         artist: "Artist".into(),
+        stream_path: None,
+        upgrade_rx: UpgradeRx(None),
     };
     assert!(cached_audio_from_index(&dir, id).is_none());
     write_audio_cache_index(&dir, id, &track, 4096);
@@ -693,4 +803,75 @@ fn pairs_audio_only_song_with_matching_music_video() {
     );
     // A song that is already a video is never re-pointed.
     assert_eq!(songs[1].clip_video_id, "");
+}
+
+#[tokio::test]
+#[ignore = "live native streaming extraction; run manually"]
+async fn native_streaming_yields_playable_prefix_then_upgrade() {
+    let started = std::time::Instant::now();
+    let mut track = ytm_cache_stream("kJQP7kiw5Fk".to_string())
+        .await
+        .expect("stream resolve")
+        .expect("track");
+    let playable = track
+        .stream_path
+        .clone()
+        .unwrap_or_else(|| track.path.clone());
+    let md = std::fs::metadata(&playable).expect("playable file exists");
+    eprintln!(
+        "streaming start: {} bytes via {} (stream={}) in {:?}",
+        md.len(),
+        playable,
+        track.stream_path.is_some(),
+        started.elapsed()
+    );
+    assert!(md.len() > 32_000);
+    // The handed-out prefix must actually decode (not just exist): this
+    // is the file the player starts from while the rest downloads.
+    let (_source, prefix_secs) = decode_track(&playable).expect("prefix decodes");
+    eprintln!("prefix decodes to {prefix_secs:.1}s of audio");
+    assert!(prefix_secs > 1.0);
+    if let Some(rx) = track.upgrade_rx.0.take() {
+        let full = tokio::time::timeout(std::time::Duration::from_secs(600), rx)
+            .await
+            .expect("upgrade timeout")
+            .expect("upgrade channel");
+        let fmd = std::fs::metadata(&full).expect("full file exists");
+        eprintln!("upgraded to {} bytes in {:?}", fmd.len(), started.elapsed());
+        assert!(fmd.len() > md.len());
+    }
+}
+
+#[tokio::test]
+#[ignore = "live background prefetch warming; run manually"]
+async fn prefetch_warms_track_for_instant_play() {
+    // Start from a cold cache for this id.
+    let dir = std::env::temp_dir().join("vey-yt");
+    for name in [
+        "kJQP7kiw5Fk.meta.json",
+        "kJQP7kiw5Fk.ogg",
+        "kJQP7kiw5Fk.stream.ogg",
+    ] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+    let started = std::time::Instant::now();
+    ytm_prefetch_track("kJQP7kiw5Fk".to_string()).await;
+    eprintln!("prefetch warm in {:?}", started.elapsed());
+    assert!(
+        cached_audio_from_index(&dir, "kJQP7kiw5Fk").is_some(),
+        "prefetch must publish the full cache file"
+    );
+    let play_started = std::time::Instant::now();
+    let track = ytm_cache_stream("kJQP7kiw5Fk".to_string())
+        .await
+        .expect("stream resolve")
+        .expect("track");
+    eprintln!(
+        "warmed play in {:?} via {} (stream={})",
+        play_started.elapsed(),
+        track.path,
+        track.stream_path.is_some()
+    );
+    assert!(track.stream_path.is_none());
+    assert!(play_started.elapsed() < std::time::Duration::from_secs(2));
 }

@@ -54,6 +54,7 @@ pub(super) fn alternative(provider: &str, raw: &str) -> Option<LyricsAlternative
         sync_type,
         format: format.into(),
         lyrics,
-    
-            ..Default::default()})
+
+        ..Default::default()
+    })
 }

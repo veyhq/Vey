@@ -110,13 +110,21 @@ impl FollowIndex {
                         || p.translation != row.translation
                         || p.romanization != row.romanization
                 });
-                if first_sec { 2 } else { 3 }
+                if first_sec {
+                    2
+                } else {
+                    3
+                }
             } else if row.parts.row_data(0).is_some_and(|p| p.background) {
                 let first_bg = prev_row.as_ref().is_none_or(|p| {
                     p.source_index != row.source_index
                         || !p.parts.row_data(0).is_some_and(|w| w.background)
                 });
-                if first_bg { 1 } else { 4 }
+                if first_bg {
+                    1
+                } else {
+                    4
+                }
             } else {
                 0
             };
@@ -493,18 +501,17 @@ mod tests {
     }
     #[test]
     fn sung_prefix_can_be_prepared_after_a_late_seek_and_releases_at_line_deadline() {
-        let rows: ModelRc<VeyLrcRow> =
-            std::rc::Rc::new(slint::VecModel::from(vec![VeyLrcRow {
-                end_ms: 9000.,
-                parts: std::rc::Rc::new(slint::VecModel::from(vec![crate::VeyLrcWord {
-                    start_ms: 0.,
-                    duration_ms: 300.,
-                    ..Default::default()
-                }]))
-                .into(),
+        let rows: ModelRc<VeyLrcRow> = std::rc::Rc::new(slint::VecModel::from(vec![VeyLrcRow {
+            end_ms: 9000.,
+            parts: std::rc::Rc::new(slint::VecModel::from(vec![crate::VeyLrcWord {
+                start_ms: 0.,
+                duration_ms: 300.,
                 ..Default::default()
             }]))
-            .into();
+            .into(),
+            ..Default::default()
+        }]))
+        .into();
         let index = FollowIndex::new(&rows, 1);
         assert!(index.can_prepare(0, 0, 6500));
         assert!(index.can_prepare(0, 0, 10500));

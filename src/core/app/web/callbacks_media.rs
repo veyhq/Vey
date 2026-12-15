@@ -309,8 +309,9 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
             sync_type,
             format: format.into(),
             lyrics,
-        
-            ..Default::default()}];
+
+            ..Default::default()
+        }];
         if let Some(track) = a.current.clone() {
             let alts = a.alternatives.clone();
             a.store.remember_lyrics_choice(&track, &alts[0]);
@@ -349,10 +350,53 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
         let mut a = state.borrow_mut();
         a.store.settings.lyrics_theme_css = ui.get_lyric_theme_source().to_string();
         a.store.settings.lyrics_font_family = ui.get_lyric_font_family().to_string();
+        a.store.settings.theme_sun = ui.get_theme_sun_draft().to_string();
         a.store.settings.theme_entire_player = ui.get_theme_entire_player_draft();
         crate::themes::apply_settings(&ui, &a.store.settings);
         save(&a);
         ui.set_dialog("".into());
+    });
+    bind!(on_import_theme_file, |ui, _state| {
+        let weak = ui.as_weak();
+        spawn_local(async move {
+            if let Ok(text) = JsFuture::from(read_sun_file()).await {
+                let text = text.as_string().unwrap_or_default();
+                if text.is_empty() {
+                    return;
+                }
+                if text.len() > 65536 {
+                    if let Some(w) = weak.upgrade() {
+                        w.set_lyric_style_status("Файл теми перевищує 64 KiB".into());
+                    }
+                    return;
+                }
+                let (_, warnings) = crate::theme_engine::parse_sun(&text);
+                if let Some(w) = weak.upgrade() {
+                    w.set_theme_sun_draft(text.into());
+                    w.set_lyric_style_status(if warnings.is_empty() {
+                        "Тему *.sun завантажено".into()
+                    } else {
+                        warnings.join("; ").into()
+                    });
+                    crate::lyric_appearance::preview(&w);
+                }
+            }
+        });
+    });
+    bind!(on_export_theme_file, |ui, state| {
+        let draft = ui.get_theme_sun_draft().to_string();
+        let text = if draft.trim().is_empty() {
+            let stored = state.borrow().store.settings.theme_sun.clone();
+            if stored.trim().is_empty() {
+                let preset = crate::theme_engine::default_theme();
+                crate::theme_engine::sun_to_text(&crate::theme_engine::sun_from_preset(&preset))
+            } else {
+                stored
+            }
+        } else {
+            draft
+        };
+        download_sun(&text);
     });
     bind!(on_provider_changed, |ui, state, value| {
         state.borrow_mut().store.settings.lyrics_provider = value.to_string();
@@ -362,6 +406,14 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
     bind!(on_radio, |ui, state| {
         ui.set_active_view("explore".into());
         search(&ui, state, None, true);
+    });
+    bind!(on_open_external_url, |_ui, _state, url| {
+        let url = url.to_string();
+        if url.starts_with("https://unison.betterlyrics.org/") {
+            if let Some(w) = web_sys::window() {
+                let _ = w.open_with_url_and_target(&url, "_blank");
+            }
+        }
     });
     bind!(on_open_login, |_ui, _state| {
         if let Some(w) = web_sys::window() {
@@ -442,6 +494,16 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
         }
         .into();
         ui.set_art_mode(a.store.settings.art_mode.clone().into());
+        save(&a);
+    });
+    bind!(on_set_video_quality, |ui, state, quality| {
+        let quality = quality.to_string();
+        if !matches!(quality.as_str(), "auto" | "240" | "360" | "480") {
+            return;
+        }
+        let mut a = state.borrow_mut();
+        a.store.settings.video_quality = quality.into();
+        ui.set_video_quality(a.store.settings.video_quality.clone().into());
         save(&a);
     });
     bind!(on_relink_track, |ui, state, index| {
@@ -639,6 +701,12 @@ pub(super) fn bind_media(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
 
     bind!(on_add_path, |ui, _state, _kind, _path| {
         ui.set_status("У браузері виберіть файли кнопкою «Додати файли»".into());
+    });
+    bind!(on_import_browser_cookies, |ui, _state| {
+        ui.set_status(
+            "Імпорт браузерних cookie недоступний у веб-плеєрі. Імпортуйте публічне посилання плейлиста YouTube Music."
+                .into(),
+        );
     });
     bind!(on_sync_tags, |ui, _state| {
         ui.set_status("Редагування тегів доступне у нативній версії".into());

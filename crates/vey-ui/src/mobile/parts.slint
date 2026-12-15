@@ -35,7 +35,7 @@ export component PhoneIcon inherits Rectangle {
     in property <length> icon-size: 20px;
     in property <length> corner-radius: min(self.width, self.height) / 2;
     callback clicked();
-    width: 44px; height: 44px;
+    width: 48px; height: 48px;
     border-radius: root.corner-radius;
     background: transparent;
     opacity: root.enabled ? 1 : 0.4;
@@ -95,7 +95,7 @@ export component PhoneSearchField inherits Rectangle {
     callback accepted(string);
     public function focus-field() { input.focus(); }
     forward-focus: input;
-    height: 36px;
+    height: 44px;
     border-radius: min(14px, min(self.width, self.height) / 2);
     background: PhoneColors.surface;
     border-width: input.has-focus ? 1px : 0px;

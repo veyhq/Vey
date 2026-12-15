@@ -49,9 +49,11 @@ pub fn install(w: &MainWindow) -> slint::Timer {
                     );
                 }
                 if done
-                    .send(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                        &shown, W, H,
-                    ))
+                    .send(
+                        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                            &shown, W, H,
+                        ),
+                    )
                     .is_err()
                 {
                     break;

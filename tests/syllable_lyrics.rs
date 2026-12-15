@@ -1,5 +1,5 @@
-use vey::{lyrics::*, vey_lrc_core};
 use slint::Model;
+use vey::{lyrics::*, vey_lrc_core};
 
 fn alternative(raw: &str) -> LyricsAlternative {
     let (lyrics, format, sync_type) = parse_payload(raw).unwrap();
@@ -8,7 +8,7 @@ fn alternative(raw: &str) -> LyricsAlternative {
         format: format.into(),
         sync_type,
         lyrics,
-            ..Default::default()
+        ..Default::default()
     }
 }
 

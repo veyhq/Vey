@@ -70,8 +70,7 @@ pub(crate) fn compose(
                     + target[i01 + c] as f32 * w01
                     + target[i11 + c] as f32 * w11;
                 shown[out_i + c] = if blend {
-                    (from[out_i + c] as f32 + (value - from[out_i + c] as f32) * mix).round()
-                        as u8
+                    (from[out_i + c] as f32 + (value - from[out_i + c] as f32) * mix).round() as u8
                 } else {
                     value.round() as u8
                 };

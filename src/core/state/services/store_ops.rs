@@ -744,6 +744,9 @@ impl Store {
                 "vey.artMode" => {
                     self.settings.art_mode = decoded.as_str().unwrap_or("cover").into()
                 }
+                "vey.videoQuality" => {
+                    self.settings.video_quality = decoded.as_str().unwrap_or("auto").into()
+                }
                 "pvf:lyrics-provider" => {
                     self.settings.lyrics_provider = decoded.as_str().unwrap_or("auto").into()
                 }

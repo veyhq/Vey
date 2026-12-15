@@ -28,6 +28,7 @@ live-ytm.txt
 /AI-NOTES.md
 /AGENTS.md
 /.cargo/
+crates/*/Cargo.lock
 *.pid
 *.keystore
 *.jks

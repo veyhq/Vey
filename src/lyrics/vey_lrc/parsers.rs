@@ -50,8 +50,9 @@ pub fn parse(input: &str, options: Options) -> Option<Document> {
         format: String::new(),
         lyrics: parsed,
         sync_type,
-    
-            ..Default::default()};
+
+        ..Default::default()
+    };
     let mut lyrics = super::to_lyrics(&alt);
     if sync_type != crate::lyrics::LyricsSyncType::Plain {
         lyrics = super::instrumental::insert_instrumental_breaks(

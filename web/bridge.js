@@ -9,6 +9,18 @@ export function installMediaSession(handler) {
   }
   return true;
 }
+// Containers this browser's <audio> can actually decode, probed via
+// canPlayType (Safari omits WebM/Opus, Chrome accepts everything). Sent
+// with /api/audio requests so the Worker never hands Safari an Opus/WebM
+// pick it cannot play (desktop rodio decodes all of them natively).
+let audioFormatsCache;
+export function supportedAudioFormats() {
+  if (audioFormatsCache) return audioFormatsCache;
+  const probe = document.createElement('audio');
+  const candidates = ['audio/mp4', 'audio/mpeg', 'audio/ogg', 'audio/webm', 'audio/flac', 'audio/wav'];
+  audioFormatsCache = candidates.filter((mime) => probe.canPlayType(mime) !== '').join(',');
+  return audioFormatsCache;
+}
 export function setMediaMetadata(title, artist, album, artwork, duration) {
   const session = navigator.mediaSession;
   if (!session || typeof MediaMetadata === 'undefined') return;
@@ -20,9 +32,15 @@ export function setMediaMetadata(title, artist, album, artwork, duration) {
     try { session.setPositionState({duration, position: 0, playbackRate: 1}); } catch (_) {}
   }
 }
+let lastMediaPlayback = '';
 export function setMediaPlayback(playing, position, duration, rate) {
   const session = navigator.mediaSession;
   if (!session) return;
+  // Called from the Rust 100ms poll (10x/s): skip redundant DOM writes unless
+  // something actually changed beyond sub-second position drift.
+  const key = `${playing ? 1 : 0}|${Math.round(position || 0)}|${Math.round(duration || 0)}|${rate || 1}`;
+  if (key === lastMediaPlayback) return;
+  lastMediaPlayback = key;
   session.playbackState = playing ? 'playing' : 'paused';
   if (Number.isFinite(duration) && duration > 0 && Number.isFinite(position)) {
     try { session.setPositionState({duration, position: Math.min(duration, Math.max(0, position)), playbackRate: rate || 1}); } catch (_) {}
@@ -374,6 +392,17 @@ export async function readJsonFile() {
 export function downloadJson(text) {
   const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
   const link=document.createElement('a');link.href=url;link.download='vey-backup.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+export async function readSunFile() {
+  return new Promise((resolve, reject) => {
+    const input=document.createElement('input');input.type='file';input.accept='.sun';
+    input.addEventListener('change',async()=>{try{resolve(await input.files[0].text());}catch(e){reject(e);}});
+    input.addEventListener('cancel',()=>resolve(''));input.click();
+  });
+}
+export function downloadSun(text) {
+  const url=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
+  const link=document.createElement('a');link.href=url;link.download='vey-theme.sun';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
 // CSS owns platform safe-area values. Read only on startup and viewport changes.

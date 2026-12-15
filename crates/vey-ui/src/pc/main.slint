@@ -1,5 +1,7 @@
 import { LibraryChoices, TrackActions } from "../../../../ui/shared/menus.slint";
-import { SettingsOverview, SettingsGroup, VolumeSetting } from "../../../../ui/views/settings-overview.slint";
+import { ToolsPanel } from "../../../../ui/shared/tools-panel.slint";
+import { DialogContent, DialogFooter, TrackRow, PlaylistRow } from "../../../../ui/shared/dialog-content.slint";
+import { SettingsWindow } from "../../../../ui/views/settings-dialog.slint";
 import { ComboBox } from "../../../../ui/shared/choices.slint";
 import { Gloss } from "../../../../ui/shared/gloss.slint";
 import { I18n } from "../../../../ui/shared/i18n.slint";
@@ -33,8 +35,6 @@ import { DesktopLibraryHeader, DesktopPlaybackBar, DesktopPlayerHeader, DesktopP
 import { FlatTab } from "../../../../ui/platform/android-tabs.slint";
 import { TouchStyle, CoverBadges, Action, SongRow, NavItem, Artwork, Transport, SeekBar, TonalSlider, SettingsRow, SwitchRow, SectionLabel, PlaylistChoice } from "../../../../ui/shared/controls.slint";
 
-export struct TrackRow { title: string, artist: string, album: string, duration: string, path: string, art: image, liked: bool, downloaded: bool, downloading: bool, download-progress: int, selected: bool, missing: bool }
-export struct PlaylistRow { id: string, name: string, detail: string, art: image }
 export struct LibraryCollectionRow { kind: string, key: string, title: string, subtitle: string, count: int, art: image }
 
 
@@ -297,7 +297,7 @@ export component MainWindow inherits Window {
         }
         // Leaving Settings must drop the open subpage, or the sidebar entry and the
         // first Back both land on the last subpage instead of the settings root.
-        if root.active-view != "settings" && root.active-view != "lyrics" { root.settings-section = ""; }
+        if root.active-view != "settings" && root.active-view != "lyrics" && root.dialog != "settings" { root.settings-section = ""; }
         root.player-tools = false;
         // The drawer closes through its own entries and scrim; keeping the reset
         // here would also close it when a screenshot fixture sets it before the
@@ -323,16 +323,43 @@ export component MainWindow inherits Window {
     }
     in-out property <string> settings-section;
     private property <bool> appearance-tuning;
+    private property <bool> settings-return: false;
+    private property <string> settings-return-section: "";
     changed settings-section => { root.appearance-tuning = false; }
     pure function settings-name(section: string) -> string {
         return section == "account" ? I18n.tr("Акаунт Vey") : section == "language" ? I18n.tr("Мова інтерфейсу") : section == "appearance" ? I18n.tr("Вигляд") : section == "audio" ? I18n.tr("Відтворення") : section == "lyrics" ? I18n.tr("Слова пісень") : section == "library" ? I18n.tr("Бібліотека") : section == "data" ? I18n.tr("Дані та вхід") : section == "about" ? I18n.tr("Про застосунок") : I18n.tr("Налаштування");
     }
     public function open-settings(section: string) {
-        if root.active-view != "settings" { root.navigate("settings"); }
+        root.settings-return = false;
         root.settings-section = section;
+        root.dialog = "settings";
     }
     function navigate-settings() {
         root.open-settings("");
+    }
+    function open-settings-subdialog(target: string) {
+        if target == "source" { root.new-name = ""; }
+        if root.dialog == "settings" {
+            root.settings-return = true;
+            root.settings-return-section = root.settings-section;
+        }
+        root.dialog = target;
+    }
+    function close-active-dialog() {
+        if root.dialog == "lyric-style" {
+            root.lyric-theme-source = root.lyric-theme-applied;
+            root.lyric-font-family = root.lyric-font-applied;
+            root.theme-sun-draft = root.theme-sun-applied;
+            root.theme-entire-player-draft = root.theme-entire-player;
+        }
+        if root.dialog != "settings" && root.settings-return {
+            root.settings-return = false;
+            root.settings-section = root.settings-return-section;
+            root.dialog = "settings";
+        } else {
+            root.settings-return = false;
+            root.dialog = "";
+        }
     }
     in-out property <string> search-query;
     in-out property <string> current-track-key;
@@ -386,6 +413,7 @@ export component MainWindow inherits Window {
     in-out property <bool> shuffle;
     in-out property <string> repeat-mode: "off";
     in-out property <string> art-mode: "cover";
+    in-out property <string> video-quality: "auto";
     in-out property <string> status;
     in-out property <[TrackRow]> tracks;
     in-out property <[TrackRow]> queue-tracks;
@@ -425,6 +453,9 @@ export component MainWindow inherits Window {
     in-out property <bool> lyrics-timed: true;
     in-out property <bool> lyrics-word-timed: true;
     in-out property <string> lyrics-credits;
+    in-out property <string> lyrics-source-url;
+    in-out property <string> lyrics-submitter;
+    in-out property <string> lyrics-submitter-url;
     in-out property <bool> native-lyrics: false;
     in-out property <[VeyLrcRow]> native-lyric-lines;
     in-out property <[float]> native-focus-values;
@@ -481,6 +512,7 @@ export component MainWindow inherits Window {
     in-out property <int> lyrics-line-offset-ms;
     in-out property <int> lyrics-effective-offset-ms;
     callback lyric-user-scroll();
+    callback open-external-url(string);
     callback lyric-resume();
     callback lyric-geometry(int, float, float);
     in-out property <float> lyrics-viewport-height;
@@ -573,7 +605,24 @@ export component MainWindow inherits Window {
         swipe-duration:1.6,swipe-lead:0.1,wave-duration:900};
     callback apply-lyric-style();
     callback import-lyric-font();
+    callback import-theme-file();
+    callback export-theme-file();
     in-out property <bool> lyric-font-import-supported: false;
+    in-out property <bool> theme-file-supported: false;
+    in-out property <string> theme-sun-draft;
+    in-out property <string> theme-sun-applied;
+    in-out property <float> theme-sidebar-width: 240;
+    in-out property <float> theme-content-max-width: 1160;
+    in-out property <float> theme-density-scale: 1;
+    in-out property <string> theme-sidebar-position: "left";
+    in-out property <string> theme-player-bar-position: "bottom";
+    in-out property <float> theme-radius-card: 22;
+    in-out property <float> theme-radius-control: 12;
+    in-out property <float> theme-blur-px: 18;
+    in-out property <float> theme-glow-strength: 0.36;
+    in-out property <float> theme-glass-opacity: 0.94;
+    in-out property <float> theme-motion-scale: 1;
+    in-out property <float> theme-grain-opacity: 0.01;
     in-out property <string> lyrics-paste;
     in-out property <bool> sidebar-collapsed;
     in-out property <bool> focus-player: false;
@@ -633,8 +682,7 @@ export component MainWindow inherits Window {
     function back-pressed() -> bool {
         if root.player-menu-open { root.player-menu-open = false; return true; }
         if root.dialog != "" {
-            if root.dialog == "lyric-style" { root.cancel-lyric-appearance(); }
-            else { root.dialog = ""; }
+            root.close-active-dialog();
             return true;
         }
         if root.player-tools {
@@ -701,7 +749,7 @@ export component MainWindow inherits Window {
     private property <length> content-gap: 0px;
     private property <length> page-gutter: root.narrow-shell ? 16px : root.tablet ? 32px : max(40px, (content.width - 1440px) / 2);
     private property <length> dialog-gutter: 32px;
-    private property <bool> dialog-has-save: root.dialog != "add" && root.dialog != "bulk-add" && root.dialog != "confirm-delete-playlist" && root.dialog != "confirm-library-remove" && root.dialog != "track-actions" && root.dialog != "lyric-style" && root.dialog != "home-layout" && root.dialog != "music-import" && root.dialog != "connections";
+    private property <bool> dialog-has-save: root.dialog != "add" && root.dialog != "bulk-add" && root.dialog != "confirm-delete-playlist" && root.dialog != "confirm-library-remove" && root.dialog != "track-actions" && root.dialog != "lyric-style" && root.dialog != "settings" && root.dialog != "home-layout" && root.dialog != "music-import" && root.dialog != "connections";
     private property <bool> dialog-has-confirm: root.dialog == "confirm-delete-playlist" || root.dialog == "confirm-library-remove";
     private property <length> dialog-footer-height: 68px;
     // Space between the top inset and the keyboard/screen bottom.
@@ -740,7 +788,7 @@ export component MainWindow inherits Window {
     out property <bool> player-header-compact: content.width < 1120px;
     // Content column cap shared by the settings page and its sub-pages. Exposed so
     // the native layout fixture can assert the tablet/desktop contract.
-    out property <length> settings-column-width: clamp(content.width - (root.mobile ? 24px : 48px), 0px, 680px);
+    out property <length> settings-column-width: clamp(content.width - (root.mobile ? 24px : 48px), 0px, 540px);
     // Landscape phones and other short windows: the player sheet drops its chrome
     // so the lyrics keep a usable viewport. The orientation check matters: a short
     // portrait window (split screen) must not lose the header controls.
@@ -769,7 +817,7 @@ export component MainWindow inherits Window {
 
     in-out property <string> dialog: "";
     in-out property <string> source-kind: "folder";
-    private property <string> new-name;
+    in-out property <string> new-name;
     private property <string> selected-chip: "all";
 
     callback navigate(string);
@@ -787,6 +835,7 @@ export component MainWindow inherits Window {
     callback toggle-shuffle();
     callback toggle-repeat();
     callback change-art-mode();
+    callback set-video-quality(string);
     callback add-path(string, string);
     callback scan();
     callback refresh-explore();
@@ -837,10 +886,11 @@ export component MainWindow inherits Window {
     callback backup();
     callback restore();
     callback open-login();
+    callback import-browser-cookies();
     changed dialog => {
         // Dialogs take focus when they open; hand it back to the Back handler when
         // they close so Android Back keeps navigating instead of finishing the app.
-        if root.dialog == "" { back-focus.focus(); }
+        if root.dialog == "" { root.settings-return = false; back-focus.focus(); }
         if root.dialog == "lyric-style" {
             root.lyric-theme-source = root.lyric-theme-applied;
             root.lyric-font-family = root.lyric-font-applied;
@@ -987,7 +1037,7 @@ export component MainWindow inherits Window {
             NavItem { text: I18n.tr("Огляд"); icon: @image-url("../../../../assets/icons/Compass.svg"); selected: root.displayed-view == "explore"; collapsed: root.sidebar-collapsed; clicked => { root.navigate("explore"); } }
             NavItem { text: I18n.tr("Бібліотека"); icon: @image-url("../../../../assets/icons/Library.svg"); selected: root.displayed-view == "library"; collapsed: root.sidebar-collapsed; clicked => { root.navigate("library"); } }
             NavItem { text: I18n.tr("Сподобалось"); icon: @image-url("../../../../assets/icons/Heart.svg"); selected: root.displayed-view == "liked"; collapsed: root.sidebar-collapsed; clicked => { root.navigate("liked"); } }
-            NavItem { text: I18n.tr("Налаштування"); icon: @image-url("../../../../assets/icons/Settings.svg"); selected: root.displayed-view == "settings"; collapsed: root.sidebar-collapsed; clicked => { root.navigate-settings(); } }
+            NavItem { text: I18n.tr("Налаштування"); icon: @image-url("../../../../assets/icons/Settings.svg"); selected: root.dialog == "settings" || root.displayed-view == "settings"; collapsed: root.sidebar-collapsed; clicked => { root.navigate-settings(); } }
             Rectangle { height: Tokens.space-2; }
             if !root.sidebar-collapsed: Action {
                 text: I18n.tr("Новий плейлист");
@@ -1103,43 +1153,103 @@ export component MainWindow inherits Window {
             // Keep settled pages live so async cover/model updates paint now.
             // Cache their viewport only for travel and the startup warm pass.
             cache-rendering-hint: root.page-moving || self.warming;
-            if page-layer.route == "settings": ScrollView {
-                visible: root.settings-section == "";
+            if page-layer.route == "settings": Rectangle {
                 width: 100%; height: 100%;
-                content-width: self.width;
-                content-height: max(self.height, settings-overview.preferred-height + 24px);
-                horizontal-scrollbar-policy: always-off;
-                mouse-drag-pan-enabled: root.mobile;
-                settings-overview := SettingsOverview {
+                background: transparent;
+                SettingsWindow {
                     x: (parent.width - self.width) / 2;
-                    width: root.settings-column-width;
-                    height: self.preferred-height;
+                    y: (parent.height - self.height) / 2;
+                    floating: false;
+                    mobile: root.narrow-shell;
+                    android-platform: root.android-platform;
                     compact-height: root.compact-height;
+                    max-panel-width: root.settings-column-width;
+                    max-panel-height: max(0px, parent.height - 24px);
+                    window-height: root.height;
+                    section <=> root.settings-section;
+                    app-version: root.app-version;
+                    language-name: root.language-name(I18n.language);
+                    appearance-name: PlayerTheme.enabled ? root.player-theme-style.name : root.color-mode == "dynamic" ? I18n.tr("Динамічні") : root.color-mode == "static" ? I18n.tr("Статичні") : I18n.tr("Лише фон");
+                    home-layout: root.home-layout;
                     volume <=> root.volume;
-                    reduced: root.lyrics-reduced-motion;
-                    language: root.language-name(I18n.language);
-                    appearance: PlayerTheme.enabled ? root.player-theme-style.name : root.color-mode == "dynamic" ? I18n.tr("Динамічні") : root.color-mode == "static" ? I18n.tr("Статичні") : I18n.tr("Лише фон");
-                    account: root.account-signed-in ? root.account-email : I18n.tr("Улюблене, історія та налаштування у хмарі");
-                    signed-in: root.account-signed-in;
-                    source-count: root.sources.length;
-                    version: root.app-version;
-                    volume-change(value) => { root.volume-changed(value); }
-                    toggle-motion => {
-                        root.lyrics-reduced-motion = !root.lyrics-reduced-motion;
-                        root.lyric-mode-changed(root.lyrics-stage, root.lyrics-reduced-motion, root.lyrics-passive-scroll);
-                    }
-                    open(section) => { root.open-settings(section); }
-                    home-layout => { root.dialog = "home-layout"; }
-                }
-            }
-            if page-layer.route == "settings" && root.settings-section != "": Rectangle {
-                x: (parent.width - root.settings-column-width) / 2;
-                y: 24px;
-                width: root.settings-column-width; height: 44px;
-                HorizontalLayout {
-                    padding-left: 12px; padding-right: 12px; spacing: 10px;
-                    if root.settings-section != "": Action { icon: @image-url("../../../../assets/icons/ChevronLeft.svg"); label: I18n.tr("Назад до налаштувань"); comfortable: true; clicked => { root.open-settings(""); } }
-                    Text { text: root.settings-name(root.settings-section); color: Tokens.ink-100; font-size: 2.1429rem; font-weight: 700; min-width: 0px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                    color-mode <=> root.color-mode;
+                    color-hue <=> root.color-hue;
+                    appearance-tuning <=> root.appearance-tuning;
+                    lyric-scroll-motion <=> root.lyric-scroll-motion;
+                    page-motion <=> root.page-motion;
+                    artwork-motion <=> root.artwork-motion;
+                    navigation-blur <=> root.navigation-blur;
+                    current-art: root.current-art;
+                    kawarp-opacity <=> root.kawarp-opacity;
+                    kawarp-warp <=> root.kawarp-warp;
+                    kawarp-blur <=> root.kawarp-blur;
+                    kawarp-saturation <=> root.kawarp-saturation;
+                    kawarp-dithering <=> root.kawarp-dithering;
+                    kawarp-dim <=> root.kawarp-dim;
+                    lyrics-provider <=> root.lyrics-provider;
+                    lyrics-romanization <=> root.lyrics-romanization;
+                    lyrics-translation <=> root.lyrics-translation;
+                    lyrics-translation-language <=> root.lyrics-translation-language;
+                    lyrics-secondary-gap <=> root.lyrics-secondary-gap;
+                    lyrics-enrichment-status: root.lyrics-enrichment-status;
+                    lyrics-reduced-motion <=> root.lyrics-reduced-motion;
+                    lyrics-stage <=> root.lyrics-stage;
+                    lyrics-passive-scroll <=> root.lyrics-passive-scroll;
+                    sources: root.sources;
+                    library-scanning: root.library-scanning;
+                    library-source-status: root.library-source-status;
+                    library-total-count: root.library-total-count;
+                    library-sort-index <=> root.library-sort-index;
+                    library-filter-index <=> root.library-filter-index;
+                    account-api <=> root.account-api;
+                    account-email <=> root.account-email;
+                    account-password <=> root.account-password;
+                    account-name <=> root.account-name;
+                    account-nickname <=> root.account-nickname;
+                    account-bio <=> root.account-bio;
+                    account-discord <=> root.account-discord;
+                    account-created-at <=> root.account-created-at;
+                    account-avatar <=> root.account-avatar;
+                    account-current-password <=> root.account-current-password;
+                    account-new-password <=> root.account-new-password;
+                    account-status <=> root.account-status;
+                    account-verification-url <=> root.account-verification-url;
+                    account-verification-page <=> root.account-verification-page;
+                    account-user-code <=> root.account-user-code;
+                    account-qr <=> root.account-qr;
+                    account-seconds-left <=> root.account-seconds-left;
+                    account-signed-in <=> root.account-signed-in;
+                    account-manual <=> root.account-manual;
+                    account-premium <=> root.account-premium;
+                    account-busy <=> root.account-busy;
+                    account-auto-sync <=> root.account-auto-sync;
+                    account-auto-upload <=> root.account-auto-upload;
+                    account-share-history <=> root.account-share-history;
+                    account-local-files <=> root.account-local-files;
+                    account-cloud-files <=> root.account-cloud-files;
+                    account-local-index <=> root.account-local-index;
+                    account-cloud-index <=> root.account-cloud-index;
+                    close => { root.close-active-dialog(); }
+                    open-subdialog(target) => { root.open-settings-subdialog(target); }
+                    volume-changed(v) => { root.volume-changed(v); }
+                    preferences-changed => { root.preferences-changed(); }
+                    appearance-changed(m, h) => { root.appearance-changed(m, h); }
+                    lyric-mode-changed(s, r, p) => { root.lyric-mode-changed(s, r, p); }
+                    provider-changed(v) => { root.provider-changed(v); }
+                    account-command(c) => { root.account-command(c); }
+                    add-source(k) => { root.add-source(k); }
+                    remove-source(i) => { root.remove-source(i); }
+                    scan => { root.scan(); }
+                    sync-tags => { root.sync-tags(); }
+                    library-view-changed => { root.library-view-changed(); }
+                    library-bulk-action(s) => { root.library-bulk-action(s); }
+                    open-login => { root.open-login(); }
+                    import-browser-cookies => { root.import-browser-cookies(); }
+                    backup => { root.backup(); }
+                    restore => { root.restore(); }
+                    migrate => { root.migrate(); }
+                    clear-history => { root.clear-history(); }
+                    restore-tags => { root.restore-tags(); }
                 }
             }
             if page-layer.route == "home": home-scroll := ScrollView {
@@ -1171,8 +1281,7 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-            if page-layer.route != "home": ScrollView {
-            visible: self.page != "settings" || root.settings-section != "";
+            if page-layer.route != "home" && page-layer.route != "settings": ScrollView {
             private property <string> page: page-layer.route;
             private property <string> settings-location: root.settings-section;
             private property <int> library-category: root.library-category-index;
@@ -1350,588 +1459,6 @@ export component MainWindow inherits Window {
                             Action { text: I18n.tr("Відтворити все"); icon: @image-url("../../../../assets/icons/Play.svg"); comfortable: true; primary: true; wide: true; enabled: root.catalog-track-count > 0; clicked => { root.library-collection-action("play"); } }
                             Action { text: ""; label: I18n.tr("Перемішати"); icon: @image-url("../../../../assets/icons/Shuffle.svg"); comfortable: true; outlined: true; enabled: root.catalog-track-count > 0; clicked => { root.library-collection-action("shuffle"); } }
                             Action { text: ""; label: I18n.tr("Додати добірку до черги"); icon: @image-url("../../../../assets/icons/ListMusic.svg"); comfortable: true; outlined: true; enabled: root.catalog-track-count > 0; clicked => { root.library-collection-action("queue"); } }
-                        }
-                    }
-                }
-
-                if page-layer.route == "settings": Rectangle {
-                    height: settings-content.preferred-height;
-                    SettingsGroup {
-                        x: (parent.width - root.settings-column-width) / 2;
-                        width: root.settings-column-width; height: settings-content.preferred-height;
-                        settings-content := VerticalLayout {
-                        spacing: 4px; padding-bottom: 48px;
-                        if root.settings-section == "account": VerticalLayout {
-                            spacing: 0px;
-                            SettingsRow {text: I18n.tr("Підключені акаунти"); icon: @image-url("../../../../assets/icons/User.svg"); clicked => {root.dialog = "connections";}}
-                            HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; padding-top: 4px; padding-bottom: 8px;
-                                Text { text: root.account-signed-in ? (root.account-premium ? I18n.tr("Premium · developer / tester") : I18n.tr("Базовий акаунт")) + " · " + root.account-email : I18n.tr("Увійдіть, щоб зберігати бібліотеку та налаштування між пристроями."); wrap: word-wrap; color: Tokens.ink-100; font-size: 1rem; horizontal-stretch: 1; }
-                            }
-                            if !root.account-signed-in: VerticalLayout {
-                                spacing: 10px;
-                                padding-left: 12px; padding-right: 12px;
-                                if root.account-verification-url == "": Action { text: I18n.tr("Продовжити з Vey"); comfortable: true; wide: true; primary: true; enabled: !root.account-busy; clicked => { root.account-command("device"); } }
-                                if root.account-verification-url == "": Action { text: I18n.tr("Увійти через QR-код"); comfortable: true; wide: true; enabled: !root.account-busy; clicked => { root.account-command("qr"); } }
-                                if root.account-verification-url == "": Action { text: I18n.tr("Email або інший сервер"); comfortable: true; wide: true; enabled: !root.account-busy; clicked => { root.account-manual = !root.account-manual; } }
-                                if root.account-manual && root.account-verification-url == "": VerticalLayout {
-                                    spacing: 10px;
-                                Text { text: I18n.tr("Адреса API Vey"); color: Tokens.ink-200; }
-                                LineEdit { height: 44px; text <=> root.account-api; placeholder-text: "https://your-api.example"; enabled: !root.account-busy; }
-                                LineEdit { height: 44px; text <=> root.account-name; placeholder-text: I18n.tr("Ім’я для нового акаунта"); enabled: !root.account-busy; }
-                                LineEdit { height: 44px; text <=> root.account-email; placeholder-text: "Email"; enabled: !root.account-busy; }
-                                LineEdit { height: 44px; text <=> root.account-password; placeholder-text: I18n.tr("Пароль Vey"); input-type: password; enabled: !root.account-busy; }
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    Action { text: I18n.tr("Увійти"); primary: true; comfortable: true; wide: true; enabled: !root.account-busy; clicked => { root.account-command("login"); } }
-                                    Action { text: I18n.tr("Створити акаунт"); comfortable: true; wide: true; enabled: !root.account-busy; clicked => { root.account-command("register"); } }
-                                }
-                                }
-                                if root.account-verification-url != "": VerticalLayout {
-                                    spacing: 10px;
-                                    Text { text: I18n.tr("Скануй QR-код камерою телефона"); color: Tokens.ink-100; wrap: word-wrap; }
-                                    HorizontalLayout {
-                                        alignment: center;
-                                        Rectangle {
-                                            width: root.height < 720px ? 184px : 216px; height: self.width;
-                                            background: #ffffff; border-radius: 12px;
-                                            Image { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; source: root.account-qr; image-fit: contain; }
-                                        }
-                                    }
-                                    Text { text: root.account-user-code; color: Tokens.ink-100; font-size: 1.7857rem; font-weight: 700; horizontal-alignment: center; }
-                                    Text { text: I18n.tr("Код діє ще") + " " + root.account-seconds-left + " " + I18n.tr("сек"); color: Tokens.ink-300; font-size: 0.8571rem; horizontal-alignment: center; }
-                                    Text { text: I18n.tr("Або відкрий посилання та введи код:") + " " + root.account-verification-page; color: Tokens.ink-200; font-size: 0.8571rem; wrap: word-wrap; }
-
-                                    Action { text: I18n.tr("Відкрити сторінку входу"); comfortable: true; wide: true; primary: true; clicked => { root.account-command("website"); } }
-                                    Action { text: I18n.tr("Скасувати вхід"); comfortable: true; wide: true; clicked => { root.account-command("cancel-login"); } }
-                                }
-                            }
-                            if root.account-status != "": HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px;
-                                Text { text: I18n.tr(root.account-status); wrap: word-wrap; color: Tokens.ink-200; font-size: 0.9286rem; horizontal-stretch: 1; }
-                            }
-                            if root.account-signed-in: VerticalLayout {
-                                spacing: 0px;
-                                SectionLabel { text: I18n.tr("Профіль акаунта"); }
-                                HorizontalLayout {
-                                    spacing: 12px; padding-left: 12px; padding-right: 12px; padding-bottom: 12px;
-                                    Rectangle {
-                                        width: 64px; height: 64px; border-radius: 32px; clip: true;
-                                        background: Tokens.neutral-50; border-width: 0px;
-                                        Image { width: parent.width; height: parent.height; source: root.account-avatar; image-fit: cover; }
-                                    }
-                                    VerticalLayout {
-                                        alignment: center; spacing: 3px; horizontal-stretch: 1;
-                                        Text { text: root.account-name; color: Tokens.ink-100; font-size: 1.1429rem; font-weight: 600; }
-                                        Text { text: root.account-email; color: Tokens.ink-300; font-size: 0.9286rem; }
-                                        if root.account-created-at != "": Text { text: I18n.tr("Створено") + " · " + root.account-created-at; color: Tokens.ink-300; font-size: 0.7857rem; }
-                                    }
-                                }
-                                HorizontalLayout {
-                                    spacing: 8px; padding-left: 12px; padding-right: 12px; padding-bottom: 10px;
-                                    Action { text: I18n.tr("Завантажити аватар"); comfortable: true; wide: true; outlined: true; enabled: !root.account-busy; clicked => { root.account-command("upload-avatar"); } }
-                                    Action { text: I18n.tr("Видалити аватар"); comfortable: true; wide: true; danger: true; enabled: !root.account-busy; clicked => { root.account-command("delete-avatar"); } }
-                                }
-                                VerticalLayout {
-                                    spacing: 8px; padding-left: 12px; padding-right: 12px; padding-bottom: 10px;
-                                    Text { text: I18n.tr("Ім’я"); color: Tokens.ink-300; font-size: 0.7857rem; font-weight: 600; }
-                                    LineEdit { height: 44px; text <=> root.account-name; placeholder-text: I18n.tr("Ім’я"); enabled: !root.account-busy; }
-                                    Text { text: I18n.tr("Нікнейм"); color: Tokens.ink-300; font-size: 0.7857rem; font-weight: 600; }
-                                    LineEdit { height: 44px; text <=> root.account-nickname; placeholder-text: I18n.tr("Нікнейм"); enabled: !root.account-busy; }
-                                    Text { text: "Email"; color: Tokens.ink-300; font-size: 0.7857rem; font-weight: 600; }
-                                    LineEdit { height: 44px; text <=> root.account-email; placeholder-text: "Email"; enabled: !root.account-busy; }
-                                    Text { text: "Discord"; color: Tokens.ink-300; font-size: 0.7857rem; font-weight: 600; }
-                                    LineEdit { height: 44px; text <=> root.account-discord; placeholder-text: "Discord"; enabled: !root.account-busy; }
-                                    // TextEdit draws no surface of its own, so the bio box
-                                    // gets the same bordered well as the lyrics paste field.
-                                    Text { text: I18n.tr("Про себе"); color: Tokens.ink-300; font-size: 0.7857rem; font-weight: 600; }
-                                    Rectangle {
-                                        height: 82px;
-                                        background: Tokens.neutral-150; border-radius: 12px;
-                                        TextEdit { x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px; text <=> root.account-bio; font-size: 1rem; }
-                                    }
-                                    LineEdit { height: 44px; text <=> root.account-current-password; placeholder-text: I18n.tr("Поточний пароль для зміни email або пароля"); input-type: password; enabled: !root.account-busy; }
-                                    Action { text: I18n.tr("Зберегти профіль"); primary: true; comfortable: true; wide: true; enabled: !root.account-busy; clicked => { root.account-command("save-profile"); } }
-                                    SectionLabel { text: I18n.tr("Зміна пароля"); }
-                                    LineEdit { height: 44px; text <=> root.account-new-password; placeholder-text: I18n.tr("Новий пароль · щонайменше 10 символів"); input-type: password; enabled: !root.account-busy; }
-                                    Action { text: I18n.tr("Змінити пароль"); comfortable: true; wide: true; enabled: !root.account-busy && root.account-current-password != "" && root.account-new-password != ""; clicked => { root.account-command("change-password"); } }
-                                }
-                                HorizontalLayout {
-                                    padding-left: 12px; padding-right: 12px; padding-bottom: 8px;
-                                    Text { text: I18n.tr("Синхронізуються посилання на відео, улюблене, історія, списки та налаштування. Файли пристрою залишаються локальними."); color: Tokens.ink-200; wrap: word-wrap; font-size: 0.8571rem; horizontal-stretch: 1; }
-                                }
-                                SectionLabel { text: I18n.tr("Синхронізація"); }
-                                SettingsRow {
-                                    text: I18n.tr("Зберегти дані цього пристрою у хмарі");
-                                    icon: @image-url("../../../../assets/icons/Cloud.svg");
-                                    chevron: false;
-                                    clickable: !root.account-busy;
-                                    clicked => { root.account-command("push"); }
-                                }
-                                SettingsRow {
-                                    text: I18n.tr("Відновити дані з хмари на цьому пристрої");
-                                    icon: @image-url("../../../../assets/icons/Download.svg");
-                                    chevron: false;
-                                    clickable: !root.account-busy;
-                                    clicked => { root.account-command("pull"); }
-                                }
-                                SwitchRow {
-                                    text: I18n.tr("Автоматична синхронізація");
-                                    icon: @image-url("../../../../assets/icons/RefreshCw.svg");
-                                    checked: root.account-auto-sync;
-                                    toggled => { root.account-auto-sync = !root.account-auto-sync; }
-                                }
-                                SwitchRow {
-                                    text: I18n.tr("Показувати історію прослуховування у публічному профілі");
-                                    icon: @image-url("../../../../assets/icons/User.svg");
-                                    checked: root.account-share-history;
-                                    toggled => { root.account-share-history = !root.account-share-history; root.account-command("share-history"); }
-                                }
-                                SettingsRow {
-                                    text: I18n.tr("Оновити доступ акаунта");
-                                    icon: @image-url("../../../../assets/icons/RefreshCw.svg");
-                                    chevron: false;
-                                    clickable: !root.account-busy;
-                                    clicked => { root.account-command("refresh"); }
-                                }
-                                if !root.account-premium: HorizontalLayout {
-                                    padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px;
-                                    Text { text: I18n.tr("Premium для завантаження власного аудіо зараз видається лише розробникам і тестувальникам. Купівля недоступна."); color: Tokens.ink-300; wrap: word-wrap; font-size: 0.8571rem; horizontal-stretch: 1; }
-                                }
-                                if root.account-premium: VerticalLayout {
-                                    spacing: 0px;
-                                    SectionLabel { text: I18n.tr("Власне аудіо · приватне сховище"); }
-                                    HorizontalLayout {
-                                        padding-left: 12px; padding-right: 12px; padding-bottom: 8px;
-                                        ComboBox { model: root.account-local-files; current-index <=> root.account-local-index; enabled: !root.account-busy; horizontal-stretch: 1; }
-                                    }
-                                    SettingsRow {
-                                        text: I18n.tr("Завантажити вибрану пісню у хмару");
-                                        icon: @image-url("../../../../assets/icons/Download.svg");
-                                        chevron: false;
-                                        clickable: !root.account-busy;
-                                        clicked => { root.account-command("upload"); }
-                                    }
-                                    SwitchRow {
-                                        text: I18n.tr("Автоматично завантажувати локальні пісні");
-                                        checked: root.account-auto-upload;
-                                        toggled => { root.account-auto-upload = !root.account-auto-upload; }
-                                    }
-                                    HorizontalLayout {
-                                        padding-left: 12px; padding-right: 12px; padding-bottom: 8px;
-                                        Text { text: I18n.tr("Автоматичне завантаження працює для пісень із вашої бібліотеки, поки Vey відкритий."); color: Tokens.ink-300; wrap: word-wrap; font-size: 0.8571rem; horizontal-stretch: 1; }
-                                    }
-                                }
-                                SectionLabel { text: I18n.tr("Хмарні файли"); }
-                                SettingsRow {
-                                    text: I18n.tr("Оновити список хмарних файлів");
-                                    icon: @image-url("../../../../assets/icons/Cloud.svg");
-                                    chevron: false;
-                                    clickable: !root.account-busy;
-                                    clicked => { root.account-command("files"); }
-                                }
-                                if root.account-cloud-files.length > 0: HorizontalLayout {
-                                    padding-left: 12px; padding-right: 12px; padding-bottom: 8px;
-                                    ComboBox { model: root.account-cloud-files; current-index <=> root.account-cloud-index; enabled: !root.account-busy; horizontal-stretch: 1; }
-                                }
-                                if root.account-cloud-files.length > 0: SettingsRow {
-                                    text: I18n.tr("Завантажити пісню на пристрій");
-                                    icon: @image-url("../../../../assets/icons/Download.svg");
-                                    chevron: false;
-                                    clickable: !root.account-busy;
-                                    clicked => { root.account-command("download"); }
-                                }
-                                if root.account-busy: SettingsRow {
-                                    text: I18n.tr("Скасувати передачу");
-                                    icon: @image-url("../../../../assets/icons/X.svg");
-                                    chevron: false;
-                                    clicked => { root.account-command("cancel"); }
-                                }
-                                Rectangle { height: 16px; background: transparent; }
-                                SettingsRow {
-                                    text: I18n.tr("Вийти з акаунта");
-                                    icon: @image-url("../../../../assets/icons/X.svg");
-                                    chevron: false;
-                                    clickable: !root.account-busy;
-                                    clicked => { root.account-command("logout"); }
-                                }
-                            }
-                        }
-                        if root.settings-section == "language": VerticalLayout {
-                            spacing: 0px;
-                            for locale[index] in ["Українська", "English", "Čeština", "Polski", "Deutsch", "Español", "Français", "日本語"]:
-                            SettingsRow {
-                                text: locale;
-                                text-font: locale == "日本語" ? "Noto Sans JP" : PlayerTheme.family;
-                                selected: I18n.language == root.language-code(index);
-                                chevron: false;
-                                clicked => { I18n.language = root.language-code(index); root.preferences-changed(); }
-                            }
-                        }
-                        if root.settings-section == "appearance": VerticalLayout {
-                            spacing: 0px;
-                            SettingsRow {
-                                text: I18n.tr("Теми плеєра");
-                                detail: PlayerTheme.enabled ? I18n.tr("Кольори цієї теми застосовані до всіх сторінок.") : I18n.tr("Вимкнено");
-                                icon: @image-url("../../../../assets/icons/Palette.svg");
-                                clicked => { root.dialog = "lyric-style"; }
-                            }
-                            VerticalLayout {
-                                spacing: 0px;
-                                SectionLabel { text: I18n.tr("Кольори інтерфейсу"); }
-                                SettingsRow {
-                                    text: I18n.tr("Динамічні");
-                                    detail: I18n.tr("Кольори плавно змінюються разом з обкладинкою.");
-                                    selected: root.color-mode == "dynamic";
-                                    chevron: false;
-                                    clicked => { root.color-mode = "dynamic"; root.appearance-changed(root.color-mode, root.color-hue); }
-                                }
-                                SettingsRow {
-                                    text: I18n.tr("Статичні");
-                                    detail: I18n.tr("Фіксований колір без рухомого фону.");
-                                    selected: root.color-mode == "static";
-                                    chevron: false;
-                                    clicked => { root.color-mode = "static"; root.appearance-changed(root.color-mode, root.color-hue); }
-                                }
-                                SettingsRow {
-                                    text: I18n.tr("Лише фон");
-                                    detail: I18n.tr("Фон змінюється з обкладинкою, а колір кнопок і тексту залишається обраним.");
-                                    selected: root.color-mode == "background";
-                                    chevron: false;
-                                    clicked => { root.color-mode = "background"; root.appearance-changed(root.color-mode, root.color-hue); }
-                                }
-                                if root.color-mode != "dynamic" && !PlayerTheme.enabled: SectionLabel { text: I18n.tr("Основний колір"); }
-                                if root.color-mode != "dynamic" && !PlayerTheme.enabled: GridLayout {
-                                    spacing: 8px;
-                                    for hue[index] in [85, 30, 160, 210, 275, 340]: Rectangle {
-                                        row: floor(index / 3); col: Math.mod(index, 3);
-                                        height: 44px; min-width: 44px; horizontal-stretch: 1; border-radius: 22px;
-                                        background: transparent;
-                                        swatch-focus := FocusScope {
-                                            width: 100%; height: 100%;
-                                            focus-on-click: false;
-                                            key-pressed(event) => {
-                                                if event.text == Key.Return || event.text == Key.Space {
-                                                    root.color-hue = hue; root.appearance-changed(root.color-mode, hue);
-                                                    return accept;
-                                                }
-                                                reject
-                                            }
-                                        }
-                                        Rectangle {
-                                            width: 24px; height: 24px; x: (parent.width - self.width) / 2; y: 10px; border-radius: 12px;
-                                            background: hue == 85 ? #bfdc96 : hue == 30 ? #dfbf9b : hue == 160 ? #9cdbc6 : hue == 210 ? #9dbfdf : hue == 275 ? #c39bdf : #df9bb2;
-                                            if root.color-hue == hue: Image { source: @image-url("../../../../assets/icons/Check.svg"); width: 14px; height: 14px; x: 5px; y: 5px; colorize: #101216; }
-                                        }
-                                        swatch-touch := TouchArea { mouse-cursor: pointer; clicked => { swatch-focus.focus(); root.color-hue = hue; root.appearance-changed(root.color-mode, hue); } }
-                                        Gloss { x: 0px; y: 0px; width: 100%; height: 100%; border-radius: 22px; hovered: swatch-touch.has-hover; focused: swatch-focus.has-focus; pressed: swatch-touch.pressed; light-base: false; }
-                                        accessible-role: button; accessible-label: hue == 85 ? I18n.tr("Лаймовий") : hue == 30 ? I18n.tr("Бурштиновий") : hue == 160 ? I18n.tr("М’ятний") : hue == 210 ? I18n.tr("Блакитний") : hue == 275 ? I18n.tr("Фіолетовий") : I18n.tr("Рожевий");
-                                        accessible-action-default => { root.color-hue = hue; root.appearance-changed(root.color-mode, hue); }
-                                    }
-                                }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Додатково");
-                                detail: I18n.tr("Рух інтерфейсу") + " · " + I18n.tr("Фон обкладинки");
-                                icon: root.appearance-tuning ? @image-url("../../../../assets/icons/ChevronUp.svg") : @image-url("../../../../assets/icons/ChevronDown.svg");
-                                chevron: false;
-                                clicked => { root.appearance-tuning = !root.appearance-tuning; }
-                            }
-                            if root.appearance-tuning: VerticalLayout {
-                                spacing: 4px;
-                                SectionLabel { text: I18n.tr("Рух інтерфейсу"); }
-                                Text { text: I18n.tr("Прокрутка слів"); color: Tokens.ink-200; }
-                                ComboBox {
-                                    height: 44px; accessible-label: I18n.tr("Прокрутка слів");
-                                    model: [I18n.tr("Плавна"), I18n.tr("Рядок за рядком")];
-                                    current-index: root.lyric-scroll-motion == "step" ? 1 : 0;
-                                    selected => { root.lyric-scroll-motion = self.current-index == 1 ? "step" : "smooth"; root.preferences-changed(); }
-                                }
-                                Text { text: I18n.tr("Переходи між екранами"); color: Tokens.ink-200; }
-                                ComboBox {
-                                    height: 44px; accessible-label: I18n.tr("Переходи між екранами");
-                                    model: [I18n.tr("Ковзання"), I18n.tr("Згасання"), I18n.tr("Без анімації")];
-                                    current-index: root.page-motion == "fade" ? 1 : root.page-motion == "off" ? 2 : 0;
-                                    selected => { root.page-motion = self.current-index == 1 ? "fade" : self.current-index == 2 ? "off" : "slide"; root.preferences-changed(); }
-                                }
-                                Text { text: I18n.tr("Рух обкладинки й фону"); color: Tokens.ink-200; }
-                                ComboBox {
-                                    height: 44px; accessible-label: I18n.tr("Рух обкладинки й фону");
-                                    model: [I18n.tr("За замовчуванням"), I18n.tr("Статично"), I18n.tr("Легке наближення"), I18n.tr("Паралакс")];
-                                    current-index: root.artwork-motion == "static" ? 1 : root.artwork-motion == "zoom" ? 2 : root.artwork-motion == "parallax" ? 3 : 0;
-                                    selected => { root.artwork-motion = self.current-index == 1 ? "static" : self.current-index == 2 ? "zoom" : self.current-index == 3 ? "parallax" : "default"; root.preferences-changed(); }
-                                }
-                                if root.page-motion == "slide": SwitchRow {
-                                    text: I18n.tr("Розмиття під час переходів");
-                                    icon: @image-url("../../../../assets/icons/MonitorPlay.svg");
-                                    checked: root.navigation-blur;
-                                    toggled => { root.navigation-blur = !root.navigation-blur; root.preferences-changed(); }
-                                }
-                                HorizontalLayout {
-                                    height: 56px;
-                                    padding-left: 12px; padding-right: 12px;
-                                    spacing: 12px;
-                                    Text { text: I18n.tr("Позначка локального файлу"); color: Tokens.ink-200; font-size: 0.9286rem; font-weight: 700; letter-spacing: 0.4px; horizontal-stretch: 1; vertical-alignment: center; }
-                                    Artwork { art: root.current-art; downloaded: true; width: 44px; height: 44px; border-radius: 8px; }
-                                }
-                                SwitchRow {
-                                    text: I18n.tr("Показувати позначку");
-                                    icon: @image-url("../../../../assets/icons/LocalFile.svg");
-                                    checked: CoverBadges.shown;
-                                    toggled => { CoverBadges.shown = !CoverBadges.shown; root.preferences-changed(); }
-                                }
-                                if CoverBadges.shown: SettingsRow {
-                                    text: I18n.tr("Трикутник");
-                                    selected: CoverBadges.style == "triangle";
-                                    chevron: false;
-                                    clicked => { CoverBadges.style = "triangle"; root.preferences-changed(); }
-                                }
-                                if CoverBadges.shown: SettingsRow {
-                                    text: I18n.tr("Піктограма");
-                                    selected: CoverBadges.style == "icon";
-                                    chevron: false;
-                                    clicked => { CoverBadges.style = "icon"; root.preferences-changed(); }
-                                }
-                                if CoverBadges.shown: SectionLabel { text: I18n.tr("Розташування"); }
-                                if CoverBadges.shown: SettingsRow {
-                                    text: I18n.tr("Знизу ліворуч");
-                                    selected: CoverBadges.position == "bottom-left";
-                                    chevron: false;
-                                    clicked => { CoverBadges.position = "bottom-left"; root.preferences-changed(); }
-                                }
-                                if CoverBadges.shown: SettingsRow {
-                                    text: I18n.tr("Знизу праворуч");
-                                    selected: CoverBadges.position == "bottom-right";
-                                    chevron: false;
-                                    clicked => { CoverBadges.position = "bottom-right"; root.preferences-changed(); }
-                                }
-                                if CoverBadges.shown: SettingsRow {
-                                    text: I18n.tr("Зверху ліворуч");
-                                    selected: CoverBadges.position == "top-left";
-                                    chevron: false;
-                                    clicked => { CoverBadges.position = "top-left"; root.preferences-changed(); }
-                                }
-                                if CoverBadges.shown: SettingsRow {
-                                    text: I18n.tr("Зверху праворуч");
-                                    selected: CoverBadges.position == "top-right";
-                                    chevron: false;
-                                    clicked => { CoverBadges.position = "top-right"; root.preferences-changed(); }
-                                }
-                                SectionLabel { text: I18n.tr("Фон обкладинки"); }
-                                SettingsRow {
-                                    text: I18n.tr("Спокійний");
-                                    // Equality, not a threshold: dragging the intensity
-                                    // slider must not flip the check mark mid-gesture.
-                                    selected: root.kawarp-warp == 0.4;
-                                    chevron: false;
-                                    clicked => { root.kawarp-opacity = 0.22; root.kawarp-warp = 0.4; root.kawarp-blur = 22; root.kawarp-saturation = 1; root.kawarp-dithering = 0.01; root.kawarp-dim = true; root.preferences-changed(); }
-                                }
-                                SettingsRow {
-                                    text: I18n.tr("Виразний");
-                                    selected: root.kawarp-warp == 0.85;
-                                    chevron: false;
-                                    clicked => { root.kawarp-opacity = 0.36; root.kawarp-warp = 0.85; root.kawarp-blur = 18; root.kawarp-saturation = 1.3; root.kawarp-dithering = 0.015; root.kawarp-dim = true; root.preferences-changed(); }
-                                }
-                                HorizontalLayout {
-                                    padding-left: 12px; padding-right: 12px;
-                                    Text { text: I18n.tr("Непрозорість") + " · " + round(root.kawarp-opacity * 100) / 100; color: Tokens.ink-200; font-size: 0.9286rem; }
-                                }
-                                TonalSlider { height: 44px; minimum: 0; maximum: 1; value: root.kawarp-opacity; label: I18n.tr("Непрозорість"); changed(value) => { root.kawarp-opacity = value; root.preferences-changed(); } }
-                                HorizontalLayout {
-                                    padding-left: 12px; padding-right: 12px;
-                                    Text { text: I18n.tr("Інтенсивність") + " · " + round(root.kawarp-warp * 100) / 100; color: Tokens.ink-200; font-size: 0.9286rem; }
-                                }
-                                TonalSlider { height: 44px; minimum: 0; maximum: 1; value: root.kawarp-warp; label: I18n.tr("Інтенсивність"); changed(value) => { root.kawarp-warp = value; root.preferences-changed(); } }
-                                HorizontalLayout {
-                                    padding-left: 12px; padding-right: 12px;
-                                    Text { text: I18n.tr("Розмиття") + " · " + round(root.kawarp-blur * 1) / 1; color: Tokens.ink-200; font-size: 0.9286rem; }
-                                }
-                                TonalSlider { height: 44px; minimum: 1; maximum: 40; value: root.kawarp-blur; label: I18n.tr("Розмиття"); changed(value) => { root.kawarp-blur = round(value); root.preferences-changed(); } }
-                                HorizontalLayout {
-                                    padding-left: 12px; padding-right: 12px;
-                                    Text { text: I18n.tr("Насиченість") + " · " + round(root.kawarp-saturation * 100) / 100; color: Tokens.ink-200; font-size: 0.9286rem; }
-                                }
-                                TonalSlider { height: 44px; minimum: 0; maximum: 2; value: root.kawarp-saturation; label: I18n.tr("Насиченість"); changed(value) => { root.kawarp-saturation = value; root.preferences-changed(); } }
-                                HorizontalLayout {
-                                    padding-left: 12px; padding-right: 12px;
-                                    Text { text: I18n.tr("Дизеринг") + " · " + round(root.kawarp-dithering * 1000) / 1000; color: Tokens.ink-200; font-size: 0.9286rem; }
-                                }
-                                TonalSlider { height: 44px; minimum: 0; maximum: 0.05; value: root.kawarp-dithering; label: I18n.tr("Дизеринг"); changed(value) => { root.kawarp-dithering = value; root.preferences-changed(); } }
-                                SwitchRow {
-                                    text: I18n.tr("Затемнювати світлі обкладинки");
-                                    icon: @image-url("../../../../assets/icons/Palette.svg");
-                                    checked: root.kawarp-dim;
-                                    toggled => { root.kawarp-dim = !root.kawarp-dim; root.preferences-changed(); }
-                                }
-                                SettingsRow {
-                                    text: I18n.tr("Скинути фон");
-                                    icon: @image-url("../../../../assets/icons/RefreshCw.svg");
-                                    chevron: false;
-                                    clicked => { root.kawarp-opacity = 0.28; root.kawarp-warp = 1; root.kawarp-blur = 15; root.kawarp-saturation = 1.5; root.kawarp-dithering = 0.02; root.kawarp-dim = true; root.preferences-changed(); }
-                                }
-                            }
-                        }
-                        if root.settings-section == "audio": VolumeSetting {
-                            value <=> root.volume; changed(value) => { root.volume-changed(value); }
-                        }
-                        if root.settings-section == "lyrics": LyricsSettings {
-                            embedded: false;
-                            provider <=> root.lyrics-provider;
-                            romanization <=> root.lyrics-romanization;
-                            translation <=> root.lyrics-translation;
-                            language <=> root.lyrics-translation-language;
-                            secondary-gap <=> root.lyrics-secondary-gap;
-                            status: root.lyrics-enrichment-status;
-                            reduced-motion <=> root.lyrics-reduced-motion;
-                            stage <=> root.lyrics-stage;
-                            passive <=> root.lyrics-passive-scroll;
-                            appearance => { root.dialog = "lyric-style"; }
-                            provider-changed(value) => { root.provider-changed(value); }
-                            display-changed => { root.preferences-changed(); }
-                            mode-changed => { root.lyric-mode-changed(root.lyrics-stage, root.lyrics-reduced-motion, root.lyrics-passive-scroll); }
-                        }
-                        if root.settings-section == "library": VerticalLayout {
-                            spacing: 0px;
-                            SectionLabel { text: I18n.tr("Джерела музики"); }
-                            HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; padding-bottom: 8px;
-                                Text { text: I18n.tr("Додайте файли або вкажіть папку з музикою."); color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap; }
-                            }
-                            for source[index] in root.sources: Rectangle {
-                                height: 56px; border-radius: 10px; background: transparent;
-                                HorizontalLayout { padding-left: 12px; padding-right: 6px; spacing: 16px;
-                                    VerticalLayout { width: 22px; alignment: center; Image { source: @image-url("../../../../assets/icons/FolderPlus.svg"); width: 22px; height: 22px; colorize: Tokens.ink-200; } }
-                                    Text { text: source; color: Tokens.ink-150; font-size: 1.0714rem; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
-                                    Action { icon: @image-url("../../../../assets/icons/X.svg"); label: I18n.tr("Видалити джерело"); comfortable: true; clicked => { root.remove-source(index); } }
-                                }
-                            }
-                            if root.library-scanning || root.library-source-status != "": HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px;
-                                Text { text: root.library-scanning ? I18n.tr("Сканування музики…") : I18n.tr(root.library-source-status); color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap; }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Додати файли");
-                                icon: @image-url("../../../../assets/icons/Plus.svg");
-                                accent: true;
-                                chevron: false;
-                                clicked => { root.add-source("file"); }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Додати папку");
-                                icon: @image-url("../../../../assets/icons/FolderPlus.svg");
-                                chevron: false;
-                                clicked => { root.add-source("folder"); }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Вказати шлях");
-                                icon: @image-url("../../../../assets/icons/LocalFile.svg");
-                                chevron: false;
-                                clicked => { root.dialog = "source"; root.new-name = ""; }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Оновити бібліотеку");
-                                icon: @image-url("../../../../assets/icons/RefreshCw.svg");
-                                chevron: false;
-                                clicked => { root.scan(); }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Імпорт плейліста");
-                                icon: @image-url("../../../../assets/icons/Download.svg");
-                                chevron: false;
-                                clicked => { root.dialog = "music-import"; }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Синхронізувати теги YouTube Music");
-                                icon: @image-url("../../../../assets/icons/Cloud.svg");
-                                chevron: false;
-                                divider: false;
-                                clicked => { root.sync-tags(); }
-                            }
-                            SectionLabel { text: I18n.tr("Порядок і фільтр"); }
-                            ComboBox {
-                                height: 44px; horizontal-stretch: 1;
-                                model: LibraryChoices.sorts;
-                                current-index <=> root.library-sort-index;
-                                selected(value) => { root.library-view-changed(); }
-                            }
-                            ComboBox {
-                                height: 44px; horizontal-stretch: 1;
-                                model: LibraryChoices.filters;
-                                current-index <=> root.library-filter-index;
-                                selected(value) => { root.library-view-changed(); }
-                            }
-                            if root.library-filter-index == 5 && root.library-total-count > 0: SettingsRow {
-                                text: I18n.tr("Повернути приховані композиції до бібліотеки");
-                                icon: @image-url("../../../../assets/icons/RefreshCw.svg");
-                                accent: true;
-                                chevron: false;
-                                divider: false;
-                                clicked => { root.library-bulk-action("restore-all-hidden"); }
-                            }
-                        }
-                        if root.settings-section == "data": VerticalLayout {
-                            spacing: 0px;
-                            SectionLabel { text: I18n.tr("Підключення"); }
-                            SettingsRow {
-                                text: I18n.tr("Відкрити YouTube Music");
-                                icon: @image-url("../../../../assets/icons/Music2.svg");
-                                accent: true;
-                                chevron: false;
-                                clicked => { root.open-login(); }
-                            }
-                            SectionLabel { text: I18n.tr("Ваші дані"); }
-                            SettingsRow {
-                                text: I18n.tr("Експорт");
-                                icon: @image-url("../../../../assets/icons/Download.svg");
-                                chevron: false;
-                                clicked => { root.backup(); }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Імпорт");
-                                icon: @image-url("../../../../assets/icons/LocalFile.svg");
-                                chevron: false;
-                                clicked => { root.restore(); }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Перенести дані");
-                                icon: @image-url("../../../../assets/icons/ListMusic.svg");
-                                chevron: false;
-                                clicked => { root.migrate(); }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Очистити історію");
-                                icon: @image-url("../../../../assets/icons/X.svg");
-                                chevron: false;
-                                clicked => { root.clear-history(); }
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Відновити теги");
-                                icon: @image-url("../../../../assets/icons/RefreshCw.svg");
-                                chevron: false;
-                                clicked => { root.restore-tags(); }
-                            }
-                        }
-                        if root.settings-section == "about": VerticalLayout {
-                            spacing: 0px;
-                            SettingsRow {
-                                text: "Vey";
-                                detail: I18n.tr("Музика, до якої хочеться повернутись.");
-                                icon: @image-url("../../../../assets/icons/Info.svg");
-                                chevron: false;
-                                clickable: false;
-                            }
-                            SettingsRow {
-                                text: I18n.tr("Версія");
-                                value: root.app-version;
-                                icon: @image-url("../../../../assets/icons/Info.svg");
-                                chevron: false;
-                                clickable: false;
-                            }
-                            HorizontalLayout {
-                                padding: 12px;
-                                Text { text: "Rust · Slint · Vey LRC"; color: Tokens.ink-300; font-size: 0.8571rem; }
-                            }
-                        }
                         }
                     }
                 }
@@ -2432,6 +1959,8 @@ export component MainWindow inherits Window {
                     cover: root.current-art; frame: root.video-frame;
                     clip-mode: root.art-mode == "clip";
                     video-active: root.art-mode == "clip" && root.player-on-stage;
+                    video-quality: root.video-quality;
+                    set-video-quality(q) => { root.video-quality = q; root.set-video-quality(q); }
                     artwork-motion: root.lyrics-reduced-motion ? "static" : root.artwork-motion;
                     artwork-playing: root.player-page-ready && root.player-state == "playing";
                     title: root.current-title; artist: root.current-artist; album: root.current-album;
@@ -2698,6 +2227,10 @@ export component MainWindow inherits Window {
                         scroll-ratio: root.lyrics-scroll-ratio;
                         scroll-duration-ms: root.lyrics-scroll-effective-ms;
                         disable-richsync: root.lyrics-disable-richsync;
+                        attribution-url: root.lyrics-source-url;
+                        submitter: root.lyrics-submitter;
+                        submitter-url: root.lyrics-submitter-url;
+                        open-external(url) => { root.open-external-url(url); }
                         user-scroll => { root.lyric-user-scroll(); }
                         resume => { root.lyric-resume(); }
                         seek-to(position) => { root.seek-to(position); }
@@ -2739,6 +2272,10 @@ export component MainWindow inherits Window {
                         scroll-ratio: root.lyrics-scroll-ratio;
                         geometry(width,height) => {root.lyrics-widget-width=width;root.lyrics-viewport-height=height;}
                         viewport(y,extent) => {root.native-content-y=y;root.native-content-height=extent;}
+                        attribution-url: root.lyrics-source-url;
+                        submitter: root.lyrics-submitter;
+                        submitter-url: root.lyrics-submitter-url;
+                        open-external(url) => {root.open-external-url(url);}
                         seek(line,part) => {root.native-lyric-seek(line,part);}
                         user-scroll => {root.lyric-user-scroll();}
                         resume => {root.lyric-resume();}
@@ -2794,101 +2331,59 @@ export component MainWindow inherits Window {
             }
         }
         // Keep the tools in their own bounds above the lyrics stage.
-        tools-panel := Rectangle {
-            visible: root.player-tools && root.player-page-ready && root.dialog == "";
+        tools-panel := ToolsPanel {
             x: parent.width - self.width;
             y: root.tools-overlay-y;
             width: root.tools-overlay-width;
             height: root.tools-overlay-height;
-            background: Tokens.neutral-100;
-            border-radius: Tokens.radius-lg;
-            property <bool> track-tools: false;
-            changed visible => { if !self.visible && root.dialog == "" { self.track-tools = false; } }
-            clip: true;
-            TouchArea {} // Consume clicks on panel gaps.
-            VerticalLayout {
-                padding: Tokens.space-3; spacing: Tokens.space-1;
-                HorizontalLayout {
-                    height: 44px;
-                    Text { text: I18n.tr("Слова пісень"); font-size: 1.2857rem; font-weight: 700; color: Tokens.ink-100; vertical-alignment: center; horizontal-stretch: 1; }
-                    Action { icon: @image-url("../../../../assets/icons/X.svg"); label: I18n.tr("Закрити"); comfortable: true; clicked => {root.player-tools=false;} }
-                }
-                ScrollView {
-                // Without this the inner layout keeps its preferred width and
-                // clips the right-hand actions on narrow panels.
-                content-width: self.width;
-                VerticalLayout {
-                spacing: Tokens.space-2;
-                LyricsSettings {
-                    embedded: true;
-                    show-title: false;
-                    minimal: true;
-                    appearance => {root.dialog="lyric-style";}
-                    provider <=> root.lyrics-provider;
-                    romanization <=> root.lyrics-romanization;
-                    translation <=> root.lyrics-translation;
-                    secondary-gap <=> root.lyrics-secondary-gap;
-                    language <=> root.lyrics-translation-language;
-                    status: root.lyrics-enrichment-status;
-                    reduced-motion <=> root.lyrics-reduced-motion;
-                    stage <=> root.lyrics-stage;
-                    passive <=> root.lyrics-passive-scroll;
-                    provider-changed(value) => { root.provider-changed(value); }
-                    display-changed => { root.preferences-changed(); }
-                    mode-changed => { root.lyric-mode-changed(root.lyrics-stage,root.lyrics-reduced-motion,root.lyrics-passive-scroll); }
-                }
-                Action { text: I18n.tr("Інструменти треку"); wide: true; selected: tools-panel.track-tools; clicked => { tools-panel.track-tools = !tools-panel.track-tools; } }
-                if tools-panel.track-tools: VerticalLayout {
-                spacing: Tokens.space-2;
-                HorizontalLayout {
-                    spacing: 8px;
-                    ComboBox { horizontal-stretch: 1; height: Tokens.metric-control-xl; model: root.providers; current-index <=> root.provider-index; selected(value) => {root.choose-provider(root.provider-index);} }
-                    Action { icon: @image-url("../../../../assets/icons/RefreshCw.svg"); label: I18n.tr("Оновити слова"); comfortable: true; clicked => {root.refresh-lyrics();} }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Action {text: I18n.tr("Вставити"); clicked => {root.player-tools=false;root.dialog="paste";} }
-                    Action {text: I18n.tr("Копіювати"); clicked => {root.copy-lyrics();} }
-                    Rectangle {horizontal-stretch:1;}
-                }
-                if root.lyrics-credits != "": Text {
-                    text: root.lyrics-credits; color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    spacing: Tokens.space-2;
-                    Action { comfortable: true; icon: @image-url("../../../../assets/icons/Shuffle.svg"); label: I18n.tr("Перемішати"); selected: root.shuffle; clicked => { root.toggle-shuffle(); } }
-                    Action { comfortable: true; icon: @image-url("../../../../assets/icons/Repeat.svg"); label: I18n.tr("Повтор"); selected: root.repeat-mode != "off"; clicked => { root.toggle-repeat(); } }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {text:I18n.tr("Зсув");color:Tokens.ink-300;vertical-alignment:center;horizontal-stretch:1;}
-                    Action {text:"−";label:I18n.tr("Зсув на 100 мс назад");min-width:56px;max-width:56px;outlined:true;clicked=>{root.adjust-offset(-100);} }
-                    Text {text:root.lyrics-offset+I18n.tr(" мс");width:72px;color:Tokens.ink-100;horizontal-alignment:center;vertical-alignment:center;}
-                    Action {text:"+";label:I18n.tr("Зсув на 100 мс вперед");min-width:56px;max-width:56px;outlined:true;clicked=>{root.adjust-offset(100);} }
-                }
-                // Three 84px+ actions need ~316px, which only the desktop panel
-                // provides. Phones split them so nothing is clipped.
-                HorizontalLayout {
-                    spacing: 8px;
-                    Action {text:I18n.tr("Радіо");outlined:true;clicked=>{root.radio();} }
-                    Action {text:I18n.tr("До плейлиста");outlined:true;clicked=>{root.player-tools=false;root.dialog="add";} }
-                    Action {text:I18n.tr("YT теги");outlined:true;clicked=>{root.sync-tags();} }
-                    Rectangle {horizontal-stretch:1;}
-                }
-                if root.current-video-id != "": HorizontalLayout {
-                    spacing: 8px;
-                    Action { text: root.current-downloaded ? I18n.tr("Завантажено") : root.current-downloading ? (root.current-download-progress >= 0 ? root.current-download-progress + "% · " + I18n.tr("Скасувати") : I18n.tr("Скасувати завантаження")) : I18n.tr("Завантажити"); outlined: true; clicked => { root.download(-1); } }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-                if root.native-file-tools && root.current-track-key != "": HorizontalLayout {
-                    spacing: 8px;
-                    if root.current-local: Action { text: I18n.tr("Обкладинка"); label: I18n.tr("Вибрати обкладинку для файлу"); outlined: true; clicked => { root.choose-cover(); } }
-                    Action { text: I18n.tr("Зберегти"); label: I18n.tr("Зберегти обкладинку"); outlined: true; clicked => { root.save-cover(); } }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-                }
-            } } }
+            mobile: false;
+            open-requested: root.player-tools;
+            snap-navigation: root.lyrics-reduced-motion;
+            dialog-open: root.dialog != "";
+            player-tools <=> root.player-tools;
+            player-page-ready: root.player-page-ready;
+            lyrics-provider <=> root.lyrics-provider;
+            lyrics-romanization <=> root.lyrics-romanization;
+            lyrics-translation <=> root.lyrics-translation;
+            lyrics-secondary-gap <=> root.lyrics-secondary-gap;
+            lyrics-translation-language <=> root.lyrics-translation-language;
+            lyrics-enrichment-status: root.lyrics-enrichment-status;
+            lyrics-reduced-motion <=> root.lyrics-reduced-motion;
+            lyrics-stage <=> root.lyrics-stage;
+            lyrics-passive-scroll <=> root.lyrics-passive-scroll;
+            providers: root.providers;
+            provider-index <=> root.provider-index;
+            lyrics-credits: root.lyrics-credits;
+            shuffle: root.shuffle;
+            repeat-mode: root.repeat-mode;
+            lyrics-offset: root.lyrics-offset;
+            native-file-tools <=> root.native-file-tools;
+            current-track-key: root.current-track-key;
+            current-local: root.current-local;
+            current-video-id: root.current-video-id;
+            current-downloaded: root.current-downloaded;
+            current-downloading: root.current-downloading;
+            current-download-progress: root.current-download-progress;
+            close-tools => { root.player-tools = false; }
+            open-settings => { root.open-settings(""); }
+            show-lyric-style => { root.dialog = "lyric-style"; }
+            provider-changed(value) => { root.provider-changed(value); }
+            display-changed => { root.preferences-changed(); }
+            mode-changed => { root.lyric-mode-changed(root.lyrics-stage, root.lyrics-reduced-motion, root.lyrics-passive-scroll); }
+            choose-provider(i) => { root.choose-provider(i); }
+            refresh-lyrics => { root.refresh-lyrics(); }
+            copy-lyrics => { root.copy-lyrics(); }
+            toggle-shuffle => { root.toggle-shuffle(); }
+            toggle-repeat => { root.toggle-repeat(); }
+            adjust-offset(v) => { root.adjust-offset(v); }
+            radio => { root.radio(); }
+            add-to-playlist => { root.player-tools = false; root.dialog = "add"; }
+            sync-tags => { root.sync-tags(); }
+            download(i) => { root.download(i); }
+            choose-cover => { root.choose-cover(); }
+            save-cover => { root.save-cover(); }
+            open-paste => { root.player-tools = false; root.dialog = "paste"; }
+            preferences-changed => { root.preferences-changed(); }
         }
     }
 
@@ -2929,7 +2424,7 @@ export component MainWindow inherits Window {
                 NavItem { text: I18n.tr("Огляд"); icon: @image-url("../../../../assets/icons/Compass.svg"); selected: root.displayed-view == "explore"; collapsed: false; clicked => { root.narrow-menu = false; root.navigate("explore"); } }
                 NavItem { text: I18n.tr("Бібліотека"); icon: @image-url("../../../../assets/icons/Library.svg"); selected: root.displayed-view == "library"; collapsed: false; clicked => { root.narrow-menu = false; root.navigate("library"); } }
                 NavItem { text: I18n.tr("Сподобалось"); icon: @image-url("../../../../assets/icons/Heart.svg"); selected: root.displayed-view == "liked"; collapsed: false; clicked => { root.narrow-menu = false; root.navigate("liked"); } }
-                NavItem { text: I18n.tr("Налаштування"); icon: @image-url("../../../../assets/icons/Settings.svg"); selected: root.displayed-view == "settings"; collapsed: false; clicked => { root.narrow-menu = false; root.navigate-settings(); } }
+                NavItem { text: I18n.tr("Налаштування"); icon: @image-url("../../../../assets/icons/Settings.svg"); selected: root.dialog == "settings" || root.displayed-view == "settings"; collapsed: false; clicked => { root.narrow-menu = false; root.navigate-settings(); } }
                 Rectangle { height: 8px; }
                 Action {
                     text: I18n.tr("Новий плейлист");
@@ -3113,22 +2608,115 @@ export component MainWindow inherits Window {
     // Modal Dialogs
     private property <length> dialog-bottom: min(root.height - root.safe-bottom * 1px, root.keyboard-top);
     function cancel-lyric-appearance() {
-        root.lyric-theme-source = root.lyric-theme-applied;
-        root.lyric-font-family = root.lyric-font-applied;
-        root.theme-entire-player-draft = root.theme-entire-player;
-        root.dialog = "";
+        root.close-active-dialog();
     }
     if root.dialog != "": Rectangle {
         width: 100%; height: 100%;
-        background: #06060ae6;
-        TouchArea { clicked => { if root.dialog == "lyric-style" { root.cancel-lyric-appearance(); } else { root.dialog = ""; } } }
+        background: root.dialog == "settings" ? #06060ab3 : #06060ae6;
+        TouchArea { clicked => { root.close-active-dialog(); } }
+        if root.dialog == "settings": SettingsWindow {
+            x: root.safe-left * 1px + (root.width - (root.safe-left + root.safe-right) * 1px - self.width) / 2;
+            y: root.safe-top * 1px + (max(0px, root.dialog-bottom - root.safe-top * 1px) - self.height) / 2;
+            floating: true;
+            mobile: root.narrow-shell;
+            android-platform: root.android-platform;
+            compact-height: root.compact-height;
+            max-panel-width: min(root.width - (root.safe-left + root.safe-right) * 1px - 32px, 540px);
+            max-panel-height: min(max(0px, root.dialog-bottom - root.safe-top * 1px - 24px), 620px);
+            window-height: root.height;
+            section <=> root.settings-section;
+            app-version: root.app-version;
+            language-name: root.language-name(I18n.language);
+            appearance-name: PlayerTheme.enabled ? root.player-theme-style.name : root.color-mode == "dynamic" ? I18n.tr("Динамічні") : root.color-mode == "static" ? I18n.tr("Статичні") : I18n.tr("Лише фон");
+            home-layout: root.home-layout;
+            volume <=> root.volume;
+            color-mode <=> root.color-mode;
+            color-hue <=> root.color-hue;
+            appearance-tuning <=> root.appearance-tuning;
+            lyric-scroll-motion <=> root.lyric-scroll-motion;
+            page-motion <=> root.page-motion;
+            artwork-motion <=> root.artwork-motion;
+            navigation-blur <=> root.navigation-blur;
+            current-art: root.current-art;
+            kawarp-opacity <=> root.kawarp-opacity;
+            kawarp-warp <=> root.kawarp-warp;
+            kawarp-blur <=> root.kawarp-blur;
+            kawarp-saturation <=> root.kawarp-saturation;
+            kawarp-dithering <=> root.kawarp-dithering;
+            kawarp-dim <=> root.kawarp-dim;
+            lyrics-provider <=> root.lyrics-provider;
+            lyrics-romanization <=> root.lyrics-romanization;
+            lyrics-translation <=> root.lyrics-translation;
+            lyrics-translation-language <=> root.lyrics-translation-language;
+            lyrics-secondary-gap <=> root.lyrics-secondary-gap;
+            lyrics-enrichment-status: root.lyrics-enrichment-status;
+            lyrics-reduced-motion <=> root.lyrics-reduced-motion;
+            lyrics-stage <=> root.lyrics-stage;
+            lyrics-passive-scroll <=> root.lyrics-passive-scroll;
+            sources: root.sources;
+            library-scanning: root.library-scanning;
+            library-source-status: root.library-source-status;
+            library-total-count: root.library-total-count;
+            library-sort-index <=> root.library-sort-index;
+            library-filter-index <=> root.library-filter-index;
+            account-api <=> root.account-api;
+            account-email <=> root.account-email;
+            account-password <=> root.account-password;
+            account-name <=> root.account-name;
+            account-nickname <=> root.account-nickname;
+            account-bio <=> root.account-bio;
+            account-discord <=> root.account-discord;
+            account-created-at <=> root.account-created-at;
+            account-avatar <=> root.account-avatar;
+            account-current-password <=> root.account-current-password;
+            account-new-password <=> root.account-new-password;
+            account-status <=> root.account-status;
+            account-verification-url <=> root.account-verification-url;
+            account-verification-page <=> root.account-verification-page;
+            account-user-code <=> root.account-user-code;
+            account-qr <=> root.account-qr;
+            account-seconds-left <=> root.account-seconds-left;
+            account-signed-in <=> root.account-signed-in;
+            account-manual <=> root.account-manual;
+            account-premium <=> root.account-premium;
+            account-busy <=> root.account-busy;
+            account-auto-sync <=> root.account-auto-sync;
+            account-auto-upload <=> root.account-auto-upload;
+            account-share-history <=> root.account-share-history;
+            account-local-files <=> root.account-local-files;
+            account-cloud-files <=> root.account-cloud-files;
+            account-local-index <=> root.account-local-index;
+            account-cloud-index <=> root.account-cloud-index;
+            close => { root.close-active-dialog(); }
+            open-subdialog(target) => { root.open-settings-subdialog(target); }
+            volume-changed(v) => { root.volume-changed(v); }
+            preferences-changed => { root.preferences-changed(); }
+            appearance-changed(m, h) => { root.appearance-changed(m, h); }
+            lyric-mode-changed(s, r, p) => { root.lyric-mode-changed(s, r, p); }
+            provider-changed(v) => { root.provider-changed(v); }
+            account-command(c) => { root.account-command(c); }
+            add-source(k) => { root.add-source(k); }
+            remove-source(i) => { root.remove-source(i); }
+            scan => { root.scan(); }
+            sync-tags => { root.sync-tags(); }
+            library-view-changed => { root.library-view-changed(); }
+            library-bulk-action(s) => { root.library-bulk-action(s); }
+            open-login => { root.open-login(); }
+            import-browser-cookies => { root.import-browser-cookies(); }
+            backup => { root.backup(); }
+            restore => { root.restore(); }
+            migrate => { root.migrate(); }
+            clear-history => { root.clear-history(); }
+            restore-tags => { root.restore-tags(); }
+        }
         if root.dialog == "lyric-style": LyricAppearance {
-            width: root.width - (root.safe-left + root.safe-right) * 1px;
-            height: max(0px, root.dialog-bottom - root.safe-top * 1px);
+            width: min(root.width - (root.safe-left + root.safe-right) * 1px - 32px, 980px);
+            height: min(max(0px, root.dialog-bottom - root.safe-top * 1px - 24px), 860px);
             clip: true;
-            x: root.safe-left * 1px;
-            y: root.safe-top * 1px;
-            compact: false; docked: false; full-overlay: true; presets: root.lyric-theme-presets; names: root.lyric-theme-names;
+            x: root.safe-left * 1px + (root.width - (root.safe-left + root.safe-right) * 1px - self.width) / 2;
+            y: root.safe-top * 1px + (max(0px, root.dialog-bottom - root.safe-top * 1px) - self.height) / 2;
+            floating-card: true;
+            compact: root.narrow-shell; docked: false; full-overlay: false; presets: root.lyric-theme-presets; names: root.lyric-theme-names;
             source <=> root.lyric-theme-source; font-family <=> root.lyric-font-family;
             preset-index: root.lyric-preset-index; style: root.lyric-draft-style;
             size: root.lyric-draft-size; weight: root.lyric-draft-weight;
@@ -3141,22 +2729,21 @@ export component MainWindow inherits Window {
                         stable-fill: root.stable-fill;
             status: root.lyric-style-status; valid: root.lyric-draft-valid;
             import-supported: root.lyric-font-import-supported;
+            theme-file-supported: root.theme-file-supported;
+            theme-sun <=> root.theme-sun-draft;
             picked(index) => { root.select-lyric-preset(index); }
             adjusted(key, value) => { root.adjust-lyric-style(key, value); }
             adjusted-color(key,value) => { root.adjust-player-color(key,value); }
             paint => { root.lyric-preview-paint(); }
             import-font => { root.import-lyric-font(); }
+            import-theme => { root.import-theme-file(); }
+            export-theme => { root.export-theme-file(); }
             apply => { root.apply-lyric-style(); }
             cancel => { root.cancel-lyric-appearance(); }
         }
-        if root.dialog != "lyric-style": Rectangle {
+        if root.dialog != "lyric-style" && root.dialog != "settings": Rectangle {
             width: min(root.width - (root.safe-left + root.safe-right) * 1px - root.dialog-gutter * 2, 520px);
-            // Confirmation sheets hold only a title and one paragraph, so a fixed
-            // 300px box stranded the copy at the top and left half of it empty.
-            // The single-field dialogs have the same problem: a 300px sheet
-            // stretches the input to ~100px. Grow all of them to their content;
-            // every other dialog keeps its cap.
-            height: root.dialog-has-confirm || root.dialog == "track-actions" || root.dialog == "create" || root.dialog == "source" || root.dialog == "rename-playlist" ? min(root.dialog-max-height, max(dialog-layout.preferred-height + dialog-footer-height, root.dialog-footer-height)) : root.dialog-max-height;
+            height: root.dialog-has-confirm || root.dialog == "track-actions" || root.dialog == "create" || root.dialog == "source" || root.dialog == "rename-playlist" ? min(root.dialog-max-height, max(dc-content.preferred-height + root.dialog-footer-height, root.dialog-footer-height)) : root.dialog-max-height;
             x: root.safe-left * 1px + (root.width - (root.safe-left + root.safe-right) * 1px - self.width) / 2;
             y: root.safe-top * 1px + (root.dialog-bottom - root.safe-top * 1px - self.height) / 2;
             background: Tokens.neutral-100;
@@ -3165,8 +2752,6 @@ export component MainWindow inherits Window {
             border-color: #ffffff24;
             clip: true;
             TouchArea { }
-            // The focus scope wraps the whole sheet content, so Back/Escape reach
-            // it even while a text field inside the dialog holds focus.
             dialog-focus := FocusScope {
                 x: 0px; y: 0px; width: 100%; height: 100%;
                 key-pressed(event) => {
@@ -3174,225 +2759,112 @@ export component MainWindow inherits Window {
                         return root.back-pressed() ? accept : reject;
                     }
                     if event.text == Key.Escape {
-                        if root.dialog == "lyric-style" { root.cancel-lyric-appearance(); } else { root.dialog = ""; }
+                        root.close-active-dialog();
                         return accept;
                     }
                     reject
                 }
                 init => { dialog-focus.focus(); }
                 ScrollView {
-                x: 0px; y: 0px; width: 100%; height: max(0px, parent.height - dialog-footer-height);
+                x: 0px; y: 0px; width: 100%; height: max(0px, parent.height - root.dialog-footer-height);
                 content-width: self.width;
-                content-height: max(self.height, dialog-layout.preferred-height);
-                    dialog-layout := VerticalLayout {
-                        alignment: root.dialog == "home-layout" || root.dialog == "music-import" || root.dialog == "connections" || root.dialog == "create" || root.dialog == "source" || root.dialog == "rename-playlist" ? start : stretch;
-                        padding-left: 24px;
-                        padding-right: 24px;
-                        padding-top: 24px;
-                        padding-bottom: 12px;
-                        spacing: 16px;
-                Text {
-                    text: root.dialog == "connections" ? I18n.tr("Підключені акаунти") : root.dialog == "home-layout" ? I18n.tr("Макет головної") : root.dialog == "music-import" ? I18n.tr("Імпорт плейліста") : root.dialog == "lyric-style" ? I18n.tr("Вигляд слів") : root.dialog == "paste" ? I18n.tr("Вставити слова пісні") :
-                          root.dialog == "add" ? I18n.tr("Додати до плейлиста") :
-                          root.dialog == "bulk-add" ? I18n.tr("Додати вибране до плейлиста") :
-                          root.dialog == "rename-playlist" ? I18n.tr("Перейменувати плейлист") :
-                          root.dialog == "confirm-delete-playlist" ? I18n.tr("Видалити плейлист?") :
-                          root.dialog == "confirm-library-remove" ? I18n.tr("Прибрати з бібліотеки?") :
-                          root.dialog == "track-actions" ? I18n.tr("Дії з композицією") :
-                          root.dialog == "source" ? I18n.tr("Шлях до папки або файлу") :
-                          root.dialog == "match" ? I18n.tr("Перевірте збіг YouTube Music") : I18n.tr("Новий плейлист");
-                    color: Tokens.ink-100;
-                    font-size: 1.4286rem;
-                    wrap: word-wrap;
-                    font-weight: 700;
+                content-height: max(self.height, dc-content.preferred-height);
+                    dc-content := DialogContent {
+                dialog: root.dialog;
+                has-save: root.dialog-has-save;
+                has-confirm: root.dialog-has-confirm;
+                mobile: false;
+                account-signed-in: root.account-signed-in;
+                account-email: root.account-email;
+                settings-section <=> root.settings-section;
+                music-auto-sync <=> root.music-auto-sync;
+                account-auto-sync <=> root.account-auto-sync;
+                music-supported: root.music-supported;
+                music-busy: root.music-busy;
+                music-status: root.music-status;
+                music-link <=> root.music-link;
+                connection-provider <=> root.connection-provider;
+                youtube-account: root.youtube-account;
+                new-name <=> root.new-name;
+                lyrics-paste <=> root.lyrics-paste;
+                match-title <=> root.match-title;
+                match-artist <=> root.match-artist;
+                match-album <=> root.match-album;
+                source-kind <=> root.source-kind;
+                adding-to-new-playlist <=> root.adding-to-new-playlist;
+                bulk-adding-to-new-playlist <=> root.bulk-adding-to-new-playlist;
+                tracks: root.tracks;
+                queue-tracks: root.queue-tracks;
+                queue-current-index: root.queue-current-index;
+                library-action-index: root.library-action-index;
+                library-action-missing: root.library-action-missing;
+                library-action-reorderable: root.library-action-reorderable;
+                track-action-route: root.track-action-route;
+                track-action-from-queue: root.track-action-from-queue;
+                current-title: root.current-title;
+                library-selected-count: root.library-selected-count;
+                playlist-destinations: root.playlist-destinations;
+                home-layout: root.home-layout;
+                home-rotate <=> root.home-rotate;
+                save-dialog => {
+                    if root.dialog == "match" { root.apply-tags(root.match-title, root.match-artist, root.match-album); }
+                    else if root.dialog == "source" { root.add-path(root.source-kind, root.new-name); root.new-name = ""; }
+                    else if root.dialog == "rename-playlist" { root.rename-playlist(root.new-name); root.new-name = ""; }
+                    else if root.dialog == "paste" { root.import-lyrics(root.lyrics-paste); }
+                    else { root.create-playlist(root.new-name); root.new-name = ""; }
+                    root.close-active-dialog();
                 }
-                if root.dialog == "home-layout": VerticalLayout {
-                    spacing: 10px;
-                    for row in [0,1,2]: HorizontalLayout {
-                        spacing: 10px;
-                        HomePreview { variant: row * 2; selected: root.home-layout == self.variant; clicked => {root.home-choose(self.variant);} }
-                        HomePreview { variant: row * 2 + 1; selected: root.home-layout == self.variant; clicked => {root.home-choose(self.variant);} }
+                close-dialog => { root.close-active-dialog(); }
+                set-dialog(s) => { root.dialog = s; }
+                cancel-lyric-appearance => { root.cancel-lyric-appearance(); }
+                back-pressed => { return root.back-pressed(); }
+                navigate-settings => { root.navigate-settings(); }
+                open-account-settings => { root.open-settings("account"); }
+                home-choose(i) => { root.home-choose(i); }
+                music-command(s) => { root.music-command(s); }
+                account-command(s) => { root.account-command(s); }
+                add-path(a, b) => { root.add-path(a, b); }
+                create-playlist(s) => { root.create-playlist(s); }
+                rename-playlist(s) => { root.rename-playlist(s); }
+                import-lyrics(s) => { root.import-lyrics(s); }
+                apply-tags(a, b, c) => { root.apply-tags(a, b, c); }
+                move-list-item(a, b) => { root.move-list-item(a, b); }
+                move-queue-item(a, b) => { root.move-queue-item(a, b); }
+                remove-queue-item(i) => { root.remove-queue-item(i); }
+                remove-from-playlist(i) => { root.remove-from-playlist(i); }
+                library-track-action(i, s) => { root.library-track-action(i, s); }
+                library-bulk-action(s) => { root.library-bulk-action(s); }
+                add-to-playlist(s) => { root.add-to-playlist(s); }
+                add-selected-to-playlist(s) => { root.add-selected-to-playlist(s); }
                     }
-                    SwitchRow {text: I18n.tr("Новий макет при відкритті головної"); checked: root.home-rotate; toggled => {root.home-choose(-2);} }
-                    Action {text: I18n.tr("Випадковий макет"); comfortable: true; clicked => {root.home-choose(-1);} }
-                }
-                if root.dialog == "music-import": VerticalLayout {
-                    alignment: start;
-                    spacing: 14px;
-                    Text {text: I18n.tr("Вставте публічне посилання на плейліст YouTube Music або Spotify. Вхід не потрібен."); color: Tokens.ink-200; wrap: word-wrap;}
-                    LineEdit {text <=> root.music-link; placeholder-text: I18n.tr("Посилання YouTube Music або Spotify"); enabled: !root.music-busy; accepted => {root.music-command("import");}}
-                    Text {text: I18n.tr("Spotify композиції буде зіставлено з YouTube Music. Приватні плейлісти імпортувати не можна."); color: Tokens.ink-300; wrap: word-wrap; font-size: 0.8571rem;}
-                    Action {text: I18n.tr("Імпортувати"); primary: true; comfortable: true; enabled: !root.music-busy && root.music-link != ""; clicked => {root.music-command("import");}}
-                    if root.music-busy: Action {text: I18n.tr("Скасувати імпорт"); comfortable: true; clicked => {root.music-command("cancel");}}
-                    if root.music-status != "": Text {text: I18n.tr(root.music-status); color: Tokens.ink-200; wrap: word-wrap; font-size: 0.9286rem;}
-                    Action {text: I18n.tr("Підключені акаунти"); comfortable: true; clicked => {root.dialog = "connections";}}
-                }
-                if root.dialog == "connections": VerticalLayout {
-                    alignment: start;
-                    spacing: 12px;
-                    Text {text: I18n.tr("Підключіть акаунт Vey для синхронізації бібліотеки або YouTube Music для імпорту приватних плейлістів."); color: Tokens.ink-200; wrap: word-wrap;}
-                    ComboBox {model: ["Vey", "YouTube Music"]; current-index <=> root.connection-provider; enabled: !root.music-busy; selected(value) => {root.music-command("select");}}
-                    Text {text: "Vey · " + (root.account-signed-in ? root.account-email : I18n.tr("Не підключено")) + "\nYouTube Music · " + (root.youtube-account == "" ? I18n.tr("Не підключено") : root.youtube-account); color: Tokens.ink-100; wrap: word-wrap;}
-                    if root.connection-provider == 0: VerticalLayout {
-                        alignment: start;
-                        spacing: 12px;
-                        Text {text: I18n.tr("Vey зберігає вашу бібліотеку, улюблене та плейлісти між пристроями."); color: Tokens.ink-200; wrap: word-wrap;}
-                        Action {text: root.account-signed-in ? I18n.tr("Керувати акаунтом Vey") : I18n.tr("Підключити Vey"); primary: true; comfortable: true; clicked => {root.dialog = ""; root.navigate-settings(); root.settings-section = "account";}}
-                        if root.account-signed-in: SwitchRow {text: I18n.tr("Автоматична синхронізація"); checked: root.account-auto-sync; toggled => {root.account-auto-sync = !root.account-auto-sync;}}
-                    }
-                    if root.connection-provider != 0: VerticalLayout {
-                        alignment: start;
-                        spacing: 12px;
-                        if !root.music-supported: Text {text: I18n.tr("Підключення приватної бібліотеки YouTube Music доступне в настільній Vey. Публічні плейлісти імпортуються без входу."); color: Tokens.ink-200; wrap: word-wrap;}
-                        if root.music-supported: VerticalLayout {
-                            spacing: 12px;
-                            Text {text: I18n.tr("Підключення приватних плейлістів використовує окремий профіль Vey."); color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap;}
-                            Action {text: I18n.tr("Відкрити в типовому браузері"); comfortable: true; clicked => {root.music-command("youtube-browser-login");}}
-                            HorizontalLayout {
-                                Action {text: I18n.tr("Підключити"); primary: true; comfortable: true; enabled: !root.music-busy; clicked => {root.music-command("connect");}}
-                                Action {text: I18n.tr("Відключити"); comfortable: true; enabled: !root.music-busy; clicked => {root.music-command("disconnect");}}
-                            }
-                            Action {text: I18n.tr("Синхронізувати"); comfortable: true; enabled: !root.music-busy; clicked => {root.music-command("sync");}}
-                            SwitchRow {text: I18n.tr("Оновлювати кожні 15 хвилин"); checked: root.music-auto-sync; toggled => {root.music-auto-sync = !root.music-auto-sync; root.music-command("auto");}}
-                            if root.music-busy: Action {text: I18n.tr("Скасувати"); comfortable: true; clicked => {root.music-command("cancel");}}
-                        }
-                    }
-                    if root.music-status != "" && root.connection-provider != 0: Text {text: I18n.tr(root.music-status); color: Tokens.ink-200; wrap: word-wrap; font-size: 0.9286rem;}
-                    Action {text: I18n.tr("Імпорт плейліста"); comfortable: true; clicked => {root.dialog = "music-import";}}
-                }
-                if root.dialog == "create" || root.dialog == "source" || root.dialog == "rename-playlist": LineEdit {
-                    text <=> root.new-name;
-                    placeholder-text: root.dialog == "source" ? I18n.tr("Вкажіть повний шлях") : I18n.tr("Назва плейлиста");
-                    accepted => {
-                        if root.dialog == "source" { root.add-path(root.source-kind, root.new-name); }
-                        else if root.dialog == "rename-playlist" { root.rename-playlist(root.new-name); }
-                        else { root.create-playlist(root.new-name); }
-                        root.new-name = "";
-                        root.dialog = "";
-                    }
-                }
-                if root.dialog == "paste": Rectangle {
-                    vertical-stretch: 1;
-                    min-height: 200px;
-                    background: Tokens.neutral-150;
-                    border-radius: 12px;
-                    TextEdit {
-                        x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px;
-                        text <=> root.lyrics-paste;
-                        font-size: 1rem;
-                    }
-                }
-                if root.dialog == "match": VerticalLayout {
-                    spacing: 12px;
-                    LineEdit { text <=> root.match-title; placeholder-text: I18n.tr("Назва"); }
-                    LineEdit { text <=> root.match-artist; placeholder-text: I18n.tr("Виконавець"); }
-                    LineEdit { text <=> root.match-album; placeholder-text: I18n.tr("Альбом"); }
-                    Text { text: I18n.tr("Перед зміною буде створено резервну копію тегів"); color: Tokens.ink-300; wrap: word-wrap; }
-                }
-                if root.dialog == "add": Text {
-                    text: root.track-action-from-queue
-                        ? (root.library-action-index >= 0 && root.library-action-index < root.queue-tracks.length ? root.queue-tracks[root.library-action-index].title : root.current-title)
-                        : (root.library-action-index >= 0 && root.library-action-index < root.tracks.length ? root.tracks[root.library-action-index].title : root.current-title);
-                    color: Tokens.ink-300; font-size: 0.9286rem; overflow: elide;
-                }
-                if root.dialog == "track-actions": TrackActions {
-                    missing: root.library-action-missing;
-                    origin: root.track-action-route;
-                    can-move-up: root.library-action-reorderable && root.library-action-index > 0;
-                    can-move-down: root.library-action-reorderable && root.library-action-index + 1 < (root.track-action-from-queue ? root.queue-tracks.length : root.tracks.length);
-                    can-remove: root.track-action-route != "queue" || root.library-action-index != root.queue-current-index;
-                    action(kind) => {
-                        if root.dialog != "track-actions" { return; }
-                        if kind == "playlist" { root.dialog = "add"; return; }
-                        if kind == "up" || kind == "down" {
-                            let delta = kind == "up" ? -1 : 1;
-                            if root.track-action-from-queue { root.move-queue-item(root.library-action-index, delta); }
-                            else { root.move-list-item(root.library-action-index, delta); }
-                        } else if kind == "remove" && root.track-action-route == "queue" {
-                            root.remove-queue-item(root.library-action-index);
-                        } else if kind == "remove" && root.track-action-route == "playlist" {
-                            root.remove-from-playlist(root.library-action-index);
-                        } else {
-                            root.library-track-action(root.library-action-index, kind);
-                            if kind == "remove" { return; }
-                        }
-                        root.dialog = "";
-                    }
-                }
-                if root.dialog == "bulk-add": Text { text: I18n.np(root.library-selected-count, "вибрана композиція", "вибрані композиції", "вибраних композицій"); color: Tokens.ink-300; font-size: 0.9286rem; overflow: elide; }
-                if root.dialog == "confirm-delete-playlist": Text { text: I18n.tr("Плейлист буде видалено з Vey. Файли композицій не зміняться."); color: Tokens.ink-200; wrap: word-wrap; vertical-stretch: 1; }
-                if root.dialog == "confirm-library-remove": Text { text: I18n.np(root.library-selected-count, "композиція буде прихована", "композиції будуть приховані", "композицій будуть приховано") + " " + I18n.tr("в Vey. Оригінальні файли залишаться на пристрої; їх можна повернути через фільтр «Приховані»."); color: Tokens.ink-200; wrap: word-wrap; vertical-stretch: 1; }
-                if root.dialog == "add" && root.playlist-destinations.length == 0: Text {
-                    text: I18n.tr("У вас ще немає плейлистів"); color: Tokens.ink-200; wrap: word-wrap; vertical-stretch: 1;
-                }
-                if root.dialog == "add" && root.playlist-destinations.length > 0: ListView {
-                    min-height: 72px; vertical-stretch: 1;
-                    for p in root.playlist-destinations: Rectangle {
-                        height: 72px;
-                        PlaylistChoice {
-                            width: 100%; height: 64px;
-                            name: p.name; detail: p.detail;
-                            clicked => { root.add-to-playlist(p.id); root.dialog = ""; }
-                        }
-                    }
-                }
-                if root.dialog == "bulk-add" && root.playlist-destinations.length == 0: Text { text: I18n.tr("Створіть перший плейлист, щоб додати до нього вибрані композиції."); color: Tokens.ink-200; wrap: word-wrap; vertical-stretch: 1; }
-                if root.dialog == "bulk-add" && root.playlist-destinations.length > 0: ListView {
-                    min-height: 72px; vertical-stretch: 1;
-                    for p in root.playlist-destinations: Rectangle {
-                        height: 72px;
-                        PlaylistChoice { width: 100%; height: 64px; name: p.name; detail: p.detail; clicked => { root.add-selected-to-playlist(p.id); } }
-                    }
-                }
-                if root.dialog == "add": Action {
-                    text: I18n.tr("Створити плейлист"); icon: @image-url("../../../../assets/icons/Plus.svg"); comfortable: true; wide: true; leading: true; outlined: true;
-                    clicked => { root.adding-to-new-playlist = true; root.new-name = ""; root.dialog = "create"; }
-                }
-                if root.dialog == "bulk-add": Action {
-                    text: I18n.tr("Створити плейлист"); icon: @image-url("../../../../assets/icons/Plus.svg"); comfortable: true; wide: true; leading: true; outlined: true;
-                    clicked => { root.bulk-adding-to-new-playlist = true; root.adding-to-new-playlist = false; root.new-name = ""; root.dialog = "create"; }
-                }
                 }
             }
-            // The footer sits outside the sheet's ScrollView, so it needs its own
-            // focus scope: with focus on a footer action, Back/Escape must still
-            // close the dialog.
-            dialog-footer-focus := FocusScope {
-                x: 0px; y: parent.height - dialog-footer.preferred-height; width: parent.width; height: dialog-footer.preferred-height;
+                        dialog-footer-focus := FocusScope {
+                x: 0px; y: parent.height - root.dialog-footer-height; width: parent.width; height: root.dialog-footer-height;
                 key-pressed(event) => {
                     if event.text == Key.Back {
                         return root.back-pressed() ? accept : reject;
                     }
                     if event.text == Key.Escape {
-                        if root.dialog == "lyric-style" { root.cancel-lyric-appearance(); } else { root.dialog = ""; }
+                        root.close-active-dialog();
                         return accept;
                     }
                     reject
                 }
-                dialog-footer := VerticalLayout {
-                    x: 0px; y: 0px; width: parent.width; height: parent.height;
-                HorizontalLayout {
-                    padding-left: 24px; padding-right: 24px; padding-top: 12px; padding-bottom: 16px; spacing: 10px;
-                    Rectangle { horizontal-stretch: 1; }
-                    Action { comfortable: true; text: root.dialog == "home-layout" || root.dialog == "music-import" || root.dialog == "connections" ? I18n.tr("Закрити") : I18n.tr("Скасувати"); outlined: true; clicked => { root.dialog = ""; } }
-                    if root.dialog == "confirm-delete-playlist": Action { text: I18n.tr("Видалити"); comfortable: true; primary: true; clicked => { root.delete-playlist(); root.dialog = ""; } }
-                    if root.dialog == "confirm-library-remove": Action { text: I18n.tr("Прибрати"); comfortable: true; primary: true; clicked => { root.library-bulk-action("confirm-remove"); root.dialog = ""; } }
-                    if root.dialog-has-save: Action {
-                        text: I18n.tr("Зберегти");
-                        comfortable: true;
-                        primary: true;
-                        clicked => {
-                            if root.dialog == "match" { root.apply-tags(root.match-title, root.match-artist, root.match-album); }
-                            else if root.dialog == "source" { root.add-path(root.source-kind, root.new-name); root.new-name = ""; }
-                            else if root.dialog == "rename-playlist" { root.rename-playlist(root.new-name); root.new-name = ""; }
-                            else if root.dialog == "paste" { root.import-lyrics(root.lyrics-paste); }
-                            else { root.create-playlist(root.new-name); root.new-name = ""; }
-                            root.dialog = "";
-                        }
+                DialogFooter {
+                    dialog: root.dialog; mobile: false; has-save: root.dialog-has-save;
+                    close-dialog => { root.close-active-dialog(); }
+                    save-dialog => {
+                        if root.dialog == "match" { root.apply-tags(root.match-title, root.match-artist, root.match-album); }
+                        else if root.dialog == "source" { root.add-path(root.source-kind, root.new-name); root.new-name = ""; }
+                        else if root.dialog == "rename-playlist" { root.rename-playlist(root.new-name); root.new-name = ""; }
+                        else if root.dialog == "paste" { root.import-lyrics(root.lyrics-paste); }
+                        else { root.create-playlist(root.new-name); root.new-name = ""; }
+                        root.close-active-dialog();
                     }
+                    delete-playlist => { root.delete-playlist(); root.dialog = ""; }
+                    library-bulk-action(s) => { root.library-bulk-action(s); }
                 }
-            }
-            }
             }
         }
     }

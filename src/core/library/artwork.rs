@@ -5,7 +5,10 @@ use std::io::Cursor;
 use std::path::Path;
 
 pub const MAX_BYTES: usize = 15_000_000;
-const MAX_EDGE: u32 = 768;
+/// Stage artwork is far wider than a list thumbnail (and HiDPI doubles it
+/// again), so 768px reads soft in the player; 1280px covers the stage at
+/// 2x without keeping full-size downloads in memory.
+const MAX_EDGE: u32 = 1280;
 
 /// Prefer the catalog cover and retain a public thumbnail fallback for videos.
 pub fn remote_urls(track: &crate::services::Track) -> Vec<String> {
@@ -25,7 +28,11 @@ pub fn remote_urls(track: &crate::services::Track) -> Vec<String> {
         .filter(valid_video)
         .or_else(|| track.path.strip_prefix("yt://").filter(valid_video));
     if let Some(id) = video {
+        // Real keys exist for most music videos but not all uploads
+        // (404 where missing); the caller skips placeholder-sized results.
         for fallback in [
+            format!("https://i.ytimg.com/vi/{id}/maxresdefault.jpg"),
+            format!("https://i.ytimg.com/vi/{id}/sddefault.jpg"),
             format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"),
             format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"),
         ] {
@@ -45,6 +52,16 @@ pub fn cache_path(key: &str) -> std::path::PathBuf {
         .join(format!("{:x}.png", Sha1::digest(key.as_bytes())))
 }
 
+/// Disposable downloaded-cover path. The `v2` suffix invalidates the
+/// pre-1280px `{sha1}.cache.png` generation (768px caps, default-quality
+/// JPEG bytes under a `.png` name) so stale low-res covers are refetched
+/// instead of being served forever. The user-edited primary `{sha1}.png`
+/// path is unchanged.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn disposable_cache_path(key: &str) -> std::path::PathBuf {
+    cache_path(key).with_extension("cache.v2.jpg")
+}
+
 /// Check user-edited and downloaded disk cache entries across candidate keys.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn cached_for_keys(keys: &[String]) -> Option<RgbaImage> {
@@ -53,8 +70,7 @@ pub fn cached_for_keys(keys: &[String]) -> Option<RgbaImage> {
         if let Some(img) = cached(&primary) {
             return Some(img);
         }
-        let downloaded = primary.with_extension("cache.png");
-        if let Some(img) = cached(&downloaded) {
+        if let Some(img) = cached(&disposable_cache_path(key)) {
             return Some(img);
         }
     }
@@ -70,7 +86,8 @@ pub fn store_cached_image(key: &str, image: &RgbaImage) {
         return;
     };
     if std::fs::create_dir_all(dir).is_ok() {
-        let downloaded = path.with_extension("cache.png");
+        use image::ImageEncoder;
+        let downloaded = disposable_cache_path(key);
         let tmp = path.with_extension(format!("{}.pending.jpg", std::process::id()));
         let mut rgb = Vec::with_capacity((image.width() * image.height() * 3) as usize);
         for p in image.as_raw().chunks_exact(4) {
@@ -79,11 +96,25 @@ pub fn store_cached_image(key: &str, image: &RgbaImage) {
         let saved = image::RgbImage::from_raw(image.width(), image.height(), rgb)
             .ok_or(())
             .and_then(|img| {
-                img.save_with_format(&tmp, image::ImageFormat::Jpeg)
+                // `save_with_format` writes JPEG at the crate default quality,
+                // which visibly blocks up on large stage artwork; 92 keeps
+                // photo covers clean at a modest size cost.
+                let mut encoded = Vec::new();
+                let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 92);
+                encoder
+                    .write_image(
+                        img.as_raw(),
+                        img.width(),
+                        img.height(),
+                        image::ExtendedColorType::Rgb8,
+                    )
                     .map_err(|_| ())
+                    .and_then(|()| std::fs::write(&tmp, encoded).map_err(|_| ()))
             })
             .or_else(|_| image.save_with_format(&tmp, image::ImageFormat::Png));
         if saved.is_ok() {
+            // Drop the stale pre-v2 disposable entry for this key, if any.
+            let _ = std::fs::remove_file(path.with_extension("cache.png"));
             let _ = std::fs::remove_file(&downloaded);
             let _ = std::fs::rename(&tmp, &downloaded);
             let _ = std::fs::remove_file(tmp);
@@ -186,7 +217,7 @@ mod tests {
         let mut bytes = Cursor::new(Vec::new());
         img.write_to(&mut bytes, image::ImageFormat::WebP).unwrap();
         let decoded = decode(bytes.get_ref()).unwrap();
-        assert_eq!(decoded.dimensions(), (768, 384));
+        assert_eq!(decoded.dimensions(), (1280, 640));
         assert_eq!(decoded.get_pixel(0, 0).0, [15, 80, 140, 255]);
     }
     #[test]
@@ -252,6 +283,6 @@ mod tests {
         store_cached_image(&key, &img);
         let loaded = cached_for_keys(&["missing-local-path".to_string(), key.clone()]).unwrap();
         assert_eq!(loaded.dimensions(), (8, 8));
-        let _ = std::fs::remove_file(cache_path(&key).with_extension("cache.png"));
+        let _ = std::fs::remove_file(disposable_cache_path(&key));
     }
 }

@@ -19,7 +19,89 @@ pub use instrumental::instrumental_frames;
 pub use layout::{LayoutOptions, ViewLayout, wrap_rows};
 pub use sweep::{LetterSweep, SwipeRamp, plan_letter_mask_sweep};
 
+#[cfg(feature = "component")]
 slint::include_modules!();
+
+#[cfg(not(feature = "component"))]
+#[derive(Default, PartialEq, Debug, Clone)]
+pub struct InstrumentalFrames {
+    pub silhouette: slint::Image,
+    pub fill: slint::Image,
+    pub glow: slint::Image,
+    pub tile_size: i32,
+    pub columns: i32,
+    pub levels: i32,
+    pub phases: i32,
+}
+
+#[cfg(not(feature = "component"))]
+#[derive(Default, PartialEq, Debug, Clone)]
+pub struct LyricGlyph {
+    pub text: slint::SharedString,
+    pub start: f32,
+    pub width: f32,
+    pub start_em: f32,
+    pub width_em: f32,
+    pub isolated_advance_em: f32,
+    pub delay_ms: f32,
+    pub wave_ms: f32,
+    pub sweep_delay_ms: f32,
+    pub sweep_duration_ms: f32,
+    pub sweep_from: f32,
+    pub sweep_to: f32,
+    pub sweep_feather: f32,
+}
+
+#[cfg(not(feature = "component"))]
+#[derive(Default, PartialEq, Debug, Clone)]
+pub struct LyricWord {
+    pub text: slint::SharedString,
+    pub active: bool,
+    pub background: bool,
+    pub line_synced: bool,
+    pub start_ms: f32,
+    pub duration_ms: f32,
+    pub cue_offset: f32,
+    pub cue_span: f32,
+    pub motion_start_ms: f32,
+    pub motion_duration_ms: f32,
+    pub motion_origin_em: f32,
+    pub source_part: i32,
+    pub font_family: slint::SharedString,
+    pub glow_wide: slint::Image,
+    pub glow_tight: slint::Image,
+    pub glow_padding: f32,
+    pub glow_levels: i32,
+    pub glow_precolored: bool,
+    pub sustain_blurred: slint::Image,
+    pub glyphs: slint::ModelRc<LyricGlyph>,
+}
+
+#[cfg(not(feature = "component"))]
+#[derive(Default, PartialEq, Debug, Clone)]
+pub struct VeyLrcRow {
+    pub rendered: bool,
+    pub text: slint::SharedString,
+    pub active: bool,
+    pub secondary: bool,
+    pub translation: bool,
+    pub romanization: bool,
+    pub agent: slint::SharedString,
+    pub instrumental: bool,
+    pub stage_role: slint::SharedString,
+    pub source_index: i32,
+    pub parts: slint::ModelRc<LyricWord>,
+    pub sustain_blurred: slint::Image,
+    pub sustain_blurred_width: f32,
+    pub sustain_blurred_height: f32,
+    pub sustain_blurred_padding: f32,
+    pub sustain_distance: i32,
+    pub focus_mix: f32,
+    pub font_family: slint::SharedString,
+    pub start_ms: f32,
+    pub end_ms: f32,
+}
+
 pub type LyricRow = VeyLrcRow;
 
 pub const SLINT_LIBRARY_SOURCE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/ui/lyrics.slint");

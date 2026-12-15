@@ -104,6 +104,31 @@ pub(super) fn show_lyrics(w: &MainWindow, a: &WebApp, index: usize) {
         );
         let alt = &display;
         w.set_lyrics_credits(alt.lyrics.songwriters.join(" · ").into());
+        let unison = alt.provider.eq_ignore_ascii_case("unison");
+        w.set_lyrics_source_url(
+            if unison {
+                alt.source_url.clone().unwrap_or_default()
+            } else {
+                String::new()
+            }
+            .into(),
+        );
+        w.set_lyrics_submitter(
+            if unison {
+                alt.submitter.clone().unwrap_or_default()
+            } else {
+                String::new()
+            }
+            .into(),
+        );
+        w.set_lyrics_submitter_url(
+            if unison {
+                alt.submitter_url.clone().unwrap_or_default()
+            } else {
+                String::new()
+            }
+            .into(),
+        );
         w.set_lyrics_timed(crate::vey_lrc_core::effective_sync_type(alt) != LyricsSyncType::Plain);
         w.set_lyrics_word_timed(matches!(
             crate::vey_lrc_core::effective_sync_type(alt),
@@ -142,7 +167,10 @@ pub(super) fn request_lyrics_with_refresh(w: &MainWindow, a: &Rc<RefCell<WebApp>
     let mut provider = a.borrow().store.lyrics_request_provider(&track);
     let mut supplement = false;
     let cached = { a.borrow().store.cached_lyrics(&track.path) };
-    if let Some(alts) = cached.filter(|_| !refresh && matches!(provider.as_str(), "" | "auto")) {
+    if let Some(alts) = cached
+        .filter(|alts| !alts.is_empty())
+        .filter(|_| !refresh && matches!(provider.as_str(), "" | "auto"))
+    {
         let should_supplement =
             provider == "auto" && crate::vey_lrc_core::providers::should_supplement_kugou(&alts);
         let mut state = a.borrow_mut();
@@ -194,10 +222,22 @@ pub(super) fn request_lyrics_with_refresh(w: &MainWindow, a: &Rc<RefCell<WebApp>
                                         alts,
                                         &a.alternatives,
                                     );
-                                a.store.cache_lyrics(track.path.clone(), alts.clone());
-                                a.alternatives = alts;
-                                save(&a);
-                                show_preferred_lyrics(&w, &a);
+                                if alts.is_empty() {
+                                    // Never cache an empty result: it would
+                                    // poison future lookups for 30 days and
+                                    // leave no chance to retry later.
+                                    drop(a);
+                                    if !supplement {
+                                        w.set_lyrics_status(
+                                            "Слова недоступні. Можна вставити власні.".into(),
+                                        );
+                                    }
+                                } else {
+                                    a.store.cache_lyrics(track.path.clone(), alts.clone());
+                                    a.alternatives = alts;
+                                    save(&a);
+                                    show_preferred_lyrics(&w, &a);
+                                }
                             }
                         }
                         Err(_) if !supplement => w.set_lyrics_status("Помилка формату слів".into()),
@@ -214,31 +254,47 @@ pub(super) fn request_lyrics_with_refresh(w: &MainWindow, a: &Rc<RefCell<WebApp>
 }
 pub(super) fn start(w: &MainWindow, a: &Rc<RefCell<WebApp>>, track: Track) {
     let mut state = a.borrow_mut();
-    let src = track
-        .video_id
-        .as_deref()
-        .filter(|id| !id.trim().is_empty())
-        .map(|id| format!("/api/audio/{id}"))
-        .unwrap_or_else(|| {
-            if track.path.starts_with("browser://") || track.path.starts_with("cloud://") {
-                file_url(&track.path)
-            } else {
-                track.path.clone()
-            }
-        });
+    // PC source precedence (workers_playback): a downloaded/local file wins
+    // over re-streaming. file_url() is empty for remote yt:// identities.
+    let local_file = file_url(&track.path);
+    let src = if !local_file.trim().is_empty() {
+        local_file
+    } else {
+        track
+            .video_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+            .map(audio_url)
+            .unwrap_or_else(|| {
+                if track.path.starts_with("browser://") || track.path.starts_with("cloud://") {
+                    file_url(&track.path)
+                } else if track.path.starts_with("yt://") {
+                    // No video_id and no local file: a yt:// identity is not a
+                    // playable URL on web (and never was on PC either).
+                    String::new()
+                } else {
+                    track.path.clone()
+                }
+            })
+    };
     if src.trim().is_empty() {
         w.set_status("Файл недоступний · повторно прив’яжіть його".into());
         return;
     }
     state.playback_generation = state.playback_generation.wrapping_add(1);
     state.playback_recorded = false;
+    state.pending_play = false;
+    state.pending_seek = None;
+    state.playback_retries = 0;
     let generation = state.playback_generation;
     state.audio.set_src(&src);
-    state.audio.set_volume(state.store.settings.volume as f64);
+    state.audio.load();
     state
         .audio
-        .set_playback_rate(state.store.settings.rate as f64);
-    let play = state.audio.play();
+        .set_volume(state.store.settings.volume.clamp(0., 1.) as f64);
+    state
+        .audio
+        .set_playback_rate(clamp_rate(state.store.settings.rate));
     state.ended = false;
     state.current = Some(track.clone());
     state.alternatives.clear();
@@ -275,31 +331,7 @@ pub(super) fn start(w: &MainWindow, a: &Rc<RefCell<WebApp>>, track: Track) {
     w.set_lyrics_offset(state.store.offset_for(&track) as i32);
     drop(state);
     load_artwork(w, a, &track);
-    let weak = w.as_weak();
-    let shared = Rc::downgrade(a);
-    if let Ok(promise) = play {
-        spawn_local(async move {
-            if let Err(error) = JsFuture::from(promise).await {
-                let aborted = js_sys::Reflect::get(&error, &JsValue::from_str("name"))
-                    .ok()
-                    .and_then(|name| name.as_string())
-                    .as_deref()
-                    == Some("AbortError");
-                if aborted
-                    || !shared
-                        .upgrade()
-                        .is_some_and(|a| a.borrow().playback_generation == generation)
-                {
-                    return;
-                }
-                if let Some(w) = weak.upgrade() {
-                    w.set_status(
-                        "Не вдалося почати відтворення. Натисніть кнопку відтворення.".into(),
-                    );
-                }
-            }
-        });
-    }
+    play_and_watch(w, a, generation);
     request_lyrics(w, a);
 }
 pub(super) fn search(w: &MainWindow, a: &Rc<RefCell<WebApp>>, query: Option<String>, radio: bool) {

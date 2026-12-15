@@ -22,6 +22,10 @@ export component VeyLrcLyrics inherits Rectangle {
     callback viewport(float);
     changed height => {root.viewport(root.height / 1px);}
     in property <string> credits;
+    in property <string> attribution-url;
+    in property <string> submitter;
+    in property <string> submitter-url;
+    callback open-external(string);
     in property <bool> stage;
     in property <bool> passive;
     in property <bool> reduced-motion;
@@ -153,7 +157,8 @@ export component VeyLrcLyrics inherits Rectangle {
                             if root.lyrics-timed { root.seek-to(max(0, line.start-ms - root.lyrics-offset)); }
                         }
                     }
-                    if lyric-focus.has-focus: lyric-ring := Rectangle {
+                    lyric-ring := Rectangle {
+                        visible: lyric-focus.has-focus;
                         width: 100%; height: 100%;
                         border-radius: 16px;
                         border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
@@ -168,6 +173,29 @@ export component VeyLrcLyrics inherits Rectangle {
             }
             if root.credits != "" && !root.stage: Text {
                 text: I18n.tr("Автори: ") + root.credits; color: Tokens.ink-200; font-size: 0.8571rem; wrap: word-wrap;
+            }
+            if root.attribution-url != "": HorizontalLayout {
+                padding-left: root.mobile ? 8px : 12px; padding-top: 6px; padding-bottom: 14px; spacing: 4px;
+                alignment: start;
+                Rectangle {
+                    width: attr-txt.preferred-width + 12px; height: max(44px, attr-txt.preferred-height); border-radius: 8px;
+                    background: attr-hit.has-hover ? Tokens.surface-hover : transparent;
+                    attr-txt := Text { x: 6px; width: max(0px, parent.width - 12px); height: 100%; text: I18n.tr("Lyrics from Unison"); color: Tokens.brand-300; font-size: 0.8571rem; vertical-alignment: center; horizontal-alignment: center; accessible-role: none; }
+                    attr-hit := TouchArea { mouse-cursor: pointer; clicked => { root.open-external(root.attribution-url); } }
+                    accessible-role: button;
+                    accessible-label: attr-txt.text;
+                    accessible-action-default => { root.open-external(root.attribution-url); }
+                }
+                if root.submitter != "": Text { text: I18n.tr("· submitted by"); color: Tokens.ink-200; font-size: 0.8571rem; vertical-alignment: center; }
+                if root.submitter != "": Rectangle {
+                    width: sub-txt.preferred-width + 12px; height: max(44px, sub-txt.preferred-height); border-radius: 8px;
+                    background: sub-hit.has-hover ? Tokens.surface-hover : transparent;
+                    sub-txt := Text { x: 6px; width: max(0px, parent.width - 12px); height: 100%; text: root.submitter; color: Tokens.brand-300; font-size: 0.8571rem; vertical-alignment: center; horizontal-alignment: center; accessible-role: none; }
+                    sub-hit := TouchArea { mouse-cursor: pointer; clicked => { root.open-external(root.submitter-url); } }
+                    accessible-role: button;
+                    accessible-label: sub-txt.text;
+                    accessible-action-default => { root.open-external(root.submitter-url); }
+                }
             }
         }
 

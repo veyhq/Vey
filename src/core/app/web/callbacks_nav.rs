@@ -450,14 +450,24 @@ pub(super) fn bind_nav(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
         }
     });
     bind!(on_play_toggle, |ui, state| {
-        let a = state.borrow();
-        if a.current.is_none() {
-            drop(a);
-            ui.invoke_select_track(0);
-        } else if a.audio.paused() {
-            let _ = a.audio.play();
+        let paused = {
+            let a = state.borrow();
+            if a.current.is_none() {
+                drop(a);
+                ui.invoke_select_track(0);
+                return;
+            }
+            a.audio.paused()
+        };
+        if paused {
+            // Runs inside the click gesture: clear any policy-blocked pending
+            // play and start through the watched path so a rejection is
+            // surfaced (and re-armed), never discarded silently.
+            state.borrow_mut().pending_play = false;
+            let generation = state.borrow().playback_generation;
+            play_and_watch(&ui, &state, generation);
         } else {
-            let _ = a.audio.pause();
+            let _ = state.borrow().audio.pause();
         }
     });
     bind!(on_previous_track, |ui, state| {
@@ -489,10 +499,8 @@ pub(super) fn bind_nav(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
         }
     });
     bind!(on_seek_to, |_ui, state, millis| {
-        state
-            .borrow()
-            .audio
-            .set_current_time((millis as f64 / 1000.).max(0.));
+        let mut a = state.borrow_mut();
+        seek_to(&mut a, millis as f64 / 1000.);
     });
     bind!(on_volume_changed, |_ui, state, value| {
         let mut a = state.borrow_mut();
@@ -510,6 +518,11 @@ pub(super) fn bind_nav(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
             a.store.settings.language.clone(),
         );
         crate::preferences::capture(&ui, &mut a.store.settings);
+        // PC parity: rate/volume preference changes apply to the live element
+        // immediately, not only on the next track start.
+        a.audio
+            .set_volume(a.store.settings.volume.clamp(0., 1.) as f64);
+        a.audio.set_playback_rate(clamp_rate(a.store.settings.rate));
         if layers
             != (
                 a.store.settings.lyrics_romanization,

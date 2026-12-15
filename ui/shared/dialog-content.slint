@@ -1,0 +1,274 @@
+import { ComboBox } from "choices.slint";
+import { I18n } from "i18n.slint";
+import { Tokens } from "tokens.slint";
+import { Action, PlaylistChoice, SwitchRow } from "controls.slint";
+import { TrackActions } from "menus.slint";
+import { HomePreview } from "../views/home-preview.slint";
+import { LineEdit, ListView, TextEdit } from "std-widgets.slint";
+
+export struct TrackRow {
+    title: string, artist: string, album: string, duration: string, path: string, art: image, liked: bool,
+    downloaded: bool, downloading: bool, download-progress: int, selected: bool, missing: bool
+}
+export struct PlaylistRow {
+    id: string, name: string, detail: string, art: image
+}
+
+export component DialogContent inherits VerticalLayout {
+    in-out property <string> dialog;
+    in property <bool> has-save;
+    in property <bool> has-confirm;
+    in property <bool> mobile;
+    in property <bool> account-signed-in;
+    in property <string> account-email;
+    in-out property <string> settings-section;
+    in-out property <bool> music-auto-sync;
+    in-out property <bool> account-auto-sync;
+    in property <bool> music-supported;
+    in property <bool> music-busy;
+    in property <string> music-status;
+    in-out property <string> music-link;
+    in-out property <int> connection-provider;
+    in property <string> youtube-account;
+    in-out property <string> new-name;
+    in-out property <string> lyrics-paste;
+    in-out property <string> match-title;
+    in-out property <string> match-artist;
+    in-out property <string> match-album;
+    in-out property <string> source-kind;
+    in-out property <bool> adding-to-new-playlist;
+    in-out property <bool> bulk-adding-to-new-playlist;
+    in property <[TrackRow]> tracks;
+    in property <[TrackRow]> queue-tracks;
+    in property <int> queue-current-index;
+    in property <int> library-action-index;
+    in property <bool> library-action-missing;
+    in property <bool> library-action-reorderable;
+    in property <string> track-action-route;
+    in property <bool> track-action-from-queue;
+    in property <string> current-title;
+    in property <int> library-selected-count;
+    in property <[PlaylistRow]> playlist-destinations;
+    in property <int> home-layout;
+    in-out property <bool> home-rotate;
+
+    callback save-dialog();
+    callback close-dialog();
+    callback set-dialog(string);
+    callback cancel-lyric-appearance();
+    callback back-pressed() -> bool;
+    callback navigate-settings();
+    callback open-account-settings();
+    callback home-choose(int);
+    callback music-command(string);
+    callback account-command(string);
+    callback add-path(string, string);
+    callback create-playlist(string);
+    callback rename-playlist(string);
+    callback import-lyrics(string);
+    callback apply-tags(string, string, string);
+    callback move-list-item(int, int);
+    callback move-queue-item(int, int);
+    callback remove-queue-item(int);
+    callback remove-from-playlist(int);
+    callback library-track-action(int, string);
+    callback library-bulk-action(string);
+    callback add-to-playlist(string);
+    callback add-selected-to-playlist(string);
+
+    private property <string> root-title: dialog == "connections" ? I18n.tr("Підключені акаунти") : dialog == "home-layout" ? I18n.tr("Макет головної") : dialog == "music-import" ? I18n.tr("Імпорт плейліста") : dialog == "lyric-style" ? I18n.tr("Вигляд слів") : dialog == "paste" ? I18n.tr("Вставити слова пісні") : dialog == "add" ? I18n.tr("Додати до плейлиста") : dialog == "bulk-add" ? I18n.tr("Додати вибране до плейлиста") : dialog == "rename-playlist" ? I18n.tr("Перейменувати плейлист") : dialog == "confirm-delete-playlist" ? I18n.tr("Видалити плейлист?") : dialog == "confirm-library-remove" ? I18n.tr("Прибрати з бібліотеки?") : dialog == "track-actions" ? I18n.tr("Дії з композицією") : dialog == "source" ? I18n.tr("Шлях до папки або файлу") : dialog == "match" ? I18n.tr("Перевірте збіг YouTube Music") : I18n.tr("Новий плейлист");
+
+    alignment: mobile ? (dialog == "paste" ? stretch : start) : (dialog == "home-layout" || dialog == "music-import" || dialog == "connections" || dialog == "create" || dialog == "source" || dialog == "rename-playlist" ? start : stretch);
+    padding-left: mobile ? 14px : 24px;
+    padding-right: mobile ? 14px : 24px;
+    padding-top: mobile ? 14px : 24px;
+    padding-bottom: mobile ? 6px : 12px;
+    spacing: mobile ? 10px : 16px;
+
+    Text {
+        text: root-title;
+        color: Tokens.ink-100;
+        font-size: mobile ? 1.1429rem : 1.4286rem;
+        wrap: word-wrap;
+        font-weight: 700;
+    }
+    if dialog == "home-layout": VerticalLayout {
+        spacing: 10px;
+        for row in [0,1,2]: HorizontalLayout {
+            spacing: 10px;
+            HomePreview { variant: row * 2; selected: home-layout == self.variant; clicked => {home-choose(self.variant);} }
+            HomePreview { variant: row * 2 + 1; selected: home-layout == self.variant; clicked => {home-choose(self.variant);} }
+        }
+        SwitchRow {text: I18n.tr("Новий макет при відкритті головної"); checked: home-rotate; toggled => {home-choose(-2);} }
+        Action {text: I18n.tr("Випадковий макет"); comfortable: true; clicked => {home-choose(-1);} }
+    }
+    if dialog == "music-import": VerticalLayout {
+        alignment: start;
+        spacing: 14px;
+        Text {text: I18n.tr("Вставте публічне посилання на плейліст YouTube Music або Spotify. Вхід не потрібен."); color: Tokens.ink-200; wrap: word-wrap;}
+        LineEdit {text <=> music-link; placeholder-text: I18n.tr("Посилання YouTube Music або Spotify"); enabled: !music-busy; accepted => {music-command("import");}}
+        Text {text: I18n.tr("Spotify композиції буде зіставлено з YouTube Music. Приватні плейлісти імпортувати не можна."); color: Tokens.ink-300; wrap: word-wrap; font-size: 0.8571rem;}
+        Action {text: I18n.tr("Імпортувати"); primary: true; comfortable: true; enabled: !music-busy && music-link != ""; clicked => {music-command("import");}}
+        if music-busy: Action {text: I18n.tr("Скасувати імпорт"); comfortable: true; clicked => {music-command("cancel");}}
+        if music-status != "": Text {text: I18n.tr(music-status); color: Tokens.ink-200; wrap: word-wrap; font-size: 0.9286rem;}
+        Action {text: I18n.tr("Підключені акаунти"); comfortable: true; clicked => {dialog = "connections";}}
+    }
+    if dialog == "connections": VerticalLayout {
+        alignment: start;
+        spacing: 12px;
+        Text {text: I18n.tr("Підключіть акаунт Vey для синхронізації бібліотеки або YouTube Music для імпорту приватних плейлістів."); color: Tokens.ink-200; wrap: word-wrap;}
+        ComboBox {model: ["Vey", "YouTube Music"]; current-index <=> connection-provider; enabled: !music-busy; selected(value) => {music-command("select");}}
+        Text {text: "Vey · " + (account-signed-in ? account-email : I18n.tr("Не підключено")) + "\nYouTube Music · " + (youtube-account == "" ? I18n.tr("Не підключено") : youtube-account); color: Tokens.ink-100; wrap: word-wrap;}
+        if connection-provider == 0: VerticalLayout {
+            alignment: start;
+            spacing: 12px;
+            Text {text: I18n.tr("Vey зберігає вашу бібліотеку, улюблене та плейлісти між пристроями."); color: Tokens.ink-200; wrap: word-wrap;}
+            Action {text: account-signed-in ? I18n.tr("Керувати акаунтом Vey") : I18n.tr("Підключити Vey"); primary: true; comfortable: true; clicked => {dialog = ""; navigate-settings(); settings-section = "account";}}
+            if account-signed-in: SwitchRow {text: I18n.tr("Автоматична синхронізація"); checked: account-auto-sync; toggled => {account-auto-sync = !account-auto-sync;}}
+        }
+        if connection-provider != 0: VerticalLayout {
+            alignment: start;
+            spacing: 12px;
+            if !music-supported: Text {text: I18n.tr("Підключення приватної бібліотеки YouTube Music доступне в настільній Vey. Публічні плейлісти імпортуються без входу."); color: Tokens.ink-200; wrap: word-wrap;}
+            if music-supported: VerticalLayout {
+                spacing: 12px;
+                Text {text: I18n.tr("Підключення приватних плейлістів використовує окремий профіль Vey."); color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap;}
+                HorizontalLayout {
+                    Action {text: I18n.tr("Підключити"); primary: true; comfortable: true; enabled: !music-busy; clicked => {music-command("connect");}}
+                    Action {text: I18n.tr("Відключити"); comfortable: true; enabled: !music-busy; clicked => {music-command("disconnect");}}
+                }
+                Action {text: I18n.tr("Синхронізувати"); comfortable: true; enabled: !music-busy; clicked => {music-command("sync");}}
+                SwitchRow {text: I18n.tr("Оновлювати кожні 15 хвилин"); checked: music-auto-sync; toggled => {music-auto-sync = !music-auto-sync; music-command("auto");}}
+                if music-busy: Action {text: I18n.tr("Скасувати"); comfortable: true; clicked => {music-command("cancel");}}
+            }
+        }
+        if music-status != "" && connection-provider != 0: Text {text: I18n.tr(music-status); color: Tokens.ink-200; wrap: word-wrap; font-size: 0.9286rem;}
+        Action {text: I18n.tr("Імпорт плейліста"); comfortable: true; clicked => {dialog = "music-import";}}
+    }
+    if dialog == "create" || dialog == "source" || dialog == "rename-playlist": LineEdit {
+        text <=> new-name;
+        placeholder-text: dialog == "source" ? I18n.tr("Вкажіть повний шлях") : I18n.tr("Назва плейлиста");
+        accepted => {
+            if dialog == "source" { add-path(source-kind, new-name); }
+            else if dialog == "rename-playlist" { rename-playlist(new-name); }
+            else { create-playlist(new-name); }
+            new-name = "";
+            dialog = "";
+        }
+    }
+    if dialog == "paste": Rectangle {
+        vertical-stretch: 1;
+        min-height: mobile ? 80px : 200px;
+        background: Tokens.neutral-150;
+        border-radius: mobile ? min(14px, min(self.width, self.height) / 2) : 12px;
+        TextEdit {
+            x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px;
+            text <=> lyrics-paste;
+            font-size: 1rem;
+        }
+    }
+    if dialog == "match": VerticalLayout {
+        spacing: 12px;
+        LineEdit { text <=> match-title; placeholder-text: I18n.tr("Назва"); }
+        LineEdit { text <=> match-artist; placeholder-text: I18n.tr("Виконавець"); }
+        LineEdit { text <=> match-album; placeholder-text: I18n.tr("Альбом"); }
+        Text { text: I18n.tr("Перед зміною буде створено резервну копію тегів"); color: Tokens.ink-300; wrap: word-wrap; }
+    }
+    if dialog == "add": Text {
+        text: track-action-from-queue
+            ? (library-action-index >= 0 && library-action-index < queue-tracks.length ? queue-tracks[library-action-index].title : current-title)
+            : (library-action-index >= 0 && library-action-index < tracks.length ? tracks[library-action-index].title : current-title);
+        color: Tokens.ink-300; font-size: 0.9286rem; overflow: elide;
+    }
+    if dialog == "track-actions": TrackActions {
+        missing: library-action-missing;
+        origin: track-action-route;
+        can-move-up: library-action-reorderable && library-action-index > 0;
+        can-move-down: library-action-reorderable && library-action-index + 1 < (track-action-from-queue ? queue-tracks.length : tracks.length);
+        can-remove: track-action-route != "queue" || library-action-index != queue-current-index;
+        action(kind) => {
+            if dialog != "track-actions" { return; }
+            if kind == "playlist" { dialog = "add"; return; }
+            if kind == "up" || kind == "down" {
+                let delta = kind == "up" ? -1 : 1;
+                if track-action-from-queue { move-queue-item(library-action-index, delta); }
+                else { move-list-item(library-action-index, delta); }
+            } else if kind == "remove" && track-action-route == "queue" {
+                remove-queue-item(library-action-index);
+            } else if kind == "remove" && track-action-route == "playlist" {
+                remove-from-playlist(library-action-index);
+            } else {
+                library-track-action(library-action-index, kind);
+                if kind == "remove" { return; }
+            }
+            dialog = "";
+        }
+    }
+    if dialog == "bulk-add": Text { text: I18n.np(library-selected-count, "вибрана композиція", "вибрані композиції", "вибраних композицій"); color: Tokens.ink-300; font-size: 0.9286rem; overflow: elide; }
+    if dialog == "confirm-delete-playlist": Text { text: I18n.tr("Плейлист буде видалено з Vey. Файли композицій не зміняться."); color: Tokens.ink-200; wrap: word-wrap; vertical-stretch: 1; }
+    if dialog == "confirm-library-remove": Text { text: I18n.np(library-selected-count, "композиція буде прихована", "композиції будуть приховані", "композицій будуть приховано") + " " + I18n.tr("в Vey. Оригінальні файли залишаться на пристрої; їх можна повернути через фільтр «Приховані»."); color: Tokens.ink-200; wrap: word-wrap; vertical-stretch: 1; }
+    if dialog == "add" && playlist-destinations.length == 0: Text {
+        text: I18n.tr("У вас ще немає плейлистів"); color: Tokens.ink-200; wrap: word-wrap; vertical-stretch: 1;
+    }
+    if dialog == "add" && playlist-destinations.length > 0: ListView {
+        min-height: mobile ? 116px : 72px; vertical-stretch: 1;
+        for p in playlist-destinations: Rectangle {
+            height: mobile ? 58px : 72px;
+            PlaylistChoice {
+                x: 0px; width: mobile ? max(0px, parent.width - 10px) : parent.width; height: mobile ? 52px : 64px;
+                name: p.name; detail: p.detail;
+                clicked => { add-to-playlist(p.id); dialog = ""; }
+            }
+        }
+    }
+    if dialog == "bulk-add" && playlist-destinations.length == 0: Text { text: I18n.tr("Створіть перший плейлист, щоб додати до нього вибрані композиції."); color: Tokens.ink-200; wrap: word-wrap; vertical-stretch: 1; }
+    if dialog == "bulk-add" && playlist-destinations.length > 0: ListView {
+        min-height: mobile ? 116px : 72px; vertical-stretch: 1;
+        for p in playlist-destinations: Rectangle {
+            height: mobile ? 58px : 72px;
+            PlaylistChoice { x: 0px; width: mobile ? max(0px, parent.width - 10px) : parent.width; height: mobile ? 52px : 64px; name: p.name; detail: p.detail; clicked => { add-selected-to-playlist(p.id); } }
+        }
+    }
+    if dialog == "add": Action {
+        text: I18n.tr("Створити плейлист"); icon: @image-url("../../assets/icons/Plus.svg"); comfortable: true; wide: true; leading: true; outlined: true;
+        clicked => { adding-to-new-playlist = true; new-name = ""; dialog = "create"; }
+    }
+    if dialog == "bulk-add": Action {
+        text: I18n.tr("Створити плейлист"); icon: @image-url("../../assets/icons/Plus.svg"); comfortable: true; wide: true; leading: true; outlined: true;
+        clicked => { bulk-adding-to-new-playlist = true; adding-to-new-playlist = false; new-name = ""; dialog = "create"; }
+    }
+}
+
+export component DialogFooter inherits HorizontalLayout {
+    in property <string> dialog;
+    in property <bool> mobile;
+    in property <bool> has-save;
+    callback close-dialog();
+    callback save-dialog();
+    callback delete-playlist();
+    callback library-bulk-action(string);
+
+    padding-left: mobile ? 12px : 24px;
+    padding-right: mobile ? 12px : 24px;
+    padding-top: mobile ? 10px : 12px;
+    padding-bottom: mobile ? 10px : 16px;
+    spacing: mobile ? 8px : 10px;
+    if !mobile: Rectangle { horizontal-stretch: 1; }
+    Action {
+        comfortable: !mobile; wide: mobile;
+        text: dialog == "home-layout" || dialog == "music-import" || dialog == "connections" ? I18n.tr("Закрити") : I18n.tr("Скасувати");
+        outlined: true;
+        clicked => { close-dialog(); }
+    }
+    Action {
+        visible: dialog == "confirm-delete-playlist";
+        text: I18n.tr("Видалити"); comfortable: !mobile; wide: mobile; primary: true;
+        clicked => { delete-playlist(); }
+    }
+    if dialog == "confirm-library-remove": Action { text: I18n.tr("Прибрати"); comfortable: !mobile; wide: mobile; primary: true; clicked => { library-bulk-action("confirm-remove"); close-dialog(); } }
+    if has-save: Action {
+        text: I18n.tr("Зберегти");
+        comfortable: !mobile; wide: mobile; primary: true;
+        clicked => { save-dialog(); }
+    }
+}

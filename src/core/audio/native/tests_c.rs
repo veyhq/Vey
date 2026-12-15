@@ -853,3 +853,91 @@ async fn live_find_clip_for_single_track() {
         }
     }
 }
+
+#[tokio::test]
+#[ignore = "live SABR clip fallback; run manually"]
+async fn live_video_url_falls_back_to_sabr_mp4() {
+    // Wonderwall only resolves through WEB_REMIX's ciphered URLs, which
+    // reject plain GETs; ytm_video_url must fall back to a locally
+    // downloaded SABR MP4 that ffmpeg can decode.
+    let video = ytm_video_url("6hzrDeceEKc".to_string())
+        .await
+        .expect("video resolve should not error")
+        .expect("SABR fallback should yield a clip source");
+    assert_eq!(video.mime_type, "video/mp4");
+    assert!(!video.has_audio);
+    let path = std::path::Path::new(&video.url);
+    assert!(
+        path.is_file(),
+        "fallback source should be a local file: {}",
+        video.url
+    );
+    // Streaming resolve returns after the first chunks; the background
+    // download finishes the file and writes the `.done` size marker.
+    let done_path = std::path::PathBuf::from(format!("{}.done", video.url));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !done_path.is_file() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "streamed clip never completed"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    assert!(std::fs::metadata(path).unwrap().len() > 1024 * 1024);
+    assert_eq!(
+        std::fs::metadata(path).unwrap().len(),
+        std::fs::read_to_string(&done_path)
+            .unwrap()
+            .trim()
+            .parse::<u64>()
+            .unwrap()
+    );
+    let decoded = std::process::Command::new("ffmpeg")
+        .args([
+            "-v",
+            "error",
+            "-nostdin",
+            "-ss",
+            "5",
+            "-i",
+            path.to_str().unwrap(),
+            "-an",
+            "-frames:v",
+            "1",
+            "-f",
+            "null",
+            "-",
+        ])
+        .output()
+        .expect("ffmpeg available");
+    assert!(
+        decoded.status.success(),
+        "ffmpeg decode of SABR clip failed: {}",
+        String::from_utf8_lossy(&decoded.stderr)
+    );
+    // Second resolve reuses the cached file.
+    let again = ytm_video_url("6hzrDeceEKc".to_string())
+        .await
+        .expect("second resolve should not error")
+        .expect("cached clip should resolve");
+    assert_eq!(again.url, video.url);
+    // Manual quality cap resolves to its own quality-keyed cache file.
+    let manual = ytm_video_url_q("6hzrDeceEKc".to_string(), Some(240))
+        .await
+        .expect("manual resolve should not error")
+        .expect("manual 240p clip should resolve");
+    assert!(
+        manual.url.ends_with("-240.mp4"),
+        "manual cap should use the 240 cache file: {}",
+        manual.url
+    );
+    let manual_done = std::path::PathBuf::from(format!("{}.done", manual.url));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !manual_done.is_file() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "manual-quality clip never completed"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}

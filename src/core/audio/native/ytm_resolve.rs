@@ -554,15 +554,31 @@ pub(super) struct YtApiAuth {
     pub(super) api_key: String,
 }
 
-pub(super) static YT_AUTH: std::sync::OnceLock<YtApiAuth> = std::sync::OnceLock::new();
+pub(super) static YT_AUTH: std::sync::Mutex<Option<YtApiAuth>> = std::sync::Mutex::new(None);
 
 /// Homepage context scraped once per process: visitorData + the page's own
 /// INNERTUBE_API_KEY. Hardcoded keys rot (404s) — the live page always knows
-/// the current one.
+/// the current one. A failed scrape must not poison the whole process: the
+/// cache is replaceable, and callers that got no usable response can force
+/// one fresh fetch via `youtube_auth_fresh`.
 pub(super) async fn youtube_auth(client: &reqwest::Client) -> YtApiAuth {
-    if let Some(cached) = YT_AUTH.get() {
-        return cached.clone();
+    if let Ok(guard) = YT_AUTH.lock() {
+        if let Some(cached) = guard.as_ref() {
+            return cached.clone();
+        }
     }
+    youtube_auth_fresh(client).await
+}
+
+/// Drop the cached homepage context (next resolve re-scrapes it).
+pub(super) fn invalidate_youtube_auth() {
+    if let Ok(mut guard) = YT_AUTH.lock() {
+        *guard = None;
+    }
+}
+
+/// Re-scrape the homepage context and replace the cached auth.
+pub(super) async fn youtube_auth_fresh(client: &reqwest::Client) -> YtApiAuth {
     let (visitor, api_key) = fetch_homepage_context(client).await;
     let from_homepage = api_key.is_some();
     let auth = YtApiAuth {
@@ -574,7 +590,9 @@ pub(super) async fn youtube_auth(client: &reqwest::Client) -> YtApiAuth {
         if from_homepage { "homepage" } else { "default" },
         if visitor.is_some() { "ok" } else { "missing" }
     );
-    let _ = YT_AUTH.set(auth.clone());
+    if let Ok(mut guard) = YT_AUTH.lock() {
+        *guard = Some(auth.clone());
+    }
     auth
 }
 

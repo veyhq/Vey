@@ -2,6 +2,38 @@ use super::*;
 #[wasm_bindgen(start)]
 pub fn run() -> Result<(), JsValue> {
     console_error_panic_hook::set_once();
+    // Pin the software renderer on web. With backend-default + winit on
+    // wasm32, Slint tries femtovg/WebGL first; anywhere WebGL context
+    // creation fails (blocked GPU, enterprise policy, some VMs) the window
+    // comes up black with no error — the reported "just black screen".
+    // The software renderer draws into the same canvas via 2D and always
+    // works; the player shell is light enough that this costs nothing
+    // visible.
+    //
+    // Do NOT "simplify" this back to std::env::set_var("SLINT_BACKEND", ..):
+    // on wasm32-unknown-unknown std env mutation always panics ("cannot set
+    // env vars on this platform"), which killed run() before MainWindow::new
+    // and blanked the page. BackendSelector::select() is the supported
+    // replacement: it installs the winit backend with the software renderer
+    // before any component exists, and it fills any still-unset field from
+    // SLINT_BACKEND when readable (on wasm the read is Err/None, so the
+    // programmatic pin stands; explicit .backend_name()/.renderer_name()
+    // would win over env anyway). The earlier UA gate (skip the pin on
+    // browsers whose UA lookup fails) is dropped: pinning software
+    // unconditionally is safe everywhere WebGL-less rendering matters.
+    //
+    // Fallback policy: if select() fails (e.g. a future build without the
+    // software renderer feature), continue with the default backend rather
+    // than aborting startup — a possibly-black GPU path beats no player.
+    if let Err(e) = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .select()
+    {
+        web_sys::console::warn_1(
+            &format!("renderer pin failed, using default backend: {e}").into(),
+        );
+    }
     let w = MainWindow::new().map_err(|e| JsValue::from_str(&e.to_string()))?;
     w.set_app_version(env!("CARGO_PKG_VERSION").into());
     crate::i18n::install(&w);
@@ -40,6 +72,19 @@ pub fn run() -> Result<(), JsValue> {
     strip_session_urls(&mut store);
     let saved_recommendations = store.recommendations.tracks.clone();
     let saved_library = store.library_tracks();
+    // PC-parity audio element setup: attach to the document (detached
+    // elements are the fragile configuration on Safari/iOS), preload eagerly,
+    // and initialize engine volume/rate from settings up front instead of
+    // only on the first track start.
+    let audio_element = web_sys::HtmlAudioElement::new()?;
+    audio_element.set_preload("auto");
+    if let Some(document) = web_sys::window().and_then(|win| win.document()) {
+        if let Some(body) = document.body() {
+            let _ = body.append_child(&audio_element);
+        }
+    }
+    audio_element.set_volume(store.settings.volume.clamp(0., 1.) as f64);
+    audio_element.set_playback_rate(clamp_rate(store.settings.rate));
     let a = Rc::new(RefCell::new(WebApp {
         library: saved_library,
         store,
@@ -53,7 +98,7 @@ pub fn run() -> Result<(), JsValue> {
         download_callbacks: HashMap::new(),
         current: None,
         playlist: String::new(),
-        audio: web_sys::HtmlAudioElement::new()?,
+        audio: audio_element,
         alternatives: vec![],
         enrichment_attempts: RefCell::default(),
         kugou_supplement_attempts: HashSet::new(),
@@ -74,9 +119,17 @@ pub fn run() -> Result<(), JsValue> {
         playback_generation: 0,
         playback_recorded: false,
         ended: false,
+        pending_play: false,
+        pending_seek: None,
+        playback_retries: 0,
         save_due: Cell::new(None),
         media_handler: None,
     }));
+    w.set_theme_file_supported(true);
+    // The web player has no CDP/browser-cookie YTM login; the UI copy for
+    // music connections is intentionally unavailable here (use public
+    // playlist link import instead).
+    w.set_music_supported(false);
     a.borrow_mut().self_ref = Rc::downgrade(&a);
     let media_state = Rc::downgrade(&a);
     let media_window = w.as_weak();
@@ -89,8 +142,13 @@ pub fn run() -> Result<(), JsValue> {
                 "play" => {
                     if state.borrow().current.is_none() {
                         ui.invoke_select_track(0);
-                    } else {
-                        let _ = state.borrow().audio.play();
+                    } else if state.borrow().audio.paused() {
+                        // MediaSession handlers run with transient activation:
+                        // play_and_watch clears pending_play on success and
+                        // re-arms it on a fresh policy rejection.
+                        state.borrow_mut().pending_play = false;
+                        let generation = state.borrow().playback_generation;
+                        play_and_watch(&ui, &state, generation);
                     }
                 }
                 "pause" => {
@@ -115,18 +173,19 @@ pub fn run() -> Result<(), JsValue> {
                         start(&ui, &state, track);
                     }
                 }
-                "seekto" => state.borrow().audio.set_current_time(value.max(0.)),
+                "seekto" => {
+                    let mut state = state.borrow_mut();
+                    seek_to(&mut state, value);
+                }
                 "seekbackward" | "seekforward" => {
-                    let audio = state.borrow().audio.clone();
-                    audio.set_current_time(
-                        (audio.current_time()
-                            + if action == "seekforward" {
-                                value.max(10.)
-                            } else {
-                                -value.max(10.)
-                            })
-                        .max(0.),
-                    );
+                    let mut state = state.borrow_mut();
+                    let delta = if action == "seekforward" {
+                        value.max(10.)
+                    } else {
+                        -value.max(10.)
+                    };
+                    let target = state.audio.current_time() + delta;
+                    seek_to(&mut state, target);
                 }
                 _ => {}
             }
@@ -148,6 +207,7 @@ pub fn run() -> Result<(), JsValue> {
         w.set_color_mode(a.store.settings.color_mode.as_str().into());
         w.set_color_hue(a.store.settings.color_hue as f32);
         w.set_art_mode(a.store.settings.art_mode.clone().into());
+        w.set_video_quality(a.store.settings.video_quality.clone().into());
         w.set_rate(a.store.settings.rate);
         w.set_lyrics_provider(a.store.settings.lyrics_provider.clone().into());
         w.set_lyrics_stage(a.store.settings.lyrics_stage);
@@ -222,7 +282,12 @@ pub fn run() -> Result<(), JsValue> {
                 ui.set_lyrics_reduced_motion(state.store.settings.lyrics_reduced_motion);
                 ui.set_lyrics_passive_scroll(state.store.settings.lyrics_passive_scroll);
                 ui.invoke_artwork_theme();
-                state.audio.set_volume(state.store.settings.volume as f64);
+                state
+                    .audio
+                    .set_volume(state.store.settings.volume.clamp(0., 1.) as f64);
+                state
+                    .audio
+                    .set_playback_rate(clamp_rate(state.store.settings.rate));
                 refresh(&ui, &mut state);
                 save(&state);
             }
@@ -348,7 +413,16 @@ pub fn run() -> Result<(), JsValue> {
                     }
                 }
 
-                let mut a = shared.borrow_mut();
+                // `a` is an Option so the fatal-error recovery below can drop
+                // it before calling start/play_and_watch (which re-borrow);
+                // the rest of the tick then re-acquires through `shared`.
+                let mut a_opt = Some(shared.borrow_mut());
+                let mut a = a_opt.as_mut().unwrap();
+                // A fresh non-fatal state for the current track re-arms the
+                // one-shot error recovery for the next failure.
+                if a.audio.error().is_none() && a.playback_retries > 0 && !a.pending_play {
+                    a.playback_retries = 0;
+                }
                 if a.save_due
                     .get()
                     .is_some_and(|due| web_time::Instant::now() >= due)
@@ -366,6 +440,73 @@ pub fn run() -> Result<(), JsValue> {
                         w.set_status(status.as_str().into());
                     }
                     last_audio_error = audio_error;
+                }
+                // PC-parity stream recovery: a fatal error on the *current*
+                // generation (expired googlevideo URL, transient 403/404)
+                // re-resolves the track once (fresh /api/audio fetch) keeping
+                // the position; a second failure records a skip and advances
+                // the queue exactly like track end, instead of stranding a
+                // dead track forever.
+                // The recovery branches below end this tick early (they call
+                // start/play_and_watch, which re-borrow the state), so the
+                // guard drops at the block end in every path; the remaining
+                // poll work runs only on the non-recovery path.
+                let mut recovered = false;
+                #[allow(clippy::needless_borrows_for_generic_args)]
+                if a.audio.error().is_some() && a.current.is_some() && !a.ended {
+                    let track = a.current.clone().unwrap();
+                    let position = a.audio.current_time();
+                    if a.playback_retries == 0 {
+                        a.playback_retries = 1;
+                        let src = match track.video_id.as_deref().filter(|id| !id.trim().is_empty())
+                        {
+                            Some(id) => audio_url(id),
+                            None => {
+                                let local = file_url(&track.path);
+                                if local.is_empty() {
+                                    track.path.clone()
+                                } else {
+                                    local
+                                }
+                            }
+                        };
+                        if !src.trim().is_empty() {
+                            a.audio.set_src(&src);
+                            a.audio.load();
+                            if position.is_finite() && position > 0. {
+                                a.pending_seek = Some(position);
+                            }
+                            let generation = a.playback_generation;
+                            recovered = true;
+                            a_opt.take();
+                            play_and_watch(&w, &shared, generation);
+                        }
+                    } else if a.playback_retries == 1 {
+                        a.playback_retries = 2;
+                        let duration = a.audio.duration();
+                        a.store.record_skip_if_early(&track, position, duration);
+                        save(&a);
+                        let next = a.queue.advance(false, true);
+                        recovered = true;
+                        a_opt.take();
+                        if let Some(t) = next {
+                            start(&w, &shared, t);
+                        }
+                    }
+                }
+                if recovered {
+                    // Recovery handed off to start/play_and_watch, which own
+                    // this tick's state changes; the next 100ms tick resumes
+                    // the regular poll.
+                    return;
+                }
+                // Re-bind the guard for the rest of the tick (recovery paths
+                // took it via a_opt.take() and returned above).
+                let mut a = a_opt.as_mut().unwrap();
+                // Deferred seek lands once metadata is available.
+                if a.pending_seek.is_some() && a.audio.ready_state() >= 1 {
+                    let target = a.pending_seek.take().unwrap();
+                    seek_to(&mut a, target);
                 }
                 let pos = a.audio.current_time();
                 let duration = a.audio.duration();

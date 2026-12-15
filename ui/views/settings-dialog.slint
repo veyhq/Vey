@@ -1,0 +1,1323 @@
+import { Action, Artwork, CoverBadges, SettingsRow, SwitchRow, SectionLabel, TonalSlider, TouchStyle } from "../shared/controls.slint";
+import { ComboBox } from "../shared/choices.slint";
+import { Gloss } from "../shared/gloss.slint";
+import { I18n } from "../shared/i18n.slint";
+import { LibraryChoices } from "../shared/menus.slint";
+import { Motion } from "../shared/motion.slint";
+import { Tokens } from "../shared/tokens.slint";
+import { PlayerTheme } from "../theme/player-theme.slint";
+import { LyricsSettings } from "../lyrics/lyrics-settings.slint";
+import { LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+
+component PanelCard inherits Rectangle {
+    height: rows.preferred-height;
+    border-radius: 16px;
+    background: Tokens.neutral-100;
+    border-width: 1px;
+    border-color: Tokens.ink-100.with-alpha(0.06);
+    clip: true;
+
+    rows := VerticalLayout {
+        width: 100%;
+        @children
+    }
+}
+
+component PanelDivider inherits Rectangle {
+    height: 1px;
+    Rectangle {
+        x: 46px;
+        width: max(0px, parent.width - 58px);
+        height: 1px;
+        background: Tokens.ink-100.with-alpha(0.08);
+    }
+}
+
+component GroupHeading inherits Rectangle {
+    in property <string> text;
+    height: 24px;
+    Text {
+        x: 4px;
+        width: max(0px, parent.width - 8px);
+        height: 100%;
+        text: root.text;
+        color: Tokens.ink-300;
+        font-size: 0.8571rem;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+component TabChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> comfortable;
+    callback clicked();
+
+    height: root.comfortable ? 36px : 32px;
+    min-width: label-measure.preferred-width + 16px;
+    preferred-width: self.min-width;
+    border-radius: min(Tokens.radius-pill, self.height / 2);
+    border-width: focus.has-focus ? 2px : root.selected ? 1px : 0px;
+    border-color: focus.has-focus ? Tokens.focus-ring : root.selected ? Tokens.brand-500.with-alpha(0.45) : transparent;
+    background: root.selected ? Tokens.primary-container : (touch.pressed || touch.has-hover) ? Tokens.ink-100.with-alpha(0.07) : transparent;
+    animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    label-measure := Text {
+        visible: false;
+        text: root.text;
+        font-size: 0.8571rem;
+        font-weight: root.selected ? 700 : 500;
+    }
+    Text {
+        x: 6px; width: max(0px, parent.width - 12px); height: 100%;
+        text: root.text;
+        color: root.selected ? Tokens.brand-300 : Tokens.ink-200;
+        font-size: 0.8571rem;
+        font-weight: root.selected ? 700 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    focus := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+}
+
+component SegmentButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 32px;
+    horizontal-stretch: 1;
+    border-radius: min(Tokens.radius-pill, 10px);
+    background: root.selected ? Tokens.neutral-300 : (touch.pressed || touch.has-hover) ? Tokens.ink-100.with-alpha(0.06) : transparent;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Tokens.focus-ring;
+    animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    Text {
+        x: 6px; width: max(0px, parent.width - 12px); height: 100%;
+        text: root.text;
+        color: root.selected ? Tokens.ink-100 : Tokens.ink-200;
+        font-size: 0.8571rem;
+        font-weight: root.selected ? 700 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    focus := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+}
+
+component QuickTile inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <image> icon;
+    in property <bool> accent;
+    callback clicked();
+
+    height: 54px;
+    horizontal-stretch: 1;
+    border-radius: 14px;
+    background: touch.pressed ? Tokens.neutral-200 : touch.has-hover ? Tokens.neutral-150 : Tokens.neutral-100;
+    border-width: focus.has-focus ? 2px : 1px;
+    border-color: focus.has-focus ? Tokens.focus-ring : Tokens.ink-100.with-alpha(0.06);
+    animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 10px; spacing: 10px;
+        VerticalLayout {
+            alignment: center; width: 18px;
+            Image { source: root.icon; width: 18px; height: 18px; colorize: root.accent ? Tokens.brand-300 : Tokens.ink-200; }
+        }
+        VerticalLayout {
+            alignment: center; spacing: 1px; horizontal-stretch: 1; min-width: 0px;
+            Text { text: root.title; color: root.accent ? Tokens.brand-300 : Tokens.ink-100; font-size: 0.9286rem; font-weight: 600; overflow: elide; }
+            if root.detail != "": Text { text: root.detail; color: Tokens.ink-300; font-size: 0.7857rem; overflow: elide; }
+        }
+        VerticalLayout {
+            alignment: center; width: 14px;
+            Image { source: @image-url("../../assets/icons/ChevronRight.svg"); width: 14px; height: 14px; colorize: Tokens.ink-300; }
+        }
+    }
+    focus := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.title + (root.detail == "" ? "" : " · " + root.detail);
+    accessible-action-default => { root.clicked(); }
+}
+
+component CompactSliderRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value-text;
+    in property <float> minimum: 0;
+    in property <float> maximum: 1;
+    in-out property <float> value;
+    callback changed(float);
+
+    height: TouchStyle.mobile ? 44px : 38px;
+    padding-left: 12px; padding-right: 12px; spacing: 8px;
+    Text {
+        text: root.label; color: Tokens.ink-200; font-size: 0.8571rem;
+        width: 104px; vertical-alignment: center; overflow: elide;
+    }
+    TonalSlider {
+        height: parent.height; minimum: root.minimum; maximum: root.maximum;
+        value <=> root.value; label: root.label;
+        changed(v) => { root.changed(v); }
+    }
+    Text {
+        text: root.value-text; color: Tokens.ink-300; font-size: 0.7857rem; font-weight: 600;
+        width: 40px; horizontal-alignment: right; vertical-alignment: center;
+    }
+}
+
+component CornerChip inherits Rectangle {
+    in property <string> glyph;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+
+    width: 32px; height: 32px;
+    border-radius: 9px;
+    background: root.selected ? Tokens.primary-container : (touch.pressed || touch.has-hover) ? Tokens.neutral-200 : Tokens.neutral-150;
+    border-width: focus.has-focus ? 2px : root.selected ? 1px : 0px;
+    border-color: focus.has-focus ? Tokens.focus-ring : Tokens.brand-500.with-alpha(0.5);
+
+    Text {
+        width: 100%; height: 100%;
+        text: root.glyph;
+        color: root.selected ? Tokens.brand-300 : Tokens.ink-200;
+        font-size: 0.9286rem; font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    focus := FocusScope {
+        width: 100%; height: 100%;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+}
+
+export component SettingsWindow inherits Rectangle {
+    in property <bool> floating: true;
+    in property <bool> mobile: false;
+    in property <bool> android-platform: false;
+    in property <bool> compact-height: false;
+    in property <length> max-panel-width: 540px;
+    in property <length> max-panel-height: 600px;
+    in property <length> window-height: 900px;
+
+    in-out property <string> section;
+    in property <string> app-version;
+    in property <string> language-name;
+    in property <string> appearance-name;
+    in property <int> home-layout;
+
+    in-out property <float> volume: 1;
+    in-out property <string> color-mode: "static";
+    in-out property <float> color-hue: 210;
+    in-out property <bool> appearance-tuning;
+    in-out property <string> lyric-scroll-motion;
+    in-out property <string> page-motion;
+    in-out property <string> artwork-motion;
+    in-out property <bool> navigation-blur: true;
+    in property <image> current-art;
+    in-out property <float> kawarp-opacity: 0.28;
+    in-out property <float> kawarp-warp: 1;
+    in-out property <float> kawarp-blur: 15;
+    in-out property <float> kawarp-saturation: 1.5;
+    in-out property <float> kawarp-dithering: 0.02;
+    in-out property <bool> kawarp-dim: true;
+
+    in-out property <string> lyrics-provider: "auto";
+    in-out property <bool> lyrics-romanization: true;
+    in-out property <bool> lyrics-translation: true;
+    in-out property <string> lyrics-translation-language: "auto";
+    in-out property <float> lyrics-secondary-gap: 0.65;
+    in property <string> lyrics-enrichment-status;
+    in-out property <bool> lyrics-reduced-motion: false;
+    in-out property <bool> lyrics-stage: false;
+    in-out property <bool> lyrics-passive-scroll: false;
+
+    in property <[string]> sources;
+    in property <bool> library-scanning;
+    in property <string> library-source-status;
+    in property <int> library-total-count;
+    in-out property <int> library-sort-index;
+    in-out property <int> library-filter-index;
+
+    in-out property <string> account-api;
+    in-out property <string> account-email;
+    in-out property <string> account-password;
+    in-out property <string> account-name;
+    in-out property <string> account-nickname;
+    in-out property <string> account-bio;
+    in-out property <string> account-discord;
+    in-out property <string> account-created-at;
+    in-out property <image> account-avatar;
+    in-out property <string> account-current-password;
+    in-out property <string> account-new-password;
+    in-out property <string> account-status;
+    in-out property <string> account-verification-url;
+    in-out property <string> account-verification-page;
+    in-out property <string> account-user-code;
+    in-out property <image> account-qr;
+    in-out property <int> account-seconds-left;
+    in-out property <bool> account-signed-in;
+    in-out property <bool> account-manual;
+    in-out property <bool> account-premium;
+    in-out property <bool> account-busy;
+    in-out property <bool> account-auto-sync: true;
+    in-out property <bool> account-auto-upload;
+    in-out property <bool> account-share-history;
+    in-out property <[string]> account-local-files;
+    in-out property <[string]> account-cloud-files;
+    in-out property <int> account-local-index;
+    in-out property <int> account-cloud-index;
+
+    callback close();
+    callback open-subdialog(string);
+    callback volume-changed(float);
+    callback preferences-changed();
+    callback appearance-changed(string, float);
+    callback lyric-mode-changed(bool, bool, bool);
+    callback provider-changed(string);
+    callback account-command(string);
+    callback add-source(string);
+    callback remove-source(int);
+    callback scan();
+    callback sync-tags();
+    callback library-view-changed();
+    callback library-bulk-action(string);
+    callback open-login();
+    callback import-browser-cookies();
+    callback backup();
+    callback restore();
+    callback migrate();
+    callback clear-history();
+    callback restore-tags();
+
+    private property <float> previous-volume: 1;
+    private property <bool> sub-drill: root.section == "language" || root.section == "audio" || root.section == "about";
+    private property <bool> narrow-body: root.mobile || root.width < 480px;
+
+    pure function language-code(index: int) -> string {
+        return index == 1 ? "en" : index == 2 ? "cs" : index == 3 ? "pl" : index == 4 ? "de" : index == 5 ? "es" : index == 6 ? "fr" : index == 7 ? "ja" : "uk";
+    }
+    pure function section-title(id: string) -> string {
+        return id == "account" ? I18n.tr("Акаунт Vey")
+            : id == "language" ? I18n.tr("Мова інтерфейсу")
+            : id == "appearance" ? I18n.tr("Вигляд")
+            : id == "audio" ? I18n.tr("Відтворення")
+            : id == "lyrics" ? I18n.tr("Слова пісень")
+            : id == "library" ? I18n.tr("Бібліотека")
+            : id == "data" ? I18n.tr("Дані та вхід")
+            : id == "about" ? I18n.tr("Про застосунок")
+            : I18n.tr("Налаштування");
+    }
+
+    public function focus-panel() {
+        panel-focus.focus();
+    }
+
+    changed section => {
+        body-scroll.content-y = 0px;
+        root.appearance-tuning = false;
+    }
+
+    width: root.max-panel-width;
+    height: min(root.max-panel-height, chrome.preferred-height + body-content.preferred-height + 24px);
+    background: Tokens.neutral-50;
+    border-radius: root.mobile ? 20px : 22px;
+    border-width: 1px;
+    border-color: Tokens.ink-100.with-alpha(0.14);
+    clip: true;
+
+    TouchArea { }
+
+    panel-focus := FocusScope {
+        width: 100%; height: 100%;
+        init => { if root.floating { panel-focus.focus(); } }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if root.floating { root.close(); return accept; }
+                if root.section != "" { root.section = ""; return accept; }
+            }
+            if event.text == Key.Back {
+                if root.sub-drill { root.section = ""; return accept; }
+                if root.floating { root.close(); return accept; }
+            }
+            reject
+        }
+
+    chrome := VerticalLayout {
+        x: 0px; y: 0px; width: parent.width;
+        padding-top: 8px;
+
+        // Compact Title Bar
+        HorizontalLayout {
+            height: 42px;
+            padding-left: 14px; padding-right: 10px; spacing: 8px;
+            if root.sub-drill: Action {
+                icon: @image-url("../../assets/icons/ChevronLeft.svg");
+                label: I18n.tr("Назад до налаштувань");
+                comfortable: false;
+                clicked => { root.section = ""; }
+            }
+            if !root.sub-drill: VerticalLayout {
+                alignment: center; width: 20px;
+                Image { source: @image-url("../../assets/icons/Settings.svg"); width: 18px; height: 18px; colorize: Tokens.brand-300; }
+            }
+            Text {
+                text: root.sub-drill ? root.section-title(root.section) : I18n.tr("Налаштування");
+                color: Tokens.ink-100;
+                font-size: 1.2143rem;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                overflow: elide;
+            }
+            if !root.compact-height && root.section != "about": Rectangle {
+                width: ver-txt.preferred-width + 16px;
+                height: 26px;
+                y: 8px;
+                border-radius: 13px;
+                background: ver-touch.has-hover ? Tokens.neutral-200 : Tokens.neutral-150;
+                ver-txt := Text {
+                    width: 100%; height: 100%;
+                    text: "v" + root.app-version;
+                    color: Tokens.ink-300;
+                    font-size: 0.7857rem;
+                    font-weight: 600;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+                ver-touch := TouchArea { mouse-cursor: pointer; clicked => { root.section = "about"; } }
+                accessible-role: button;
+                accessible-label: I18n.tr("Про застосунок");
+                accessible-action-default => { root.section = "about"; }
+            }
+            if root.floating: Action {
+                icon: @image-url("../../assets/icons/X.svg");
+                label: I18n.tr("Закрити");
+                comfortable: root.mobile;
+                clicked => { root.close(); }
+            }
+        }
+
+        // Category Pill Strip
+        if !root.sub-drill: HorizontalLayout {
+            padding-left: 10px; padding-right: 10px; padding-top: 2px; padding-bottom: 6px;
+            spacing: 4px;
+            tab-scroll := ScrollView {
+                private property <string> current-tab: root.section;
+                changed current-tab => {
+                    if self.current-tab == "account" || self.current-tab == "data" {
+                        self.content-x = min(0px, self.visible-width - tabs-row.preferred-width);
+                    } else if self.current-tab == "" || self.current-tab == "appearance" {
+                        self.content-x = 0px;
+                    }
+                }
+                init => {
+                    if self.current-tab == "account" || self.current-tab == "data" {
+                        self.content-x = min(0px, self.visible-width - tabs-row.preferred-width);
+                    }
+                }
+                changed content-width => {
+                    if self.current-tab == "account" || self.current-tab == "data" {
+                        self.content-x = min(0px, self.visible-width - self.content-width);
+                    }
+                }
+                height: root.mobile ? 40px : 34px;
+                horizontal-stretch: 1;
+                content-height: self.height;
+                content-width: max(self.width, tabs-row.preferred-width);
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: always-off;
+                mouse-drag-pan-enabled: true;
+
+                tabs-row := HorizontalLayout {
+                    height: parent.height;
+                    padding-left: 2px; padding-right: 2px;
+                    spacing: 4px; alignment: start;
+                    for tab-id in ["", "appearance", "lyrics", "library", "account", "data"]: TabChip {
+                        text: tab-id == "" ? I18n.tr("Загальні")
+                            : tab-id == "appearance" ? I18n.tr("Вигляд")
+                            : tab-id == "lyrics" ? I18n.tr("Слова пісень")
+                            : tab-id == "library" ? I18n.tr("Бібліотека")
+                            : tab-id == "account" ? I18n.tr("Акаунт Vey")
+                            : I18n.tr("Дані та вхід");
+                        selected: root.section == tab-id;
+                        comfortable: root.mobile;
+                        clicked => { root.section = tab-id; }
+                    }
+                }
+            }
+            if root.narrow-body: Rectangle {
+                width: 32px; height: 32px;
+                y: root.mobile ? 4px : 1px;
+                Action {
+                    width: 32px; height: 32px;
+                    icon: @image-url("../../assets/icons/ChevronRight.svg");
+                    label: I18n.tr("Дані та вхід");
+                    comfortable: false;
+                    clicked => {
+                        root.section = root.section == "" ? "appearance"
+                            : root.section == "appearance" ? "lyrics"
+                            : root.section == "lyrics" ? "library"
+                            : root.section == "library" ? "account"
+                            : root.section == "account" ? "data"
+                            : "";
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Tokens.ink-100.with-alpha(0.08); }
+    }
+
+    body-scroll := ScrollView {
+        x: 0px;
+        y: chrome.preferred-height;
+        width: parent.width;
+        height: max(0px, root.height - chrome.preferred-height);
+        content-width: self.width;
+        content-height: max(self.height, body-content.preferred-height + 24px);
+        horizontal-scrollbar-policy: always-off;
+        mouse-drag-pan-enabled: root.mobile;
+
+        body-content := VerticalLayout {
+            x: 14px; y: 12px;
+            width: max(0px, root.width - 30px);
+            spacing: 10px;
+
+            // ─── GENERAL / OVERVIEW TAB ───
+            if root.section == "": VerticalLayout {
+                spacing: 10px;
+
+                PanelCard {
+                    HorizontalLayout {
+                        height: root.mobile ? 48px : 46px;
+                        padding-left: 8px; padding-right: 14px; spacing: 8px;
+                        Action {
+                            icon: @image-url("../../assets/icons/Volume2.svg");
+                            label: I18n.tr("Гучність");
+                            comfortable: root.mobile;
+                            clicked => {
+                                if root.volume > 0 { root.previous-volume = root.volume; root.volume = 0; }
+                                else { root.volume = root.previous-volume > 0 ? root.previous-volume : 1; }
+                                root.volume-changed(root.volume);
+                            }
+                        }
+                        Text {
+                            text: I18n.tr("Гучність");
+                            color: Tokens.ink-100; font-size: 1rem; font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                        TonalSlider {
+                            height: parent.height;
+                            value <=> root.volume; label: I18n.tr("Гучність");
+                            changed(v) => { if v > 0 { root.previous-volume = v; } root.volume-changed(v); }
+                        }
+                        Text {
+                            text: round(root.volume * 100) + "%";
+                            color: Tokens.ink-300; font-size: 0.8571rem; font-weight: 600;
+                            width: 36px; horizontal-alignment: right; vertical-alignment: center;
+                        }
+                    }
+                    PanelDivider { }
+                    SwitchRow {
+                        text: I18n.tr("Менше руху");
+                        icon: @image-url("../../assets/icons/MonitorPlay.svg");
+                        checked: root.lyrics-reduced-motion;
+                        toggled => {
+                            root.lyrics-reduced-motion = !root.lyrics-reduced-motion;
+                            root.lyric-mode-changed(root.lyrics-stage, root.lyrics-reduced-motion, root.lyrics-passive-scroll);
+                        }
+                    }
+                }
+
+                PanelCard {
+                    SettingsRow {
+                        text: I18n.tr("Вигляд слів");
+                        value: PlayerTheme.enabled ? root.appearance-name : "*.sun";
+                        icon: @image-url("../../assets/icons/Palette.svg");
+                        clicked => { root.open-subdialog("lyric-style"); }
+                    }
+                    PanelDivider { }
+                    HorizontalLayout {
+                        height: 46px;
+                        padding-left: 14px; padding-right: 10px; spacing: 10px;
+                        Text {
+                            text: I18n.tr("Кольори інтерфейсу");
+                            color: Tokens.ink-100; font-size: 1rem; font-weight: 500;
+                            vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide;
+                        }
+                        Rectangle {
+                            width: root.narrow-body ? 210px : 254px; height: 34px; y: 6px;
+                            border-radius: 11px; background: Tokens.neutral-150;
+                            HorizontalLayout {
+                                padding: 2px; spacing: 2px;
+                                for mode in ["dynamic", "static", "background"]: SegmentButton {
+                                    height: 30px;
+                                    text: mode == "dynamic" ? I18n.tr("Динамічні") : mode == "static" ? I18n.tr("Статичні") : I18n.tr("Лише фон");
+                                    selected: root.color-mode == mode;
+                                    clicked => { root.color-mode = mode; root.appearance-changed(root.color-mode, root.color-hue); }
+                                }
+                            }
+                        }
+                    }
+                    PanelDivider { }
+                    SettingsRow {
+                        text: I18n.tr("Макет головної");
+                        value: "#" + (root.home-layout + 1);
+                        icon: @image-url("../../assets/icons/House.svg");
+                        clicked => { root.open-subdialog("home-layout"); }
+                    }
+                    PanelDivider { }
+                    SettingsRow {
+                        text: I18n.tr("Мова інтерфейсу");
+                        value: root.language-name;
+                        icon: @image-url("../../assets/icons/Languages.svg");
+                        clicked => { root.section = "language"; }
+                    }
+                }
+
+                // Quick Section Jump Grid
+                if !root.narrow-body: VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        QuickTile {
+                            title: I18n.tr("Бібліотека");
+                            detail: I18n.np(root.sources.length, "джерело", "джерела", "джерел");
+                            icon: @image-url("../../assets/icons/Library.svg");
+                            clicked => { root.section = "library"; }
+                        }
+                        QuickTile {
+                            title: I18n.tr("Акаунт Vey");
+                            detail: root.account-signed-in ? root.account-email : I18n.tr("Не підключено");
+                            icon: @image-url("../../assets/icons/User.svg");
+                            accent: root.account-signed-in;
+                            clicked => { root.section = "account"; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        QuickTile {
+                            title: I18n.tr("Дані та вхід");
+                            detail: I18n.tr("Експорт") + " · " + I18n.tr("Імпорт");
+                            icon: @image-url("../../assets/icons/Cloud.svg");
+                            clicked => { root.section = "data"; }
+                        }
+                        QuickTile {
+                            title: I18n.tr("Про застосунок");
+                            detail: "Vey " + root.app-version;
+                            icon: @image-url("../../assets/icons/Info.svg");
+                            clicked => { root.section = "about"; }
+                        }
+                    }
+                }
+                if root.narrow-body: VerticalLayout {
+                    spacing: 8px;
+                    QuickTile {
+                        title: I18n.tr("Бібліотека");
+                        detail: I18n.np(root.sources.length, "джерело", "джерела", "джерел");
+                        icon: @image-url("../../assets/icons/Library.svg");
+                        clicked => { root.section = "library"; }
+                    }
+                    QuickTile {
+                        title: I18n.tr("Акаунт Vey");
+                        detail: root.account-signed-in ? root.account-email : I18n.tr("Не підключено");
+                        icon: @image-url("../../assets/icons/User.svg");
+                        accent: root.account-signed-in;
+                        clicked => { root.section = "account"; }
+                    }
+                    QuickTile {
+                        title: I18n.tr("Дані та вхід");
+                        detail: I18n.tr("Експорт") + " · " + I18n.tr("Імпорт");
+                        icon: @image-url("../../assets/icons/Cloud.svg");
+                        clicked => { root.section = "data"; }
+                    }
+                    QuickTile {
+                        title: I18n.tr("Про застосунок");
+                        detail: "Vey " + root.app-version;
+                        icon: @image-url("../../assets/icons/Info.svg");
+                        clicked => { root.section = "about"; }
+                    }
+                }
+            }
+
+            // ─── APPEARANCE TAB ───
+            if root.section == "appearance": VerticalLayout {
+                spacing: 10px;
+
+                PanelCard {
+                    SettingsRow {
+                        text: I18n.tr("Теми плеєра");
+                        detail: PlayerTheme.enabled ? I18n.tr("Кольори цієї теми застосовані до всіх сторінок.") : I18n.tr("Вимкнено");
+                        value: PlayerTheme.enabled ? root.appearance-name : "*.sun";
+                        icon: @image-url("../../assets/icons/Palette.svg");
+                        clicked => { root.open-subdialog("lyric-style"); }
+                    }
+                }
+
+                GroupHeading { text: I18n.tr("Кольори інтерфейсу"); }
+                PanelCard {
+                    VerticalLayout {
+                        padding: 10px; spacing: 8px;
+                        Rectangle {
+                            height: 36px; border-radius: 12px; background: Tokens.neutral-150;
+                            HorizontalLayout {
+                                padding: 2px; spacing: 2px;
+                                for mode in ["dynamic", "static", "background"]: SegmentButton {
+                                    text: mode == "dynamic" ? I18n.tr("Динамічні") : mode == "static" ? I18n.tr("Статичні") : I18n.tr("Лише фон");
+                                    selected: root.color-mode == mode;
+                                    clicked => { root.color-mode = mode; root.appearance-changed(root.color-mode, root.color-hue); }
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.color-mode == "dynamic" ? I18n.tr("Кольори плавно змінюються разом з обкладинкою.")
+                                : root.color-mode == "static" ? I18n.tr("Фіксований колір без рухомого фону.")
+                                : I18n.tr("Фон змінюється з обкладинкою, а колір кнопок і тексту залишається обраним.");
+                            color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap;
+                        }
+                        if root.color-mode != "dynamic" && !PlayerTheme.enabled: HorizontalLayout {
+                            spacing: 6px;
+                            for hue in [85, 30, 160, 210, 275, 340]: Rectangle {
+                                height: 40px; min-width: 40px; horizontal-stretch: 1; border-radius: 20px; background: transparent;
+                                swatch-focus := FocusScope {
+                                    width: 100%; height: 100%;
+                                    focus-on-click: false;
+                                    key-pressed(event) => {
+                                        if event.text == Key.Return || event.text == Key.Space {
+                                            root.color-hue = hue; root.appearance-changed(root.color-mode, hue);
+                                            return accept;
+                                        }
+                                        reject
+                                    }
+                                }
+                                Rectangle {
+                                    width: 24px; height: 24px; x: (parent.width - self.width) / 2; y: 8px; border-radius: 12px;
+                                    background: hue == 85 ? #bfdc96 : hue == 30 ? #dfbf9b : hue == 160 ? #9cdbc6 : hue == 210 ? #9dbfdf : hue == 275 ? #c39bdf : #df9bb2;
+                                    if root.color-hue == hue: Image { source: @image-url("../../assets/icons/Check.svg"); width: 14px; height: 14px; x: 5px; y: 5px; colorize: #101216; }
+                                }
+                                swatch-touch := TouchArea { mouse-cursor: pointer; clicked => { swatch-focus.focus(); root.color-hue = hue; root.appearance-changed(root.color-mode, hue); } }
+                                Gloss { x: 0px; y: 0px; width: 100%; height: 100%; border-radius: 20px; hovered: swatch-touch.has-hover; focused: swatch-focus.has-focus; pressed: swatch-touch.pressed; light-base: false; }
+                                accessible-role: button;
+                                accessible-label: hue == 85 ? I18n.tr("Лаймовий") : hue == 30 ? I18n.tr("Бурштиновий") : hue == 160 ? I18n.tr("М’ятний") : hue == 210 ? I18n.tr("Блакитний") : hue == 275 ? I18n.tr("Фіолетовий") : I18n.tr("Рожевий");
+                                accessible-action-default => { root.color-hue = hue; root.appearance-changed(root.color-mode, hue); }
+                            }
+                        }
+                    }
+                }
+
+                PanelCard {
+                    SettingsRow {
+                        text: I18n.tr("Додатково");
+                        detail: I18n.tr("Рух інтерфейсу") + " · " + I18n.tr("Фон обкладинки");
+                        icon: root.appearance-tuning ? @image-url("../../assets/icons/ChevronUp.svg") : @image-url("../../assets/icons/ChevronDown.svg");
+                        chevron: false;
+                        clicked => { root.appearance-tuning = !root.appearance-tuning; }
+                    }
+                    if root.appearance-tuning: VerticalLayout {
+                        spacing: 6px; padding-bottom: 10px;
+                        PanelDivider { }
+                        VerticalLayout {
+                            padding-left: 12px; padding-right: 12px; padding-top: 6px; spacing: 8px;
+                            Text { text: I18n.tr("Рух інтерфейсу"); color: Tokens.ink-300; font-size: 0.8571rem; font-weight: 600; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: I18n.tr("Прокрутка слів"); color: Tokens.ink-200; font-size: 0.9286rem; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                ComboBox {
+                                    width: root.narrow-body ? 160px : 196px; height: 40px; accessible-label: I18n.tr("Прокрутка слів");
+                                    model: [I18n.tr("Плавна"), I18n.tr("Рядок за рядком")];
+                                    current-index: root.lyric-scroll-motion == "step" ? 1 : 0;
+                                    selected => { root.lyric-scroll-motion = self.current-index == 1 ? "step" : "smooth"; root.preferences-changed(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: I18n.tr("Переходи між екранами"); color: Tokens.ink-200; font-size: 0.9286rem; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                ComboBox {
+                                    width: root.narrow-body ? 160px : 196px; height: 40px; accessible-label: I18n.tr("Переходи між екранами");
+                                    model: [I18n.tr("Ковзання"), I18n.tr("Згасання"), I18n.tr("Без анімації")];
+                                    current-index: root.page-motion == "fade" ? 1 : root.page-motion == "off" ? 2 : 0;
+                                    selected => { root.page-motion = self.current-index == 1 ? "fade" : self.current-index == 2 ? "off" : "slide"; root.preferences-changed(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: I18n.tr("Рух обкладинки й фону"); color: Tokens.ink-200; font-size: 0.9286rem; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                ComboBox {
+                                    width: root.narrow-body ? 160px : 196px; height: 40px; accessible-label: I18n.tr("Рух обкладинки й фону");
+                                    model: [I18n.tr("За замовчуванням"), I18n.tr("Статично"), I18n.tr("Легке наближення"), I18n.tr("Паралакс")];
+                                    current-index: root.artwork-motion == "static" ? 1 : root.artwork-motion == "zoom" ? 2 : root.artwork-motion == "parallax" ? 3 : 0;
+                                    selected => { root.artwork-motion = self.current-index == 1 ? "static" : self.current-index == 2 ? "zoom" : self.current-index == 3 ? "parallax" : "default"; root.preferences-changed(); }
+                                }
+                            }
+                        }
+                        if root.page-motion == "slide": SwitchRow {
+                            text: I18n.tr("Розмиття під час переходів");
+                            icon: @image-url("../../assets/icons/MonitorPlay.svg");
+                            checked: root.navigation-blur;
+                            toggled => { root.navigation-blur = !root.navigation-blur; root.preferences-changed(); }
+                        }
+                        PanelDivider { }
+                        HorizontalLayout {
+                            height: 44px; padding-left: 12px; padding-right: 12px; spacing: 10px;
+                            Artwork { art: root.current-art; downloaded: true; width: 34px; height: 34px; border-radius: 8px; y: 5px; }
+                            Text { text: I18n.tr("Позначка локального файлу"); color: Tokens.ink-200; font-size: 0.9286rem; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                        }
+                        SwitchRow {
+                            text: I18n.tr("Показувати позначку");
+                            icon: @image-url("../../assets/icons/LocalFile.svg");
+                            checked: CoverBadges.shown;
+                            toggled => { CoverBadges.shown = !CoverBadges.shown; root.preferences-changed(); }
+                        }
+                        if CoverBadges.shown: HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 8px;
+                            Rectangle {
+                                horizontal-stretch: 1; height: 34px; border-radius: 10px; background: Tokens.neutral-150;
+                                HorizontalLayout {
+                                    padding: 2px; spacing: 2px;
+                                    SegmentButton { height: 30px; text: I18n.tr("Трикутник"); selected: CoverBadges.style == "triangle"; clicked => { CoverBadges.style = "triangle"; root.preferences-changed(); } }
+                                    SegmentButton { height: 30px; text: I18n.tr("Піктограма"); selected: CoverBadges.style == "icon"; clicked => { CoverBadges.style = "icon"; root.preferences-changed(); } }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                CornerChip { glyph: "↙"; label: I18n.tr("Знизу ліворуч"); selected: CoverBadges.position == "bottom-left"; clicked => { CoverBadges.position = "bottom-left"; root.preferences-changed(); } }
+                                CornerChip { glyph: "↘"; label: I18n.tr("Знизу праворуч"); selected: CoverBadges.position == "bottom-right"; clicked => { CoverBadges.position = "bottom-right"; root.preferences-changed(); } }
+                                CornerChip { glyph: "↖"; label: I18n.tr("Зверху ліворуч"); selected: CoverBadges.position == "top-left"; clicked => { CoverBadges.position = "top-left"; root.preferences-changed(); } }
+                                CornerChip { glyph: "↗"; label: I18n.tr("Зверху праворуч"); selected: CoverBadges.position == "top-right"; clicked => { CoverBadges.position = "top-right"; root.preferences-changed(); } }
+                            }
+                        }
+                        PanelDivider { }
+                        VerticalLayout {
+                            padding-left: 12px; padding-right: 12px; padding-top: 6px; spacing: 6px;
+                            Text { text: I18n.tr("Фон обкладинки"); color: Tokens.ink-300; font-size: 0.8571rem; font-weight: 600; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Action { text: I18n.tr("Спокійний"); chip: true; selected: root.kawarp-warp == 0.4; horizontal-stretch: 1; clicked => { root.kawarp-opacity = 0.22; root.kawarp-warp = 0.4; root.kawarp-blur = 22; root.kawarp-saturation = 1; root.kawarp-dithering = 0.01; root.kawarp-dim = true; root.preferences-changed(); } }
+                                Action { text: I18n.tr("Виразний"); chip: true; selected: root.kawarp-warp == 0.85; horizontal-stretch: 1; clicked => { root.kawarp-opacity = 0.36; root.kawarp-warp = 0.85; root.kawarp-blur = 18; root.kawarp-saturation = 1.3; root.kawarp-dithering = 0.015; root.kawarp-dim = true; root.preferences-changed(); } }
+                                Action { text: I18n.tr("Скинути фон"); chip: true; clicked => { root.kawarp-opacity = 0.28; root.kawarp-warp = 1; root.kawarp-blur = 15; root.kawarp-saturation = 1.5; root.kawarp-dithering = 0.02; root.kawarp-dim = true; root.preferences-changed(); } }
+                            }
+                        }
+                        CompactSliderRow { label: I18n.tr("Непрозорість"); value-text: round(root.kawarp-opacity * 100) + "%"; minimum: 0; maximum: 1; value <=> root.kawarp-opacity; changed(v) => { root.preferences-changed(); } }
+                        CompactSliderRow { label: I18n.tr("Інтенсивність"); value-text: "" + (round(root.kawarp-warp * 100) / 100); minimum: 0; maximum: 1; value <=> root.kawarp-warp; changed(v) => { root.preferences-changed(); } }
+                        CompactSliderRow { label: I18n.tr("Розмиття"); value-text: round(root.kawarp-blur) + "px"; minimum: 1; maximum: 40; value <=> root.kawarp-blur; changed(v) => { root.kawarp-blur = round(v); root.preferences-changed(); } }
+                        CompactSliderRow { label: I18n.tr("Насиченість"); value-text: "" + (round(root.kawarp-saturation * 100) / 100); minimum: 0; maximum: 2; value <=> root.kawarp-saturation; changed(v) => { root.preferences-changed(); } }
+                        CompactSliderRow { label: I18n.tr("Дизеринг"); value-text: "" + (round(root.kawarp-dithering * 1000) / 1000); minimum: 0; maximum: 0.05; value <=> root.kawarp-dithering; changed(v) => { root.preferences-changed(); } }
+                        SwitchRow {
+                            text: I18n.tr("Затемнювати світлі обкладинки");
+                            icon: @image-url("../../assets/icons/Palette.svg");
+                            checked: root.kawarp-dim;
+                            toggled => { root.kawarp-dim = !root.kawarp-dim; root.preferences-changed(); }
+                        }
+                    }
+                }
+            }
+
+            // ─── LYRICS TAB ───
+            if root.section == "lyrics": LyricsSettings {
+                embedded: true;
+                show-title: false;
+                provider <=> root.lyrics-provider;
+                romanization <=> root.lyrics-romanization;
+                translation <=> root.lyrics-translation;
+                language <=> root.lyrics-translation-language;
+                secondary-gap <=> root.lyrics-secondary-gap;
+                status: root.lyrics-enrichment-status;
+                reduced-motion <=> root.lyrics-reduced-motion;
+                stage <=> root.lyrics-stage;
+                passive <=> root.lyrics-passive-scroll;
+                appearance => { root.open-subdialog("lyric-style"); }
+                provider-changed(value) => { root.provider-changed(value); }
+                display-changed => { root.preferences-changed(); }
+                mode-changed => { root.lyric-mode-changed(root.lyrics-stage, root.lyrics-reduced-motion, root.lyrics-passive-scroll); }
+            }
+
+            // ─── LIBRARY TAB ───
+            if root.section == "library": VerticalLayout {
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    Action {
+                        text: root.android-platform ? I18n.tr("Дозволити доступ до музики") : I18n.tr("Додати файли");
+                        icon: @image-url("../../assets/icons/Plus.svg");
+                        primary: true; comfortable: root.mobile; horizontal-stretch: 1;
+                        clicked => { root.add-source("file"); }
+                    }
+                    if !root.mobile && !root.android-platform: Action {
+                        text: I18n.tr("Додати папку");
+                        icon: @image-url("../../assets/icons/FolderPlus.svg");
+                        outlined: true; comfortable: root.mobile; horizontal-stretch: 1;
+                        clicked => { root.add-source("folder"); }
+                    }
+                    Action {
+                        text: I18n.tr("Вказати шлях");
+                        icon: @image-url("../../assets/icons/LocalFile.svg");
+                        outlined: true; comfortable: root.mobile;
+                        clicked => { root.open-subdialog("source"); }
+                    }
+                    Action {
+                        icon: @image-url("../../assets/icons/RefreshCw.svg");
+                        label: I18n.tr("Оновити бібліотеку");
+                        outlined: true; comfortable: root.mobile;
+                        clicked => { root.scan(); }
+                    }
+                }
+
+                GroupHeading { text: I18n.tr("Джерела музики"); }
+                PanelCard {
+                    if root.sources.length == 0: HorizontalLayout {
+                        padding: 14px;
+                        Text { text: I18n.tr("Додайте файли або вкажіть папку з музикою."); color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
+                    for source[index] in root.sources: Rectangle {
+                        height: 46px; background: transparent;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 6px; spacing: 10px;
+                            VerticalLayout { width: 20px; alignment: center; Image { source: @image-url("../../assets/icons/FolderPlus.svg"); width: 18px; height: 18px; colorize: Tokens.ink-200; } }
+                            Text { text: source; color: Tokens.ink-150; font-size: 0.9286rem; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                            Action { icon: @image-url("../../assets/icons/X.svg"); label: I18n.tr("Видалити джерело"); comfortable: root.mobile; clicked => { root.remove-source(index); } }
+                        }
+                        if index + 1 < root.sources.length: PanelDivider { y: parent.height - 1px; }
+                    }
+                    if root.library-scanning || root.library-source-status != "": HorizontalLayout {
+                        padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 10px;
+                        Text { text: root.library-scanning ? I18n.tr("Сканування музики…") : I18n.tr(root.library-source-status); color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
+                }
+
+                GroupHeading { text: I18n.tr("Порядок і фільтр"); }
+                PanelCard {
+                    VerticalLayout {
+                        padding: 10px; spacing: 8px;
+                        if !root.narrow-body: HorizontalLayout {
+                            spacing: 8px;
+                            ComboBox { height: 40px; horizontal-stretch: 1; model: LibraryChoices.sorts; current-index <=> root.library-sort-index; selected(value) => { root.library-view-changed(); } }
+                            ComboBox { height: 40px; horizontal-stretch: 1; model: LibraryChoices.filters; current-index <=> root.library-filter-index; selected(value) => { root.library-view-changed(); } }
+                        }
+                        if root.narrow-body: VerticalLayout {
+                            spacing: 8px;
+                            ComboBox { height: 44px; horizontal-stretch: 1; model: LibraryChoices.sorts; current-index <=> root.library-sort-index; selected(value) => { root.library-view-changed(); } }
+                            ComboBox { height: 44px; horizontal-stretch: 1; model: LibraryChoices.filters; current-index <=> root.library-filter-index; selected(value) => { root.library-view-changed(); } }
+                        }
+                    }
+                    PanelDivider { }
+                    SettingsRow {
+                        text: I18n.tr("Імпорт плейліста");
+                        icon: @image-url("../../assets/icons/Download.svg");
+                        chevron: false;
+                        clicked => { root.open-subdialog("music-import"); }
+                    }
+                    PanelDivider { }
+                    SettingsRow {
+                        text: I18n.tr("Синхронізувати теги YouTube Music");
+                        icon: @image-url("../../assets/icons/Cloud.svg");
+                        chevron: false;
+                        clicked => { root.sync-tags(); }
+                    }
+                    if root.library-filter-index == 5 && root.library-total-count > 0: VerticalLayout {
+                        PanelDivider { }
+                        SettingsRow {
+                            text: I18n.tr("Повернути приховані композиції до бібліотеки");
+                            icon: @image-url("../../assets/icons/RefreshCw.svg");
+                            accent: true;
+                            chevron: false;
+                            clicked => { root.library-bulk-action("restore-all-hidden"); }
+                        }
+                    }
+                }
+            }
+
+            // ─── ACCOUNT TAB ───
+            if root.section == "account": VerticalLayout {
+                spacing: 10px;
+
+                PanelCard {
+                    SettingsRow {
+                        text: I18n.tr("Підключені акаунти");
+                        value: root.account-signed-in ? root.account-email : I18n.tr("Не підключено");
+                        icon: @image-url("../../assets/icons/User.svg");
+                        clicked => { root.open-subdialog("connections"); }
+                    }
+                }
+
+                if !root.account-signed-in: PanelCard {
+                    VerticalLayout {
+                        padding: 12px; spacing: 8px;
+                        Text {
+                            text: I18n.tr("Увійдіть, щоб зберігати бібліотеку та налаштування між пристроями.");
+                            wrap: word-wrap; color: Tokens.ink-200; font-size: 0.9286rem;
+                        }
+                        if root.account-verification-url == "": HorizontalLayout {
+                            spacing: 8px;
+                            Action { text: I18n.tr("Продовжити з Vey"); comfortable: true; horizontal-stretch: 1; primary: true; enabled: !root.account-busy; clicked => { root.account-command("device"); } }
+                            Action { text: I18n.tr("Увійти через QR-код"); comfortable: true; outlined: true; enabled: !root.account-busy; clicked => { root.account-command("qr"); } }
+                        }
+                        if root.account-verification-url == "": Action {
+                            text: I18n.tr("Email або інший сервер"); comfortable: true; wide: true; outlined: true; enabled: !root.account-busy;
+                            clicked => { root.account-manual = !root.account-manual; }
+                        }
+                        if root.account-manual && root.account-verification-url == "": VerticalLayout {
+                            spacing: 8px;
+                            LineEdit { height: 40px; text <=> root.account-api; placeholder-text: "https://your-api.example"; enabled: !root.account-busy; }
+                            LineEdit { height: 40px; text <=> root.account-name; placeholder-text: I18n.tr("Ім’я для нового акаунта"); enabled: !root.account-busy; }
+                            LineEdit { height: 40px; text <=> root.account-email; placeholder-text: "Email"; enabled: !root.account-busy; }
+                            LineEdit { height: 40px; text <=> root.account-password; placeholder-text: I18n.tr("Пароль Vey"); input-type: password; enabled: !root.account-busy; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Action { text: I18n.tr("Увійти"); primary: true; comfortable: true; wide: true; enabled: !root.account-busy; clicked => { root.account-command("login"); } }
+                                Action { text: I18n.tr("Створити акаунт"); comfortable: true; wide: true; outlined: true; enabled: !root.account-busy; clicked => { root.account-command("register"); } }
+                            }
+                        }
+                        if root.account-verification-url != "": VerticalLayout {
+                            spacing: 8px;
+                            Text { text: I18n.tr("Скануй QR-код камерою телефона"); color: Tokens.ink-100; wrap: word-wrap; }
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: root.window-height < 720px ? 168px : 196px; height: self.width;
+                                    background: #ffffff; border-radius: 12px;
+                                    Image { x: 8px; y: 8px; width: parent.width - 16px; height: parent.height - 16px; source: root.account-qr; image-fit: contain; }
+                                }
+                            }
+                            Text { text: root.account-user-code; color: Tokens.ink-100; font-size: 1.6429rem; font-weight: 700; horizontal-alignment: center; }
+                            Text { text: I18n.tr("Код діє ще") + " " + root.account-seconds-left + " " + I18n.tr("сек"); color: Tokens.ink-300; font-size: 0.8571rem; horizontal-alignment: center; }
+                            Text { text: I18n.tr("Або відкрий посилання та введи код:") + " " + root.account-verification-page; color: Tokens.ink-200; font-size: 0.8571rem; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Action { text: I18n.tr("Відкрити сторінку входу"); comfortable: true; horizontal-stretch: 1; primary: true; clicked => { root.account-command("website"); } }
+                                Action { text: I18n.tr("Скасувати вхід"); comfortable: true; outlined: true; clicked => { root.account-command("cancel-login"); } }
+                            }
+                        }
+                        if root.account-status != "": Text { text: I18n.tr(root.account-status); wrap: word-wrap; color: Tokens.ink-200; font-size: 0.8571rem; }
+                    }
+                }
+
+                if root.account-signed-in: VerticalLayout {
+                    spacing: 10px;
+                    PanelCard {
+                        VerticalLayout {
+                            padding: 12px; spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Rectangle {
+                                    width: 54px; height: 54px; border-radius: 27px; clip: true;
+                                    background: Tokens.neutral-150;
+                                    if root.account-avatar.width == 0: Image { width: 24px; height: 24px; x: 15px; y: 15px; source: @image-url("../../assets/icons/User.svg"); colorize: Tokens.ink-300; }
+                                    if root.account-avatar.width > 0: Image { width: parent.width; height: parent.height; source: root.account-avatar; image-fit: cover; }
+                                }
+                                VerticalLayout {
+                                    alignment: center; spacing: 2px; horizontal-stretch: 1; min-width: 0px;
+                                    if root.account-name != "": Text { text: root.account-name; color: Tokens.ink-100; font-size: 1.0714rem; font-weight: 700; overflow: elide; }
+                                    Text { text: root.account-email; color: Tokens.ink-300; font-size: 0.8571rem; overflow: elide; }
+                                    if root.account-created-at != "": Text { text: I18n.tr("Створено") + " · " + root.account-created-at; color: Tokens.ink-300; font-size: 0.7857rem; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Action { text: I18n.tr("Завантажити аватар"); comfortable: root.mobile; horizontal-stretch: 1; outlined: true; enabled: !root.account-busy; clicked => { root.account-command("upload-avatar"); } }
+                                Action { text: I18n.tr("Видалити аватар"); comfortable: root.mobile; danger: true; enabled: !root.account-busy; clicked => { root.account-command("delete-avatar"); } }
+                            }
+                            if root.mobile || root.narrow-body: VerticalLayout {
+                                spacing: 6px;
+                                LineEdit { height: 42px; text <=> root.account-name; placeholder-text: I18n.tr("Ім’я"); enabled: !root.account-busy; }
+                                LineEdit { height: 42px; text <=> root.account-nickname; placeholder-text: I18n.tr("Нікнейм"); enabled: !root.account-busy; }
+                                LineEdit { height: 42px; text <=> root.account-email; placeholder-text: "Email"; enabled: !root.account-busy; }
+                                LineEdit { height: 42px; text <=> root.account-discord; placeholder-text: "Discord"; enabled: !root.account-busy; }
+                            }
+                            if !(root.mobile || root.narrow-body): HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit { height: 38px; horizontal-stretch: 1; text <=> root.account-name; placeholder-text: I18n.tr("Ім’я"); enabled: !root.account-busy; }
+                                LineEdit { height: 38px; horizontal-stretch: 1; text <=> root.account-nickname; placeholder-text: I18n.tr("Нікнейм"); enabled: !root.account-busy; }
+                            }
+                            if !(root.mobile || root.narrow-body): HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit { height: 38px; horizontal-stretch: 1; text <=> root.account-email; placeholder-text: "Email"; enabled: !root.account-busy; }
+                                LineEdit { height: 38px; horizontal-stretch: 1; text <=> root.account-discord; placeholder-text: "Discord"; enabled: !root.account-busy; }
+                            }
+                            Rectangle {
+                                height: 68px;
+                                background: Tokens.neutral-150; border-radius: 12px;
+                                TextEdit { x: 10px; y: 6px; width: parent.width - 20px; height: parent.height - 12px; text <=> root.account-bio; font-size: 0.9286rem; }
+                            }
+                            if root.narrow-body || root.mobile: VerticalLayout {
+                                spacing: 6px;
+                                LineEdit { height: 42px; text <=> root.account-current-password; placeholder-text: I18n.tr("Поточний пароль для зміни email або пароля"); input-type: password; enabled: !root.account-busy; }
+                                Action { text: I18n.tr("Зберегти профіль"); primary: true; comfortable: true; wide: true; enabled: !root.account-busy; clicked => { root.account-command("save-profile"); } }
+                                LineEdit { height: 42px; text <=> root.account-new-password; placeholder-text: I18n.tr("Новий пароль · щонайменше 10 символів"); input-type: password; enabled: !root.account-busy; }
+                                Action { text: I18n.tr("Змінити пароль"); outlined: true; comfortable: true; wide: true; enabled: !root.account-busy && root.account-current-password != "" && root.account-new-password != ""; clicked => { root.account-command("change-password"); } }
+                            }
+                            if !(root.narrow-body || root.mobile): HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit { height: 38px; horizontal-stretch: 1; text <=> root.account-current-password; placeholder-text: I18n.tr("Поточний пароль для зміни email або пароля"); input-type: password; enabled: !root.account-busy; }
+                                Action { text: I18n.tr("Зберегти профіль"); primary: true; comfortable: false; enabled: !root.account-busy; clicked => { root.account-command("save-profile"); } }
+                            }
+                            if !(root.narrow-body || root.mobile): HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit { height: 38px; horizontal-stretch: 1; text <=> root.account-new-password; placeholder-text: I18n.tr("Новий пароль · щонайменше 10 символів"); input-type: password; enabled: !root.account-busy; }
+                                Action { text: I18n.tr("Змінити пароль"); outlined: true; comfortable: false; enabled: !root.account-busy && root.account-current-password != "" && root.account-new-password != ""; clicked => { root.account-command("change-password"); } }
+                            }
+                            if root.account-status != "": Text { text: I18n.tr(root.account-status); wrap: word-wrap; color: Tokens.ink-200; font-size: 0.8571rem; }
+                        }
+                    }
+
+                    GroupHeading { text: I18n.tr("Синхронізація"); }
+                    PanelCard {
+                        SettingsRow {
+                            text: I18n.tr("Зберегти дані цього пристрою у хмарі");
+                            icon: @image-url("../../assets/icons/Cloud.svg");
+                            chevron: false; clickable: !root.account-busy;
+                            clicked => { root.account-command("push"); }
+                        }
+                        PanelDivider { }
+                        SettingsRow {
+                            text: I18n.tr("Відновити дані з хмари на цьому пристрої");
+                            icon: @image-url("../../assets/icons/Download.svg");
+                            chevron: false; clickable: !root.account-busy;
+                            clicked => { root.account-command("pull"); }
+                        }
+                        PanelDivider { }
+                        SwitchRow {
+                            text: I18n.tr("Автоматична синхронізація");
+                            icon: @image-url("../../assets/icons/RefreshCw.svg");
+                            checked: root.account-auto-sync;
+                            toggled => { root.account-auto-sync = !root.account-auto-sync; }
+                        }
+                        PanelDivider { }
+                        SwitchRow {
+                            text: I18n.tr("Показувати історію прослуховування у публічному профілі");
+                            icon: @image-url("../../assets/icons/User.svg");
+                            checked: root.account-share-history;
+                            toggled => { root.account-share-history = !root.account-share-history; root.account-command("share-history"); }
+                        }
+                        PanelDivider { }
+                        SettingsRow {
+                            text: I18n.tr("Оновити доступ акаунта");
+                            icon: @image-url("../../assets/icons/RefreshCw.svg");
+                            chevron: false; clickable: !root.account-busy;
+                            clicked => { root.account-command("refresh"); }
+                        }
+                    }
+
+                    if root.account-premium: GroupHeading { text: I18n.tr("Власне аудіо · приватне сховище"); }
+                    if root.account-premium: PanelCard {
+                        VerticalLayout {
+                            padding: 10px; spacing: 8px;
+                            ComboBox { model: root.account-local-files; current-index <=> root.account-local-index; enabled: !root.account-busy; horizontal-stretch: 1; }
+                        }
+                        PanelDivider { }
+                        SettingsRow {
+                            text: I18n.tr("Завантажити вибрану пісню у хмару");
+                            icon: @image-url("../../assets/icons/Download.svg");
+                            chevron: false; clickable: !root.account-busy;
+                            clicked => { root.account-command("upload"); }
+                        }
+                        PanelDivider { }
+                        SwitchRow {
+                            text: I18n.tr("Автоматично завантажувати локальні пісні");
+                            checked: root.account-auto-upload;
+                            toggled => { root.account-auto-upload = !root.account-auto-upload; }
+                        }
+                    }
+
+                    GroupHeading { text: I18n.tr("Хмарні файли"); }
+                    PanelCard {
+                        SettingsRow {
+                            text: I18n.tr("Оновити список хмарних файлів");
+                            icon: @image-url("../../assets/icons/Cloud.svg");
+                            chevron: false; clickable: !root.account-busy;
+                            clicked => { root.account-command("files"); }
+                        }
+                        if root.account-cloud-files.length > 0: VerticalLayout {
+                            padding: 10px; spacing: 8px;
+                            ComboBox { model: root.account-cloud-files; current-index <=> root.account-cloud-index; enabled: !root.account-busy; horizontal-stretch: 1; }
+                            SettingsRow {
+                                text: I18n.tr("Завантажити пісню на пристрій");
+                                icon: @image-url("../../assets/icons/Download.svg");
+                                chevron: false; clickable: !root.account-busy;
+                                clicked => { root.account-command("download"); }
+                            }
+                        }
+                        if root.account-busy: SettingsRow {
+                            text: I18n.tr("Скасувати передачу");
+                            icon: @image-url("../../assets/icons/X.svg");
+                            chevron: false;
+                            clicked => { root.account-command("cancel"); }
+                        }
+                        PanelDivider { }
+                        SettingsRow {
+                            text: I18n.tr("Вийти з акаунта");
+                            icon: @image-url("../../assets/icons/X.svg");
+                            chevron: false; clickable: !root.account-busy;
+                            clicked => { root.account-command("logout"); }
+                        }
+                    }
+                }
+            }
+
+            // ─── DATA TAB ───
+            if root.section == "data": VerticalLayout {
+                spacing: 10px;
+
+                GroupHeading { text: I18n.tr("Підключення"); }
+                PanelCard {
+                    SettingsRow {
+                        text: I18n.tr("Відкрити YouTube Music");
+                        icon: @image-url("../../assets/icons/Music2.svg");
+                        accent: true; chevron: false;
+                        clicked => { root.open-login(); }
+                    }
+                    PanelDivider { }
+                    SettingsRow {
+                        text: I18n.tr("Підключити YouTube Music до Vey");
+                        icon: @image-url("../../assets/icons/Key.svg");
+                        accent: true; chevron: false;
+                        clicked => { root.import-browser-cookies(); }
+                    }
+                }
+
+                GroupHeading { text: I18n.tr("Ваші дані"); }
+                PanelCard {
+                    HorizontalLayout {
+                        padding: 10px; spacing: 8px;
+                        Action { text: I18n.tr("Експорт"); icon: @image-url("../../assets/icons/Download.svg"); outlined: true; comfortable: root.mobile; horizontal-stretch: 1; clicked => { root.backup(); } }
+                        Action { text: I18n.tr("Імпорт"); icon: @image-url("../../assets/icons/LocalFile.svg"); outlined: true; comfortable: root.mobile; horizontal-stretch: 1; clicked => { root.restore(); } }
+                    }
+                    PanelDivider { }
+                    SettingsRow {
+                        text: I18n.tr("Перенести дані");
+                        icon: @image-url("../../assets/icons/ListMusic.svg");
+                        chevron: false;
+                        clicked => { root.migrate(); }
+                    }
+                    PanelDivider { }
+                    SettingsRow {
+                        text: I18n.tr("Відновити теги");
+                        icon: @image-url("../../assets/icons/RefreshCw.svg");
+                        chevron: false;
+                        clicked => { root.restore-tags(); }
+                    }
+                    PanelDivider { }
+                    SettingsRow {
+                        text: I18n.tr("Очистити історію");
+                        icon: @image-url("../../assets/icons/X.svg");
+                        chevron: false;
+                        clicked => { root.clear-history(); }
+                    }
+                }
+            }
+
+            // ─── LANGUAGE SUBVIEW ───
+            if root.section == "language": PanelCard {
+                for locale[index] in ["Українська", "English", "Čeština", "Polski", "Deutsch", "Español", "Français", "日本語"]: VerticalLayout {
+                    SettingsRow {
+                        text: locale;
+                        text-font: locale == "日本語" ? "Noto Sans JP" : PlayerTheme.family;
+                        selected: I18n.language == root.language-code(index);
+                        chevron: false;
+                        clicked => { I18n.language = root.language-code(index); root.preferences-changed(); }
+                    }
+                    if index < 7: PanelDivider { }
+                }
+            }
+
+            // ─── AUDIO SUBVIEW ───
+            if root.section == "audio": VerticalLayout {
+                spacing: 10px;
+                PanelCard {
+                    HorizontalLayout {
+                        height: 52px; padding-left: 8px; padding-right: 14px; spacing: 8px;
+                        Action {
+                            icon: @image-url("../../assets/icons/Volume2.svg");
+                            label: I18n.tr("Гучність");
+                            comfortable: root.mobile;
+                            clicked => {
+                                if root.volume > 0 { root.previous-volume = root.volume; root.volume = 0; }
+                                else { root.volume = root.previous-volume > 0 ? root.previous-volume : 1; }
+                                root.volume-changed(root.volume);
+                            }
+                        }
+                        Text { text: I18n.tr("Гучність"); color: Tokens.ink-100; font-size: 1rem; font-weight: 500; vertical-alignment: center; }
+                        TonalSlider { height: parent.height; value <=> root.volume; label: I18n.tr("Гучність"); changed(v) => { root.volume-changed(v); } }
+                        Text { text: round(root.volume * 100) + "%"; color: Tokens.ink-300; font-size: 0.9286rem; font-weight: 600; width: 40px; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                    PanelDivider { }
+                    SettingsRow {
+                        text: I18n.tr("Слова пісень");
+                        icon: @image-url("../../assets/icons/Music2.svg");
+                        clicked => { root.section = "lyrics"; }
+                    }
+                }
+            }
+
+            // ─── ABOUT SUBVIEW ───
+            if root.section == "about": PanelCard {
+                VerticalLayout {
+                    padding: 16px; spacing: 10px; alignment: center;
+                    HorizontalLayout {
+                        alignment: center; spacing: 12px;
+                        Rectangle {
+                            width: 44px; height: 44px; border-radius: 12px; background: Tokens.neutral-150;
+                            Image { x: 8px; y: 8px; width: 28px; height: 28px; source: @image-url("../../assets/brand/vey-mark-animated-dark.svg"); image-fit: contain; }
+                        }
+                        VerticalLayout {
+                            alignment: center; spacing: 2px;
+                            Text { text: "Vey " + root.app-version; color: Tokens.ink-100; font-size: 1.2857rem; font-weight: 700; }
+                            Text { text: I18n.tr("Музика, до якої хочеться повернутись."); color: Tokens.ink-200; font-size: 0.9286rem; }
+                        }
+                    }
+                    Text { text: "Rust · Slint · Vey LRC"; color: Tokens.ink-300; font-size: 0.8571rem; horizontal-alignment: center; }
+                }
+            }
+        }
+    }
+    }
+}

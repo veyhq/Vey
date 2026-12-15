@@ -15,7 +15,13 @@ export class VideoSurface {
     this.url = '';
     this.video.addEventListener('error', () => { this.failed = true; this.video.style.display = 'none'; });
     for (const event of ['loadedmetadata','loadeddata','canplay','seeked'])
-      this.video.addEventListener(event, () => this.update(this.state));
+      this.video.addEventListener(event, () => {
+        // A fresh canplay proves the stream loads: clear a latched block from
+        // an earlier transient rejection (network race, load abort) so the
+        // muted slave can retry instead of staying hidden for the whole track.
+        if (event === 'canplay') this.autoplayBlocked = false;
+        this.update(this.state);
+      });
   }
   update(state) {
     if (!state) return false;
@@ -52,7 +58,9 @@ export class VideoSurface {
         .catch(err => {
           if (this.url === url) {
             this.playPending = false;
-            if (err?.name !== 'AbortError') this.autoplayBlocked = true;
+            // Only a genuine policy block latches; transient failures
+            // (AbortError, network races) retry on the next update/canplay.
+            if (err?.name === 'NotAllowedError') this.autoplayBlocked = true;
           }
           v.style.display = 'none';
         });

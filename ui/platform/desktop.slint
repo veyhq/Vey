@@ -141,47 +141,27 @@ export component DesktopPlayerHeader inherits HorizontalLayout {
         background: Tokens.ink-100.with-alpha(0.08);
         HorizontalLayout {
             padding: 4px; spacing: 4px;
-            Rectangle {
+            for mode in ["cover", "clip"]: seg := Rectangle {
                 horizontal-stretch: 1; border-radius: 16px;
-                background: root.art-mode == "cover" ? Tokens.ink-100.with-alpha(0.18) : cover-touch.has-hover ? Tokens.ink-100.with-alpha(0.08) : transparent;
+                private property <bool> active: mode == "cover" ? root.art-mode == "cover" : root.art-mode != "cover";
+                background: seg.active ? Tokens.ink-100.with-alpha(0.18) : seg-touch.has-hover ? Tokens.ink-100.with-alpha(0.08) : transparent;
                 animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-                Text { text: I18n.tr("Обкладинка"); color: root.art-mode == "cover" ? Tokens.ink-100 : Tokens.ink-200; font-size: 0.8571rem; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; animate color { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); } }
-                cover-focus := FocusScope {
+                Text { text: mode == "cover" ? I18n.tr("Обкладинка") : I18n.tr("Кліп"); color: seg.active ? Tokens.ink-100 : Tokens.ink-200; font-size: 0.8571rem; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; animate color { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); } }
+                seg-focus := FocusScope {
                     width: 100%; height: 100%;
                     focus-on-click: false;
                     key-pressed(event) => {
                         if event.text == Key.Return || event.text == Key.Space {
-                            if root.art-mode != "cover" { root.change-art-mode(); }
+                            if !seg.active { root.change-art-mode(); }
                             return accept;
                         }
                         reject
                     }
                 }
-                if cover-focus.has-focus: Rectangle { width: 100%; height: 100%; border-radius: 16px; border-width: 2px; border-color: Tokens.focus-ring; background: transparent; }
-                cover-touch := TouchArea { mouse-cursor: pointer; clicked => { cover-focus.focus(); if root.art-mode != "cover" { root.change-art-mode(); } } }
-                accessible-role: button; accessible-label: I18n.tr("Обкладинка");
-                accessible-action-default => { if root.art-mode != "cover" { root.change-art-mode(); } }
-            }
-            Rectangle {
-                horizontal-stretch: 1; border-radius: 16px;
-                background: root.art-mode != "cover" ? Tokens.ink-100.with-alpha(0.18) : clip-touch.has-hover ? Tokens.ink-100.with-alpha(0.08) : transparent;
-                animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-                Text { text: I18n.tr("Кліп"); color: root.art-mode != "cover" ? Tokens.ink-100 : Tokens.ink-200; font-size: 0.8571rem; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; animate color { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); } }
-                clip-focus := FocusScope {
-                    width: 100%; height: 100%;
-                    focus-on-click: false;
-                    key-pressed(event) => {
-                        if event.text == Key.Return || event.text == Key.Space {
-                            if root.art-mode == "cover" { root.change-art-mode(); }
-                            return accept;
-                        }
-                        reject
-                    }
-                }
-                if clip-focus.has-focus: Rectangle { width: 100%; height: 100%; border-radius: 16px; border-width: 2px; border-color: Tokens.focus-ring; background: transparent; }
-                clip-touch := TouchArea { mouse-cursor: pointer; clicked => { clip-focus.focus(); if root.art-mode == "cover" { root.change-art-mode(); } } }
-                accessible-role: button; accessible-label: I18n.tr("Кліп");
-                accessible-action-default => { if root.art-mode == "cover" { root.change-art-mode(); } }
+                Rectangle { visible: seg-focus.has-focus; width: 100%; height: 100%; border-radius: 16px; border-width: 2px; border-color: Tokens.focus-ring; background: transparent; }
+                seg-touch := TouchArea { mouse-cursor: pointer; clicked => { seg-focus.focus(); if !seg.active { root.change-art-mode(); } } }
+                accessible-role: button; accessible-label: mode == "cover" ? I18n.tr("Обкладинка") : I18n.tr("Кліп");
+                accessible-action-default => { if !seg.active { root.change-art-mode(); } }
             }
         }
     }
@@ -219,6 +199,8 @@ export component DesktopPlayerMedia inherits Rectangle {
     in property <image> frame;
     in property <bool> clip-mode;
     in property <bool> video-active;
+    in property <string> video-quality;
+    callback set-video-quality(string);
     in property <string> artwork-motion;
     in property <bool> artwork-playing;
     in property <string> title;
@@ -255,6 +237,7 @@ export component DesktopPlayerMedia inherits Rectangle {
     private property <length> playback-height: 112px;
     private property <float> art-aspect: root.clip-mode ? 16.0 / 9.0 : 1;
     private property <length> art-height-limit: max(1px, root.height - root.details-height - root.gap
+        - (root.clip-mode ? 28px : 0px)
         - (root.show-track-actions ? root.track-actions-height + root.gap : 0px)
         - (root.focus-mode ? root.playback-height + root.gap : 0px));
     // Always leave 16px of breathing room on each side. A narrow window must
@@ -278,6 +261,22 @@ export component DesktopPlayerMedia inherits Rectangle {
                 geometry(x, y, width, height) => { root.media-geometry(x, y, width, height); }
             }
         }
+        // Quality picker: only while a clip is shown; hidden in audio/cover mode.
+        if root.clip-mode: HorizontalLayout {
+            alignment: center; spacing: 4px;
+            for val in ["auto", "240", "360", "480"]: Rectangle {
+                width: 54px; height: 24px; border-radius: 12px;
+                property <bool> picked: root.video-quality == val;
+                background: self.picked ? Tokens.brand-300 : Tokens.ink-100.with-alpha(0.10);
+                Text {
+                    text: val == "auto" ? I18n.tr("Авто") : val + "p";
+                    color: parent.picked ? #ffffff : Tokens.ink-100;
+                    font-size: 0.9286rem; font-weight: 600;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+                TouchArea { clicked => { root.set-video-quality(val); } }
+            }
+        }
         VerticalLayout {
             height: root.details-height; alignment: center; spacing: 3px;
             Text {
@@ -299,7 +298,8 @@ export component DesktopPlayerMedia inherits Rectangle {
                         font-size: 1rem; horizontal-alignment: center; vertical-alignment: center; overflow: elide;
                         animate color { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
                     }
-                    if artist-link.linkable && (artist-touch.has-hover || artist-focus.has-focus): Rectangle {
+                    Rectangle {
+                        visible: artist-link.linkable && (artist-touch.has-hover || artist-focus.has-focus);
                         x: 4px; y: parent.height - 2px; width: max(0px, parent.width - 8px); height: 1px;
                         background: Tokens.brand-300;
                     }

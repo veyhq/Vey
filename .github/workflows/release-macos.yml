@@ -70,7 +70,7 @@ jobs:
           codesign --verify --deep --strict "dist/$name/Vey.app"
           file "dist/$name/Vey.app/Contents/MacOS/vey"
           otool -L "dist/$name/Vey.app/Contents/MacOS/vey"
-          cp web/braccato/LICENSES.txt "dist/$name/THIRD-PARTY-LICENSES.txt"
+          if [ -f web/braccato/LICENSES.txt ]; then cp web/braccato/LICENSES.txt "dist/$name/THIRD-PARTY-LICENSES.txt"; fi
           printf 'Native macOS ${{ matrix.arch }} build. Ad hoc signed; not notarized. Device playback and UI acceptance remain unverified.\n' > "dist/$name/README.txt"
           git rev-parse HEAD > "dist/$name/SOURCE-COMMIT.txt"
           ditto -c -k --sequesterRsrc --keepParent "dist/$name" "dist/$name.zip"

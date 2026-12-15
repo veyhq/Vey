@@ -61,6 +61,23 @@ pub struct YtmStream {
     pub artist: String,
 }
 
+/// One-shot completion channel for streaming upgrades. Cloning drops
+/// the receiver (only the original owner can await completion), and it
+/// is excluded from serialization (runtime-only state).
+pub struct UpgradeRx(pub Option<tokio::sync::oneshot::Receiver<String>>);
+
+impl Clone for UpgradeRx {
+    fn clone(&self) -> Self {
+        Self(None)
+    }
+}
+
+impl std::fmt::Debug for UpgradeRx {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "UpgradeRx(present={})", self.0.is_some())
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YtmCachedTrack {
@@ -69,6 +86,13 @@ pub struct YtmCachedTrack {
     pub format: String,
     pub title: String,
     pub artist: String,
+    /// Streaming prefix file currently playable while the full track is
+    /// still downloading in the background (native SABR path only).
+    pub stream_path: Option<String>,
+    /// Resolves with the full cache path once background extraction
+    /// completes, so the player can swap to the complete file.
+    #[serde(skip)]
+    pub upgrade_rx: UpgradeRx,
 }
 
 #[derive(Clone)]
@@ -134,11 +158,7 @@ pub(super) fn ytm_row_song(renderer: &serde_json::Value, kind: &str) -> Option<Y
                 .and_then(ytm_watch_id)
         })
         .or_else(|| ytm_watch_id(renderer))
-        .or_else(|| {
-            renderer
-                .pointer("/doubleTapCommand")
-                .and_then(ytm_watch_id)
-        })
+        .or_else(|| renderer.pointer("/doubleTapCommand").and_then(ytm_watch_id))
         .or_else(|| {
             renderer
                 .pointer("/playlistItemData/videoId")
@@ -773,6 +793,22 @@ pub(super) async fn ytm_innertube_post(
             .header("sec-ch-ua-full-version", YT_SEC_CH_UA_FULL);
         if let Some(data) = auth.visitor.as_deref() {
             req = req.header("X-Goog-Visitor-Id", data);
+        }
+        // Authenticated catalog calls (mirrors ytm_player_json): when a session
+        // is loaded, attach SAPISIDHASH + Cookie so account-scoped browse/search
+        // sees the signed-in identity. Anonymous behavior is unchanged otherwise.
+        let session = yt_session_auth();
+        if let Some(sapisid) = session.sapisid.as_deref() {
+            req = req.header(
+                "Authorization",
+                format!(
+                    "SAPISIDHASH {}",
+                    sapisid_hash(sapisid, "https://music.youtube.com")
+                ),
+            );
+            if let Some(cookie) = session.cookie.as_deref() {
+                req = req.header("Cookie", cookie);
+            }
         }
         match req.json(body).send().await {
             Ok(res) => {

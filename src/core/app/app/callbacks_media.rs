@@ -401,10 +401,65 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         let mut a = state.borrow_mut();
         a.store.settings.lyrics_theme_css = ui.get_lyric_theme_source().to_string();
         a.store.settings.lyrics_font_family = ui.get_lyric_font_family().to_string();
+        a.store.settings.theme_sun = ui.get_theme_sun_draft().to_string();
         a.store.settings.theme_entire_player = ui.get_theme_entire_player_draft();
         crate::themes::apply_settings(&ui, &a.store.settings);
         persist(&ui, &a);
         ui.set_dialog("".into());
+    });
+    bind!(on_import_theme_file, |ui, _state| {
+        if let Some(path) = crate::dialogs::FileDialog::new()
+            .add_filter("Vey theme", &["sun"])
+            .pick_file()
+        {
+            match std::fs::read_to_string(&path) {
+                Ok(text) if text.len() <= 65536 => {
+                    let (_, warnings) = crate::theme_engine::parse_sun(&text);
+                    ui.set_theme_sun_draft(text.into());
+                    ui.set_lyric_style_status(if warnings.is_empty() {
+                        "Тему *.sun завантажено".into()
+                    } else {
+                        warnings.join("; ").into()
+                    });
+                    crate::lyric_appearance::preview(&ui);
+                }
+                Ok(_) => ui.set_lyric_style_status("Файл теми перевищує 64 KiB".into()),
+                Err(error) => ui.set_lyric_style_status(error.to_string().into()),
+            }
+        }
+    });
+    bind!(on_export_theme_file, |ui, state| {
+        let draft = ui.get_theme_sun_draft().to_string();
+        let text = if draft.trim().is_empty() {
+            state.borrow().store.settings.theme_sun.clone()
+        } else {
+            draft
+        };
+        let text = if text.trim().is_empty() {
+            let a = state.borrow();
+            let bytes = a.store.settings.lyrics_theme_css.clone();
+            drop(a);
+            let theme = crate::theme_engine::sun_from_preset(&crate::theme_engine::default_theme());
+            let _ = &bytes;
+            crate::theme_engine::sun_to_text(&theme)
+        } else {
+            text
+        };
+        let tx = state.borrow().tx.clone();
+        state.borrow().rt.spawn_blocking(move || {
+            let result = crate::dialogs::FileDialog::new()
+                .add_filter("Vey theme", &["sun"])
+                .set_file_name("vey-theme.sun")
+                .save_file()
+                .map(|path| std::fs::write(path, text.as_bytes()).map_err(|e| e.to_string()))
+                .transpose()
+                .and_then(|value| value.ok_or_else(|| "Скасовано".to_string()).map(|_| ()))
+                .map_err(|e| e.to_string());
+            let _ = tx.send(super::Event::Message(match result {
+                Ok(()) => "Тему збережено у файл *.sun".to_string(),
+                Err(e) => e,
+            }));
+        });
     });
     bind!(on_import_lyric_font, |ui, _state| {
         if let Some(path) = crate::dialogs::FileDialog::new()
@@ -443,7 +498,8 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
                     let result = ls::fetch_from_urls(&t, &urls).await;
                     let _ = tx.send(Event::Lyrics(t.path, generation, result));
                 }));
-            } else if let Some((mut parsed, format, sync_type)) = crate::lyrics::parse_payload(&raw) {
+            } else if let Some((mut parsed, format, sync_type)) = crate::lyrics::parse_payload(&raw)
+            {
                 if sync_type != LyricsSyncType::Plain {
                     crate::lyrics::complete_timing(
                         &mut parsed,
@@ -459,8 +515,9 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
                     sync_type,
                     format: format.into(),
                     lyrics: parsed,
-                
-            ..Default::default()}];
+
+                    ..Default::default()
+                }];
                 let alts = a.alternatives.clone();
                 a.store.remember_lyrics_choice(&t, &alts[0]);
                 a.store.cache_lyrics(t.path.clone(), alts);
@@ -642,8 +699,82 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         ui.set_active_view("explore".into());
         browse(state, &ui, None, true);
     });
-    bind!(on_open_login, |ui, _state| {
+    bind!(on_open_external_url, |_ui, _state, url| {
+        let url = url.to_string();
+        if url.starts_with("https://unison.betterlyrics.org/") {
+            let _ = crate::native::open_url(&url);
+        }
+    });
+    bind!(on_open_login, |ui, state| {
         report(&ui, core::open_ytm_login());
+        // Callback half of the sign-in: YouTube Music opens in the system
+        // browser; once the user signs in, the browser stores the session and
+        // this watcher adopts it without a second action. Silent unless the
+        // stored session actually changed, so an existing pairing never
+        // produces a spurious "connected" message.
+        #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
+        {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            static WATCHING: AtomicBool = AtomicBool::new(false);
+            if !WATCHING.swap(true, Ordering::SeqCst) {
+                let a = state.borrow();
+                let tx = a.tx.clone();
+                a.rt.spawn(async move {
+                    let store = crate::storage::data_dir().join("yt-cookies.txt");
+                    let before = std::fs::read(&store).ok();
+                    for _ in 0..20 {
+                        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                        let paired = tokio::task::spawn_blocking(|| {
+                            crate::native::probe_and_store_browser_session(true)
+                        })
+                        .await
+                        .unwrap_or(false);
+                        if !paired {
+                            continue;
+                        }
+                        if std::fs::read(&store).ok() != before {
+                            let _ =
+                                tx.send(Event::Message("YouTube Music підключено до Vey".into()));
+                        }
+                        break;
+                    }
+                    WATCHING.store(false, Ordering::SeqCst);
+                });
+            }
+        }
+    });
+    // Explicit pairing, never automatic: the user signs in to YouTube Music
+    // in the default browser first (on_open_login), then this action adopts
+    // that browser session as the Vey-paired YouTube Music session.
+    bind!(on_import_browser_cookies, |ui, state| {
+        ui.set_status("Підключення YouTube Music до Vey…".into());
+        let a = state.borrow();
+        let tx = a.tx.clone();
+        a.rt.spawn(async move {
+            let paired = tokio::task::spawn_blocking(|| {
+                crate::native::probe_and_store_browser_session(true)
+            })
+            .await
+            .unwrap_or(false);
+            if paired {
+                // Synthesize a home Connection from the validated identity
+                // when none exists yet, so cloud sync carries owner/baselines.
+                let _ = tokio::task::spawn_blocking(|| {
+                    let identity = crate::music_accounts::take_probe_identity();
+                    crate::music_accounts::note_browser_session(
+                        identity.as_ref().map(|(owner, _)| owner.clone()),
+                        identity.as_ref().map(|(_, label)| label.clone()),
+                    );
+                })
+                .await;
+            }
+            let message = if paired {
+                "YouTube Music підключено до Vey".to_string()
+            } else {
+                "Не знайдено сесії YouTube у браузерах. Увійдіть через «Відкрити YouTube Music» і спробуйте ще раз".to_string()
+            };
+            let _ = tx.send(Event::Message(message));
+        });
     });
     bind!(on_clear_history, |ui, state| {
         let mut a = state.borrow_mut();

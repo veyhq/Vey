@@ -4,9 +4,9 @@ import { I18n } from "../../../../ui/shared/i18n.slint";
 import { Motion } from "../../../../ui/shared/motion.slint";
 import { PhoneColors, PhoneIcon } from "parts.slint";
 
-export struct TrackRow { title: string, artist: string, album: string, duration: string, path: string, art: image, liked: bool, downloaded: bool, downloading: bool, download-progress: int, selected: bool, missing: bool }
+import { TrackRow, PlaylistRow } from "../../../../ui/shared/dialog-content.slint";
+export { TrackRow, PlaylistRow }
 export struct LibraryCollectionRow { kind: string, key: string, title: string, subtitle: string, count: int, art: image }
-export struct PlaylistRow { id: string, name: string, detail: string, art: image }
 
 // The ListView repeater clamps to the last delegate and estimates scroll size
 // from delegate heights. Use whole empty slots to keep its estimate exact,
@@ -204,8 +204,9 @@ export component PhoneLibrary inherits Rectangle {
                         }
                         PhoneIcon { icon-size: 15px; width: 38px; height: 46px; icon: @image-url("overflow.svg"); label: I18n.tr("Дії з композицією"); clicked => { root.more(i, row.track.missing); } }
                     }
-                    if i + 1 < root.tracks.length: Rectangle {
-    x: 54px; y: parent.height - 1px; width: max(0px, parent.width - 54px); height: 1px; background: PhoneColors.hairline;
+                    Rectangle {
+                        visible: i + 1 < root.tracks.length;
+                        x: 54px; y: parent.height - 1px; width: max(0px, parent.width - 54px); height: 1px; background: PhoneColors.hairline;
                     }
                     accessible-role: button;
                     accessible-label: row.track.title + " · " + row.track.artist;

@@ -53,7 +53,8 @@ component HeroPill inherits Rectangle {
             reject
         }
     }
-    if keys.has-focus: Rectangle {
+    Rectangle {
+        visible: keys.has-focus;
         width: 100%; height: 100%; border-radius: 20px;
         border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
     }

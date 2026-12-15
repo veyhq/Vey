@@ -13,9 +13,12 @@ youtube-music = ["dep:reqwest"]
 full = ["youtube-data", "youtube-music"]
 
 [dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha1 = "0.10"
+futures-util = { version = "0.3", features = ["sink", "std"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake"] }
 thiserror = "2"
 url = "2"
 

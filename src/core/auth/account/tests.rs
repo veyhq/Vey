@@ -326,8 +326,9 @@ fn catalog_collects_lyrics_from_local_alias_when_public_track_has_none() {
                 }],
                 ..Default::default()
             },
-        
-        ..Default::default()}],
+
+            ..Default::default()
+        }],
     );
     let pending = catalog_candidates(&store, &BTreeMap::new());
     assert_eq!(pending.len(), 1);
@@ -365,8 +366,9 @@ fn catalog_snapshot_packs_non_dominated_variants_and_sorts_by_quality() {
             }],
             ..Default::default()
         },
-    
-    ..Default::default()};
+
+        ..Default::default()
+    };
     store.cache_lyrics(
         remote.path,
         vec![make("provider-a", 0), make("provider-b", 1000)],
@@ -420,8 +422,9 @@ fn catalog_packing_keeps_higher_ranked_lower_tier_variant_and_sorts_richsync_fir
             }],
             ..Default::default()
         },
-    
-    ..Default::default()};
+
+        ..Default::default()
+    };
     let synced_lrclib = crate::lyrics::LyricsAlternative {
         provider: "LRCLIB".into(),
         sync_type: crate::lyrics::LyricsSyncType::Synced,
@@ -435,8 +438,9 @@ fn catalog_packing_keeps_higher_ranked_lower_tier_variant_and_sorts_richsync_fir
             }],
             ..Default::default()
         },
-    
-    ..Default::default()};
+
+        ..Default::default()
+    };
     store.cache_lyrics(track.path, vec![plain_unison, synced_lrclib]);
     let items = catalog_candidates(&snapshot(&store), &BTreeMap::new());
     assert_eq!(items.len(), 1);
@@ -478,8 +482,9 @@ fn catalog_pyramid_prefers_higher_sync_quality_over_lower_timed_top_provider() {
             }],
             ..Default::default()
         },
-    
-    ..Default::default()};
+
+        ..Default::default()
+    };
     let synced_better = crate::lyrics::LyricsAlternative {
         provider: "Better Lyrics".into(),
         sync_type: crate::lyrics::LyricsSyncType::Synced,
@@ -493,8 +498,9 @@ fn catalog_pyramid_prefers_higher_sync_quality_over_lower_timed_top_provider() {
             }],
             ..Default::default()
         },
-    
-    ..Default::default()};
+
+        ..Default::default()
+    };
     store.cache_lyrics(track.path, vec![plain_unison, synced_better]);
     let items = catalog_candidates(&snapshot(&store), &BTreeMap::new());
     assert_eq!(items.len(), 1);
@@ -537,8 +543,9 @@ fn catalog_waits_for_a_public_identity_for_local_tracks() {
                 }],
                 ..Default::default()
             },
-        
-        ..Default::default()}],
+
+            ..Default::default()
+        }],
     );
     let items = catalog_candidates(&snapshot(&store), &BTreeMap::new());
     assert!(items.is_empty());
@@ -565,8 +572,9 @@ fn catalog_does_not_submit_orphaned_lyrics_even_with_song_metadata() {
             }],
             ..Default::default()
         },
-    
-    ..Default::default()};
+
+        ..Default::default()
+    };
     store.cache_lyrics(
         "C:/private/one.mp3".into(),
         vec![lyrics(Some("Song"), Some("Artist"))],
@@ -680,8 +688,9 @@ fn catalog_splits_provider_versions_without_losing_them() {
                     }],
                     ..Default::default()
                 },
-            
-            ..Default::default()})
+
+                ..Default::default()
+            })
             .collect(),
         ..Default::default()
     };
@@ -771,8 +780,9 @@ fn catalog_acknowledges_only_after_every_fragment_and_v2_response() {
             format: "plain".into(),
             sync_type: crate::lyrics::LyricsSyncType::Plain,
             lyrics: crate::lyrics::ParsedLyrics::default(),
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         let item = CatalogImportTrack {
             path: "yt://abcdefghijk".into(),
             title: "Song".into(),
@@ -930,8 +940,9 @@ fn catalog_retry_keeps_public_metadata_and_cached_lyrics_only_until_acknowledged
                 }],
                 ..Default::default()
             },
-        
-        ..Default::default()}],
+
+            ..Default::default()
+        }],
     );
 
     let pending = catalog_candidates(&store, &BTreeMap::new());
@@ -1354,8 +1365,9 @@ fn catalog_fragment_padding_leaves_room_when_part_is_near_limit() {
             }],
             ..Default::default()
         },
-    
-    ..Default::default()};
+
+        ..Default::default()
+    };
     let big_item = CatalogImportTrack {
         path: "yt://bigsong0001".into(),
         title: "Big Song".into(),

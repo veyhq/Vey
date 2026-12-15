@@ -1,0 +1,161 @@
+import { I18n } from "i18n.slint";
+import { Motion } from "motion.slint";
+import { Tokens } from "tokens.slint";
+import { Action } from "controls.slint";
+import { ComboBox } from "choices.slint";
+import { ScrollView } from "std-widgets.slint";
+import { LyricsSettings } from "../lyrics/lyrics-settings.slint";
+
+export component ToolsPanel inherits Rectangle {
+    in property <bool> mobile;
+    in property <bool> open-requested;
+    in property <bool> snap-navigation;
+    in property <bool> dialog-open;
+    in-out property <bool> player-tools;
+    in property <bool> player-page-ready;
+    in-out property <string> lyrics-provider;
+    in-out property <bool> lyrics-romanization;
+    in-out property <bool> lyrics-translation;
+    in-out property <float> lyrics-secondary-gap;
+    in-out property <string> lyrics-translation-language;
+    in property <string> lyrics-enrichment-status;
+    in-out property <bool> lyrics-reduced-motion;
+    in-out property <bool> lyrics-stage;
+    in-out property <bool> lyrics-passive-scroll;
+    in property <[string]> providers;
+    in-out property <int> provider-index;
+    in property <string> lyrics-credits;
+    in property <bool> shuffle;
+    in property <string> repeat-mode;
+    in property <int> lyrics-offset;
+    in-out property <bool> native-file-tools;
+    in property <string> current-track-key;
+    in property <bool> current-local;
+    in property <string> current-video-id;
+    in property <bool> current-downloaded;
+    in property <bool> current-downloading;
+    in property <int> current-download-progress;
+    in-out property <bool> player-tools-open;
+
+    callback close-tools();
+    callback open-settings();
+    callback show-lyric-style();
+    callback provider-changed(string);
+    callback display-changed();
+    callback mode-changed();
+    callback choose-provider(int);
+    callback refresh-lyrics();
+    callback copy-lyrics();
+    callback toggle-shuffle();
+    callback toggle-repeat();
+    callback adjust-offset(int);
+    callback radio();
+    callback add-to-playlist();
+    callback sync-tags();
+    callback download(int);
+    callback choose-cover();
+    callback save-cover();
+    callback open-paste();
+    callback preferences-changed();
+
+    private property <bool> track-tools: false;
+    private property <bool> open: open-requested && player-page-ready && !dialog-open;
+    out property <float> reveal: open ? 1 : 0;
+    animate reveal { duration: snap-navigation ? 0ms : open ? 240ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    visible: mobile ? reveal > 0.001 : open;
+    opacity: mobile ? reveal : 1;
+    background: Tokens.neutral-100;
+    border-radius: mobile ? min(14px, min(self.width, self.height) / 2) : Tokens.radius-lg;
+    clip: true;
+    changed visible => { if !self.visible && !dialog-open { track-tools = false; } }
+    TouchArea { }
+    VerticalLayout {
+        padding: Tokens.space-3; spacing: Tokens.space-1;
+        HorizontalLayout {
+            height: 44px;
+            spacing: 4px;
+            Text { text: I18n.tr("Слова пісень"); font-size: 1.2857rem; font-weight: 700; color: Tokens.ink-100; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; min-width: 0px; }
+            Action { icon: @image-url("../../assets/icons/Settings.svg"); label: I18n.tr("Налаштування"); comfortable: true; clicked => { open-settings(); } }
+            Action { icon: @image-url("../../assets/icons/X.svg"); label: I18n.tr("Закрити"); comfortable: true; clicked => { close-tools(); } }
+        }
+        ScrollView {
+            content-width: self.width;
+            content-height: mobile ? tools-scroll-content.preferred-height : max(self.height, tools-scroll-content.preferred-height);
+            horizontal-scrollbar-policy: always-off;
+            tools-scroll-content := VerticalLayout {
+                spacing: Tokens.space-2;
+                padding-right: mobile ? 10px : 0px;
+                LyricsSettings {
+                    embedded: true;
+                    show-title: false;
+                    minimal: true;
+                    appearance => { show-lyric-style(); }
+                    provider <=> lyrics-provider;
+                    romanization <=> lyrics-romanization;
+                    translation <=> lyrics-translation;
+                    secondary-gap <=> lyrics-secondary-gap;
+                    language <=> lyrics-translation-language;
+                    status: lyrics-enrichment-status;
+                    reduced-motion <=> lyrics-reduced-motion;
+                    stage <=> lyrics-stage;
+                    passive <=> lyrics-passive-scroll;
+                    provider-changed(value) => { provider-changed(value); }
+                    display-changed => { display-changed(); }
+                    mode-changed => { mode-changed(); }
+                }
+                Action { text: I18n.tr("Інструменти треку"); wide: true; selected: track-tools; clicked => { track-tools = !track-tools; } }
+        if track-tools: VerticalLayout {
+        spacing: Tokens.space-2;
+        HorizontalLayout {
+            spacing: 8px;
+            ComboBox { horizontal-stretch: 1; height: Tokens.metric-control-xl; model: providers; current-index <=> provider-index; selected(value) => {choose-provider(provider-index);} }
+            Action { icon: @image-url("../../assets/icons/RefreshCw.svg"); label: I18n.tr("Оновити слова"); comfortable: true; clicked => {refresh-lyrics();} }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Action {text: I18n.tr("Вставити"); clicked => {open-paste();} }
+            Action {text: I18n.tr("Копіювати"); clicked => {copy-lyrics();} }
+            Rectangle {horizontal-stretch:1;}
+        }
+        if lyrics-credits != "": Text {
+            text: lyrics-credits; color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Tokens.space-2;
+            Action { comfortable: true; icon: @image-url("../../assets/icons/Shuffle.svg"); label: I18n.tr("Перемішати"); selected: shuffle; clicked => { toggle-shuffle(); } }
+            Action { comfortable: true; icon: @image-url("../../assets/icons/Repeat.svg"); label: I18n.tr("Повтор"); selected: repeat-mode != "off"; clicked => { toggle-repeat(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {text:I18n.tr("Зсув");color:Tokens.ink-300;vertical-alignment:center;horizontal-stretch:1;}
+            Action {text:"−";label:I18n.tr("Зсув на 100 мс назад");min-width:56px;max-width:56px;outlined:true;clicked=>{adjust-offset(-100);} }
+            Text {text:lyrics-offset+I18n.tr(" мс");width: mobile ? 48px : 72px;color:Tokens.ink-100;horizontal-alignment:center;vertical-alignment:center;}
+            Action {text:"+";label:I18n.tr("Зсув на 100 мс вперед");min-width:56px;max-width:56px;outlined:true;clicked=>{adjust-offset(100);} }
+        }
+        // Three 84px+ actions need ~316px, which only the desktop panel
+        // provides. Phones split them so nothing is clipped.
+        HorizontalLayout {
+            spacing: 8px;
+            Action {text:I18n.tr("Радіо");outlined:true;clicked=>{radio();} }
+            Action {text:I18n.tr("До плейлиста");outlined:true;clicked=>{add-to-playlist();} }
+            Action {text:I18n.tr("YT теги");outlined:true;clicked=>{sync-tags();} }
+            Rectangle {horizontal-stretch:1;}
+        }
+        if current-video-id != "": HorizontalLayout {
+            spacing: 8px;
+            Action { text: current-downloaded ? I18n.tr("Завантажено") : current-downloading ? (current-download-progress >= 0 ? current-download-progress + "% · " + I18n.tr("Скасувати") : I18n.tr("Скасувати завантаження")) : I18n.tr("Завантажити"); outlined: true; clicked => { download(-1); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if native-file-tools && current-track-key != "": HorizontalLayout {
+            spacing: 8px;
+            if current-local: Action { text: I18n.tr("Обкладинка"); label: I18n.tr("Вибрати обкладинку для файлу"); outlined: true; clicked => { choose-cover(); } }
+            Action { text: I18n.tr("Зберегти"); label: I18n.tr("Зберегти обкладинку"); outlined: true; clicked => { save-cover(); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        }
+            }
+        }
+    }
+}

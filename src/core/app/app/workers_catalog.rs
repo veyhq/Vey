@@ -410,6 +410,15 @@ pub(super) async fn fetch_decoded_cover(url: &str) -> Option<image::RgbaImage> {
         .ok()
 }
 
+/// A `maxresdefault`/`sddefault` URL for a video without real thumbnails
+/// at that size can answer with a tiny placeholder image instead of a
+/// 404; serving that as the cover looks broken, so fall through to the
+/// next URL whenever a high-res candidate decodes suspiciously small.
+pub(super) fn is_placeholder_cover(url: &str, img: &image::RgbaImage) -> bool {
+    (url.contains("maxresdefault") || url.contains("sddefault"))
+        && img.width().max(img.height()) <= 200
+}
+
 pub(super) fn can_start_art(pending: usize, current_waiting: bool) -> bool {
     pending < MAX_ART_IN_FLIGHT || (pending == MAX_ART_IN_FLIGHT && current_waiting)
 }
@@ -474,7 +483,9 @@ pub(super) fn pump_art(a: &mut App) {
                 let direct_urls = crate::artwork::remote_urls(&track);
                 for url in &direct_urls {
                     if let Some(img) = fetch_decoded_cover(&url).await {
-                        return Ok((img, true));
+                        if !is_placeholder_cover(url, &img) {
+                            return Ok((img, true));
+                        }
                     }
                 }
 
@@ -495,7 +506,9 @@ pub(super) fn pump_art(a: &mut App) {
                         matched.thumbnail_url = song.thumbnail_url;
                         for url in crate::artwork::remote_urls(&matched) {
                             if let Some(img) = fetch_decoded_cover(&url).await {
-                                return Ok((img, true));
+                                if !is_placeholder_cover(&url, &img) {
+                                    return Ok((img, true));
+                                }
                             }
                         }
                         return Err("Artwork image could not be loaded".to_string());

@@ -20,6 +20,10 @@ extern "C" {
     fn read_json() -> js_sys::Promise;
     #[wasm_bindgen(js_name=downloadJson)]
     fn download_json(text: &str);
+    #[wasm_bindgen(js_name=readSunFile)]
+    fn read_sun_file() -> js_sys::Promise;
+    #[wasm_bindgen(js_name=downloadSun)]
+    fn download_sun(text: &str);
     #[wasm_bindgen(js_name=fileUrl)]
     fn file_url(path: &str) -> String;
     #[wasm_bindgen(js_name=unlinkFile)]

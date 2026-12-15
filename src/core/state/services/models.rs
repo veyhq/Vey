@@ -191,12 +191,19 @@ pub struct Settings {
     #[serde(skip, default = "normal_playback_rate")]
     pub rate: f32,
     pub art_mode: String,
+    /// Clip quality: "auto" (by measured network speed) or a max height
+    /// ("240" / "360" / "480") chosen manually in the picker.
+    pub video_quality: String,
     pub download_badge_shown: bool,
     pub download_badge_style: String,
     pub download_badge_position: String,
     pub lyrics_provider: String,
     pub lyrics_theme_css: String,
     pub lyrics_font_family: String,
+    /// Raw `*.sun` theme file (Vey's own sectioned DSL). When non-empty it
+    /// wins over `lyrics_theme_css`: it is parsed and compiled to the same
+    /// CSS variables the CSS path consumes.
+    pub theme_sun: String,
     pub theme_entire_player: bool,
     pub lyrics_romanization: bool,
     pub lyrics_translation: bool,
@@ -291,12 +298,14 @@ impl Default for Settings {
             color_hue: 210,
             rate: 1.,
             art_mode: "cover".into(),
+            video_quality: "auto".into(),
             download_badge_shown: true,
             download_badge_style: "triangle".into(),
             download_badge_position: "bottom-right".into(),
             lyrics_provider: "auto".into(),
             lyrics_theme_css: String::new(),
             lyrics_font_family: String::new(),
+            theme_sun: String::new(),
             theme_entire_player: true,
             lyrics_romanization: true,
             lyrics_translation: true,

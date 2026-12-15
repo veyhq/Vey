@@ -32,11 +32,11 @@ export component VolumeSetting inherits VerticalLayout {
 
     padding-left: 14px;
     padding-right: 16px;
-    padding-top: 12px;
-    padding-bottom: 2px;
+    padding-top: 8px;
+    padding-bottom: 0px;
 
     HorizontalLayout {
-        height: 26px;
+        height: 24px;
         spacing: 12px;
         Image {
             width: 22px; height: 22px;
@@ -53,7 +53,7 @@ export component VolumeSetting inherits VerticalLayout {
         }
     }
     TonalSlider {
-        height: TouchStyle.mobile ? 44px : 40px;
+        height: TouchStyle.mobile ? 44px : 36px;
         value <=> root.value; label: I18n.tr("Гучність");
         changed(value) => { root.changed(value); }
     }
@@ -74,15 +74,29 @@ export component SettingsOverview inherits VerticalLayout {
     callback open(string);
     callback home-layout();
 
-    spacing: 6px;
-    Text {
-        height: root.compact-height ? 44px : TouchStyle.mobile ? 84px : 72px;
-        text: I18n.tr("Налаштування");
-        color: Tokens.ink-100;
-        font-size: root.compact-height ? 1.8571rem : 2.5714rem;
-        font-weight: 700;
-        horizontal-alignment: center; vertical-alignment: center;
-        overflow: elide;
+    spacing: 4px;
+    HorizontalLayout {
+        height: root.compact-height ? 36px : 44px;
+        spacing: 10px;
+        Text {
+            text: I18n.tr("Налаштування");
+            color: Tokens.ink-100;
+            font-size: root.compact-height ? 1.5714rem : 1.8571rem;
+            font-weight: 700;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            overflow: elide;
+        }
+        Text {
+            visible: !root.compact-height;
+            text: "Vey " + root.version;
+            color: Tokens.ink-300;
+            font-size: 0.9286rem;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 
     SectionLabel { text: I18n.tr("Відтворення"); }
@@ -91,6 +105,7 @@ export component SettingsOverview inherits VerticalLayout {
         RowDivider { }
         SettingsRow {
             text: I18n.tr("Слова пісень");
+            detail: I18n.tr("Таймінг і вигляд слів");
             icon: @image-url("../../assets/icons/Music2.svg");
             clicked => { root.open("lyrics"); }
         }
@@ -99,9 +114,16 @@ export component SettingsOverview inherits VerticalLayout {
     SectionLabel { text: I18n.tr("Вигляд"); }
     SettingsGroup {
         SettingsRow {
-            text: I18n.tr("Теми плеєра"); detail: root.appearance;
+            text: I18n.tr("Теми плеєра"); value: root.appearance;
             icon: @image-url("../../assets/icons/Palette.svg");
             clicked => { root.open("appearance"); }
+        }
+        RowDivider { }
+        SettingsRow {
+            text: I18n.tr("Вигляд слів");
+            value: "*.sun";
+            icon: @image-url("../../assets/icons/Music2.svg");
+            clicked => { root.open("lyrics"); }
         }
         RowDivider { }
         SwitchRow {
@@ -116,7 +138,7 @@ export component SettingsOverview inherits VerticalLayout {
         }
         RowDivider { }
         SettingsRow {
-            text: I18n.tr("Мова інтерфейсу"); detail: root.language;
+            text: I18n.tr("Мова інтерфейсу"); value: root.language;
             icon: @image-url("../../assets/icons/Languages.svg");
             clicked => { root.open("language"); }
         }
@@ -124,29 +146,23 @@ export component SettingsOverview inherits VerticalLayout {
 
     SectionLabel { text: I18n.tr("Бібліотека"); }
     SettingsGroup {
-        SettingsRow {
-            text: I18n.tr("Джерела музики");
-            detail: I18n.np(root.source-count, "джерело", "джерела", "джерел");
-            icon: @image-url("../../assets/icons/Library.svg");
-            clicked => { root.open("library"); }
-        }
-        RowDivider { }
-        SettingsRow {
-            text: I18n.tr("Акаунт Vey"); detail: root.account;
-            icon: @image-url("../../assets/icons/User.svg"); accent: root.signed-in;
-            clicked => { root.open("account"); }
-        }
-        RowDivider { }
-        SettingsRow {
-            text: I18n.tr("Резервні копії");
-            icon: @image-url("../../assets/icons/Cloud.svg");
-            clicked => { root.open("data"); }
-        }
-        RowDivider { }
-        SettingsRow {
-            text: I18n.tr("Про застосунок"); detail: "Vey " + root.version;
-            icon: @image-url("../../assets/icons/Info.svg");
-            clicked => { root.open("about"); }
+        for idx in [0, 1, 2, 3]: SettingsRow {
+            text: idx == 0 ? I18n.tr("Джерела музики")
+                : idx == 1 ? I18n.tr("Акаунт Vey")
+                : idx == 2 ? I18n.tr("Резервні копії")
+                : I18n.tr("Про застосунок");
+            detail: idx == 1 && !root.signed-in ? I18n.tr("Увійдіть, щоб синхронізувати бібліотеку") : "";
+            value: idx == 0 ? I18n.np(root.source-count, "джерело", "джерела", "джерел")
+                : idx == 1 ? root.account
+                : idx == 3 ? ("Vey " + root.version)
+                : "";
+            icon: idx == 0 ? @image-url("../../assets/icons/Library.svg")
+                : idx == 1 ? @image-url("../../assets/icons/User.svg")
+                : idx == 2 ? @image-url("../../assets/icons/Cloud.svg")
+                : @image-url("../../assets/icons/Info.svg");
+            accent: idx == 1 && root.signed-in;
+            divider: idx < 3;
+            clicked => { root.open(idx == 0 ? "library" : idx == 1 ? "account" : idx == 2 ? "data" : "about"); }
         }
     }
 }

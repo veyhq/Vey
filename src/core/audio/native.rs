@@ -24,6 +24,9 @@ mod sub_audio_engine;
 mod sub_scan;
 #[path = "native/types.rs"]
 mod sub_types;
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+#[path = "native/yt_cookies.rs"]
+mod sub_yt_cookies;
 #[path = "native/ytm_browse.rs"]
 mod sub_ytm_browse;
 #[path = "native/ytm_catalog.rs"]
@@ -32,6 +35,9 @@ mod sub_ytm_catalog;
 mod sub_ytm_download;
 #[path = "native/ytm_match.rs"]
 mod sub_ytm_match;
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+#[path = "native/ytm_remux.rs"]
+mod sub_ytm_remux;
 #[path = "native/ytm_resolve.rs"]
 mod sub_ytm_resolve;
 #[path = "native/ytm_search.rs"]
@@ -50,6 +56,11 @@ pub use sub_scan::*;
 #[allow(unused_imports)]
 use sub_types::*;
 pub use sub_types::*;
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+#[allow(unused_imports)]
+use sub_yt_cookies::*;
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+pub use sub_yt_cookies::*;
 #[allow(unused_imports)]
 use sub_ytm_browse::*;
 pub use sub_ytm_browse::*;
@@ -62,6 +73,9 @@ pub use sub_ytm_download::*;
 #[allow(unused_imports)]
 use sub_ytm_match::*;
 pub use sub_ytm_match::*;
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+#[allow(unused_imports)]
+use sub_ytm_remux::*;
 #[allow(unused_imports)]
 use sub_ytm_resolve::*;
 #[allow(unused_imports)]
@@ -69,6 +83,7 @@ use sub_ytm_search::*;
 pub use sub_ytm_search::*;
 #[allow(unused_imports)]
 use sub_ytm_streams::*;
+#[allow(unused_imports)]
 pub use sub_ytm_streams::*;
 #[allow(unused_imports)]
 use sub_ytm_thumbnails::*;

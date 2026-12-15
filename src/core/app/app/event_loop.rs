@@ -7,7 +7,6 @@ pub(super) fn start_event_timer(
     let weak = w.as_weak();
     let shared = a.clone();
     let timer = slint::Timer::default();
-    let mut last_status = Instant::now();
     let mut last_seek_serial = 0;
     let mut last_time_secs: (u64, u64) = (u64::MAX, u64::MAX);
     let mut last_label_path = String::new();
@@ -23,6 +22,8 @@ pub(super) fn start_event_timer(
     let mut media_window_ready_at: Option<Instant> = None;
     #[cfg(target_os = "android")]
     let mut last_permission_check = Instant::now();
+    #[cfg(target_os = "android")]
+    let mut last_android_poll = Instant::now();
     #[cfg(target_os = "android")]
     let mut last_android_media_update = Instant::now();
     #[cfg(target_os = "android")]
@@ -700,10 +701,10 @@ pub(super) fn start_event_timer(
                             for key in &related {
                                 a.art_failed.remove(key);
                                 if !a.art.contains_key(key) {
-                                    // Bounded cache: a 768px RGBA cover is ~2.36 MB, so
+                                    // Bounded cache: a 1280px RGBA cover is ~6.55 MB, so
                                     // an unbounded map grows without limit on a large
                                     // library. Evict the oldest decoded cover.
-                                    const ART_CACHE_LIMIT: usize = 96;
+                                    const ART_CACHE_LIMIT: usize = 48;
                                     while a.art_order.len() >= ART_CACHE_LIMIT {
                                         if let Some(oldest) = a.art_order.pop_front() {
                                             a.art.remove(&oldest);
@@ -866,7 +867,8 @@ pub(super) fn start_event_timer(
                 crate::track_model::rebind_playlist(&w);
             }
             #[cfg(target_os = "android")]
-            if last_status.elapsed() >= Duration::from_millis(100) {
+            if last_android_poll.elapsed() >= Duration::from_millis(100) {
+                last_android_poll = Instant::now();
                 if let Ok(event) = crate::android::media_poll() {
                     if !event.is_empty() {
                         handle_android_media_event(&shared, &w, &event);
@@ -878,11 +880,11 @@ pub(super) fn start_event_timer(
                 a.save_due.set(None);
                 a.saver.request(a.store.clone());
             }
-            // Deliver results at frame cadence; poll the clock independently.
-            if last_status.elapsed() < Duration::from_millis(100) {
-                return;
-            }
-            last_status = Instant::now();
+            // Poll the clock every timer tick (16 ms): `player_status`
+            // extrapolates position between audio-thread samples, so the
+            // seek bar, time label and player state stay smooth instead of
+            // stepping at 10 Hz. The expensive consumers below keep their
+            // own throttles (media session ~1 s, Android media update ~1 s).
             if !a.loading && !a.loaded_path.is_empty() {
                 let status_started = Instant::now();
                 let status = core::player_status(&a.audio);

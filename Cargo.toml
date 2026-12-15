@@ -1,6 +1,6 @@
 [package]
 name = "vey"
-version = "0.1.50"
+version = "0.5.0"
 edition = "2021"
 build = "build.rs"
 
@@ -13,6 +13,11 @@ opt-level = 0
 debug = 0
 codegen-units = 256
 
+[profile.dev.package.braccato-slint]
+opt-level = 0
+debug = 0
+codegen-units = 256
+
 [profile.dev.package."*"]
 debug = 0
 opt-level = 1
@@ -21,10 +26,23 @@ opt-level = 1
 opt-level = 2
 
 [profile.release]
+# Shipping profile: maximum size compression. -Oz + fat LTO + one codegen
+# unit gives LLVM the whole program for dead-code elimination and merging.
+# Slow to build on purpose; use `release-fast` for the edit loop.
 opt-level = "z"
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
+
+# Local release-speed loop: maximum runtime optimization, no fat LTO pass on
+# every relink (CGU 16 + incremental keeps source edits to seconds).
+# Ship with `--release`; iterate with `--profile release-fast`.
+[profile.release-fast]
+inherits = "release"
+opt-level = 3
+lto = false
+codegen-units = 16
+incremental = true
 
 [[bin]]
 name = "vey"
@@ -36,7 +54,7 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 vey-ui = { path = "crates/vey-ui" }
-slint = { version = "1.18.1", features = ["backend-winit", "renderer-femtovg", "raw-window-handle-06", "unstable-fontique-011"] }
+slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-default", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "raw-window-handle-06", "unstable-fontique-011"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 roxmltree = "0.21"
@@ -54,11 +72,11 @@ futures-util = { version = "0.3", features = ["sink"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 vey-lrc = { path = "../vey-lrc" }
-braccato-slint = { path = "third-party/braccato-rust/crates/slint" }
+braccato-slint = { path = "third-party/braccato-rust/crates/slint", default-features = false }
 ttf-parser = "0.25"
 harfrust = "0.12"
 yt-rust = { path = "third-party/yt-rust", default-features = false, features = ["youtube-music"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "cookies", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "cookies", "stream", "gzip"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net"] }
 opus-pure = "0.2.1"
 rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-all"] }
@@ -121,3 +139,10 @@ name = "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 raw-window-handle = "0.6"
+ring = "0.17"
+windows = { version = "0.62", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# Browser cookie-store probing (automatic YouTube session import): SQLite
+# reads of Firefox/Chrome cookie DBs. Desktop-only; WASM/Android skip it.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }

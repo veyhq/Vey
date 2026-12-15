@@ -1,4 +1,4 @@
-//! User-driven Google v3 account chooser in a dedicated installed browser.
+//! User-driven YouTube Music sign-in in a dedicated installed browser.
 //! Only normalized read-only YouTube results cross the browser boundary.
 use crate::library_import::{self, ImportedPlaylist, Provider};
 use futures_util::{SinkExt, StreamExt};
@@ -18,6 +18,10 @@ const SCRIPT: &str = include_str!("../../../assets/youtube-browser.js");
 pub struct Identity {
     pub owner: String,
     pub label: String,
+    /// SAPISID / __Secure-3PAPISID harvested from document.cookie in the tab
+    /// (youtube-browser.js); consumed by the CDP playback-session install.
+    #[serde(default)]
+    pub sapisid: Option<String>,
 }
 pub struct Connected {
     pub target: String,
@@ -37,6 +41,9 @@ fn cancelled(flag: &AtomicBool) -> Result<(), String> {
 }
 fn profile() -> PathBuf {
     crate::storage::data_dir().join("youtube-browser")
+}
+pub(crate) fn profile_root() -> PathBuf {
+    profile()
 }
 fn prepare_profile() -> Result<PathBuf, String> {
     let root = crate::storage::data_dir();
@@ -613,8 +620,10 @@ mod tests {
     #[test]
     fn returned_errors_never_echo_browser_payloads() {
         assert!(!script_error("cookie=private-token").contains("private-token"));
-        assert!(crate::native::YTM_LOGIN_URL
-            .starts_with("https://accounts.google.com/v3/signin/accountchooser?"));
+        // The login entry is YouTube Music itself: hand-built accountchooser
+        // URLs lack the page-issued `dsh` token and Google rejects them with
+        // "This browser or app might not be secure".
+        assert_eq!(crate::native::YTM_LOGIN_URL, "https://music.youtube.com/");
         assert!(!crate::native::YTM_LOGIN_URL.contains("client_id="));
     }
 }

@@ -2,11 +2,19 @@ import { Gloss } from "../shared/gloss.slint";
 import { LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
 import { Tokens } from "../shared/tokens.slint";
 import { I18n } from "../shared/i18n.slint";
-import { Action, PreferenceToggle, TonalSlider, TouchStyle } from "../shared/controls.slint";
-import { LyricThemePicker, LyricThemePreset } from "lyric-theme-picker.slint";
+import { Action, PreferenceToggle, SettingsRow, SwitchRow, TonalSlider, TouchStyle } from "../shared/controls.slint";
+import { LyricThemePreset } from "lyric-theme-picker.slint";
 import { NativeLyrics, LyricStyle } from "native-lyrics.slint";
 import { VeyLrcRow } from "@vey-lrc/lyrics.slint";
 import { PlayerThemeStyle } from "../theme/player-theme.slint";
+
+component SectionHeader inherits VerticalLayout {
+    in property <string> title;
+    in property <string> detail;
+    spacing: 1px;
+    Text { text: root.title; color: Tokens.ink-100; font-size: 1rem; font-weight: 700; overflow: elide; }
+    if root.detail != "": Text { text: root.detail; color: Tokens.ink-300; font-size: 0.7857rem; wrap: word-wrap; overflow: elide; }
+}
 
 component AppearanceSlider inherits VerticalLayout {
     in property <string> label;
@@ -18,11 +26,82 @@ component AppearanceSlider inherits VerticalLayout {
     spacing: 0px;
     HorizontalLayout {
         Text { text: root.label; font-size: 1rem; color: Tokens.ink-100; horizontal-stretch: 1; }
-        Text { text: root.detail; font-size: 0.9286rem; color: Tokens.ink-300; }
+        Rectangle {
+            width: detail-text.preferred-width + 16px; height: 24px; border-radius: 12px;
+            background: Tokens.neutral-200;
+            detail-text := Text {
+                x: 8px; width: max(0px, parent.width - 16px); height: 100%;
+                text: root.detail; font-size: 0.7857rem; color: Tokens.ink-150;
+                horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+            }
+        }
     }
     TonalSlider { height: 44px; label: root.label; value: root.value; minimum: root.minimum; maximum: root.maximum;
         changed(value) => { root.adjusted(value); }
     }
+}
+
+component PresetCard inherits Rectangle {
+    in property <LyricThemePreset> preset;
+    in property <int> index;
+    in property <int> selected-index;
+    in property <bool> entire-player;
+    callback picked(int);
+    private property <bool> selected: root.index == root.selected-index;
+    height: 68px;
+    border-radius: 14px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Tokens.brand-500 : Tokens.neutral-300;
+    background: root.selected ? Tokens.neutral-200 : Tokens.neutral-150;
+    animate background, border-color { duration: 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    VerticalLayout {
+        padding: 8px; spacing: 4px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: root.preset.name; color: Tokens.ink-100; font-size: 0.8571rem; font-weight: 700; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+            if root.selected: Rectangle {
+                width: 18px; height: 18px; border-radius: 9px; background: Tokens.brand-500;
+                Image { x: 3px; y: 3px; width: 12px; height: 12px; source: @image-url("../../assets/icons/Check.svg"); colorize: Tokens.brand-ink; }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1; height: 22px; border-radius: 8px; background: Tokens.neutral-0; clip: true;
+            Text {
+                x: 8px; y: 0px; width: max(0px, parent.width - 70px); height: 100%;
+                text: "Feel music"; color: root.preset.active;
+                font-family: root.preset.family; font-size: 12px; font-weight: root.preset.weight;
+                vertical-alignment: center; overflow: elide;
+            }
+            Rectangle {
+                x: parent.width - 58px; y: 8px; width: 48px; height: 6px; border-radius: 3px;
+                background: root.preset.glow;
+            }
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            Rectangle { width: 14px; height: 14px; border-radius: 7px; background: root.preset.active; border-width: 1px; border-color: Tokens.alpha-10; }
+            Rectangle { width: 14px; height: 14px; border-radius: 7px; background: root.preset.inactive; border-width: 1px; border-color: Tokens.alpha-10; }
+            Rectangle { width: 14px; height: 14px; border-radius: 7px; background: root.preset.glow; border-width: 1px; border-color: Tokens.alpha-10; }
+            Text { text: root.preset.family; color: Tokens.ink-300; font-size: 0.7143rem; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        }
+    }
+    preset-focus := FocusScope {
+        width: 100%; height: 100%; focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.picked(root.index); return accept; }
+            reject
+        }
+    }
+    preset-touch := TouchArea { mouse-cursor: pointer; clicked => { preset-focus.focus(); root.picked(root.index); } }
+    Rectangle {
+        visible: preset-focus.has-focus; x: 0px; y: 0px; width: 100%; height: 100%;
+        border-radius: root.border-radius; border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
+    }
+    accessible-role: button;
+    accessible-label: root.preset.name;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.picked(root.index); }
 }
 
 export component LyricAppearance inherits Rectangle {
@@ -46,6 +125,8 @@ export component LyricAppearance inherits Rectangle {
     in property <string> status;
     in property <bool> valid;
     in property <bool> import-supported;
+    in property <bool> theme-file-supported;
+    in-out property <string> theme-sun;
     in-out property <bool> entire-player;
     in property <PlayerThemeStyle> player-style;
     in property <image> cover;
@@ -54,27 +135,32 @@ export component LyricAppearance inherits Rectangle {
     callback adjusted-color(string,color);
     callback paint();
     callback import-font();
+    callback import-theme();
+    callback export-theme();
     callback apply();
     callback cancel();
     private property <bool> advanced;
+    private property <bool> theme-advanced;
     // Editing any style slider rewrites the source, which makes the custom preset
     // current. Keep the CSS toggle in step so the picker and the editor agree.
     changed preset-index => { root.advanced = root.preset-index == root.presets.length - 1; }
+    in property <bool> floating-card: true;
     private property <bool> playing: true;
     private property <int> preview-time: 1800;
     private property <bool> short-viewport: root.compact && root.height < 500px;
     private property <bool> stacked-actions: root.width < 30rem && (!root.docked || root.width < 20rem);
-    private property <length> preview-top: preview-card.y + editor-scroll.content-y;
-    private property <bool> preview-visible: root.visible && editor-scroll.visible-height > 0px
-        && root.preview-top < editor-scroll.visible-height && root.preview-top + preview-card.height > 0px;
     private property <int> displayed-preview-time: root.reduced ? 1800 : root.preview-time;
-    background: Tokens.neutral-100; border-radius: Tokens.radius-md;
+    background: root.floating-card ? Tokens.neutral-50 : Tokens.neutral-100;
+    border-radius: root.floating-card ? (root.compact ? 20px : 22px) : Tokens.radius-md;
+    border-width: root.floating-card ? 1px : 0px;
+    border-color: Tokens.ink-100.with-alpha(0.14);
+    clip: true;
     forward-focus: dialog-focus;
     init => { dialog-focus.focus(); }
     TouchArea { }
     // Static previews still need to poll for newly prepared lyric textures.
-    Timer { interval: 32ms; running: root.preview-visible; triggered => { root.paint(); } }
-    Timer { interval: 16ms; running: root.preview-visible && root.playing && !root.reduced;
+    Timer { interval: 32ms; running: root.visible; triggered => { root.paint(); } }
+    Timer { interval: 16ms; running: root.visible && root.playing && !root.reduced;
         triggered => { root.preview-time = mod(root.preview-time + 16, 4800); }
     }
     dialog-focus := FocusScope {
@@ -87,85 +173,147 @@ export component LyricAppearance inherits Rectangle {
     }
     VerticalLayout {
         spacing: 0px;
+        // Compact title bar: back, title, subtitle, close; status as a pill below.
         VerticalLayout {
-            padding-top: root.short-viewport ? 10px : root.compact ? 16px : 24px;
-            padding-left: root.compact ? 16px : 24px; padding-right: root.compact ? 16px : 24px;
-            padding-bottom: root.short-viewport ? 6px : 12px; spacing: 4px;
-            Text { text: root.entire-player ? I18n.tr("Теми плеєра") : I18n.tr("Вигляд слів"); color: Tokens.ink-100; font-size: 1.4286rem; font-weight: 700; }
-            if !root.short-viewport: Text { text: root.entire-player ? I18n.tr("Тема плеєра, текст і ефекти") : I18n.tr("Тема, шрифт та ефекти тексту пісні"); color: Tokens.ink-300; font-size: 0.9286rem; wrap: word-wrap; }
-            if root.status != "": Text { text: I18n.tr(root.status); color: root.valid ? Tokens.ink-300 : Tokens.status-danger; font-size: 0.8571rem; wrap: word-wrap; max-height: 64px; overflow: elide; }
+            padding-top: 10px;
+            padding-left: root.compact ? 14px : 16px; padding-right: root.compact ? 14px : 16px;
+            padding-bottom: 8px; spacing: 4px;
+            HorizontalLayout {
+                height: 36px; spacing: 8px;
+                Action {
+                    icon: @image-url("../../assets/icons/ChevronLeft.svg");
+                    label: I18n.tr("Назад до налаштувань");
+                    comfortable: false;
+                    clicked => { root.cancel(); }
+                }
+                VerticalLayout {
+                    alignment: center; spacing: 0px; horizontal-stretch: 1; min-width: 0px;
+                    Text { text: root.entire-player ? I18n.tr("Теми плеєра") : I18n.tr("Вигляд слів"); color: Tokens.ink-100; font-size: 1.2143rem; font-weight: 700; overflow: elide; }
+                    if !root.short-viewport: Text { text: root.entire-player ? I18n.tr("Тема плеєра, текст, ефекти та файл *.sun") : I18n.tr("Тема, шрифт та ефекти тексту пісні"); color: Tokens.ink-300; font-size: 0.7857rem; wrap: word-wrap; overflow: elide; }
+                }
+                Action {
+                    icon: @image-url("../../assets/icons/X.svg");
+                    label: I18n.tr("Закрити");
+                    comfortable: root.compact;
+                    clicked => { root.cancel(); }
+                }
+            }
+            if root.status != "": Rectangle {
+                height: 28px; border-radius: 14px;
+                background: root.valid ? Tokens.neutral-200 : Tokens.status-danger.with-alpha(0.16);
+                HorizontalLayout {
+                    padding-left: 12px; padding-right: 12px; spacing: 8px;
+                    Rectangle { width: 8px; height: 8px; border-radius: 4px; y: 10px; background: root.valid ? Tokens.status-ok : Tokens.status-danger; }
+                    Text { text: I18n.tr(root.status); color: root.valid ? Tokens.ink-150 : Tokens.status-danger; font-size: 0.7857rem; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                }
+            }
+        }
+        // Sticky preview: stays directly under the header while scrolling.
+        preview-card := Rectangle {
+            private property <bool> full: root.entire-player && root.player-style.enabled;
+            height: root.short-viewport ? (self.full ? 124px : 96px) : (self.full ? 168px : 110px);
+            background: self.full ? root.player-style.background : Tokens.neutral-0;
+            border-radius: 0px; clip: true;
+            if preview-card.full: HorizontalLayout {
+                x: 16px; y: preview-toolbar.height + (root.short-viewport ? 2px : 6px); width: parent.width - 32px; height: root.short-viewport ? 30px : 36px; spacing: 10px;
+                Rectangle { width: root.short-viewport ? 30px : 36px; height: self.width; border-radius: min(12,root.player-style.artwork-corner)*1px; background: root.player-style.surface-high; clip: true;
+                    Image { width: 100%; height: 100%; source: root.cover.width > 0 ? root.cover : @image-url("../../assets/icons/Music2.svg"); image-fit: ImageFit.cover; }
+                }
+                VerticalLayout { spacing: root.short-viewport ? 0px : 2px; alignment: center; horizontal-stretch: 1;
+                    Text { text: "Vey · " + root.player-style.name; color: root.player-style.ink; font-family: root.player-style.family; font-size: 0.9286rem; font-weight: 700; overflow: elide; }
+                    Text { text: I18n.tr("Кольори, форми та фон"); color: root.player-style.muted; font-family: root.player-style.family; font-size: 0.7857rem; overflow: elide; }
+                }
+                Rectangle { width: root.short-viewport ? 28px : 36px; height: self.width; border-radius: min(root.short-viewport ? 14 : 18, root.player-style.control-corner)*1px; background: root.player-style.primary;
+                    Image { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: root.short-viewport ? 14px : 16px; height: self.width; source: @image-url("../../assets/icons/Play.svg"); colorize: root.player-style.on-primary; }
+                }
+            }
+            NativeLyrics {
+                y: preview-toolbar.height + (parent.full ? (root.short-viewport ? 32px : 42px) : 0px);
+                height: parent.height - self.y - (parent.full ? (root.short-viewport ? 10px : 14px) : 0px); width: 100%;
+                lines: root.rows; render-lines: root.rows; render-end: root.rows.length;
+                active-line: 0; time-ms: root.displayed-preview-time;
+                timed: true; richsync: true; reduced: root.reduced;
+                paused: !root.playing || root.reduced; scroll-position: 0;
+                size: root.size * 0.62; weight: root.weight; style: root.style;
+                active-color: root.active; inactive-color: root.inactive;
+                native-text-gradients: root.native-text-gradients;
+                stable-fill: root.stable-fill;
+                compact-padding: true;
+                interactive: false;
+            }
+            preview-toolbar := HorizontalLayout {
+                x: 0px; y: 0px; width: 100%;
+                height: root.compact && !root.short-viewport ? 36px : 28px; padding-left: 16px; padding-right: 8px;
+                Text { text: I18n.tr("Попередній перегляд"); color: preview-card.full ? root.player-style.muted : Tokens.ink-300; font-size: 0.7857rem; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if !root.reduced: Action { text: root.playing ? I18n.tr("Пауза") : I18n.tr("Відтворити"); chip: true; comfortable: TouchStyle.mobile && !root.short-viewport;
+                    clicked => { root.playing = !root.playing; }
+                }
+            }
+            if preview-card.full: Rectangle {
+                x: 16px; y: parent.height - (root.short-viewport ? 10px : 16px); width: parent.width - 32px; height: 4px;
+                background: root.player-style.surface-high; border-radius: 2px;
+                Rectangle { x: 0px; y: 0px; height: 100%; width: parent.width * root.displayed-preview-time / 4800; border-radius: 2px; background: root.player-style.primary; }
+            }
         }
         editor-scroll := ScrollView {
             vertical-stretch: 1; content-width: self.width;
             content-height: content.preferred-height;
             content := VerticalLayout {
-                alignment: start; padding-left: root.compact ? 16px : 24px;
-                padding-right: root.compact ? 16px : 24px;
-                padding-bottom: root.short-viewport ? 10px : 16px; spacing: root.short-viewport ? 8px : 16px;
-                LyricThemePicker { presets: root.presets; names: root.names; source: root.source; preset-index: root.preset-index;
-                    font-family: root.font-family; entire-player: root.entire-player;
-                    active: root.active; inactive: root.inactive; glow: root.style.glow-color;
-                    picked(index) => { root.advanced = index == root.presets.length - 1; root.picked(index); }
+                alignment: start; padding-left: root.compact ? 14px : 16px;
+                padding-right: root.compact ? 14px : 16px;
+                padding-bottom: root.short-viewport ? 10px : 14px; spacing: root.short-viewport ? 8px : 12px;
+                // .sun file actions first: import, export, then the text itself.
+                SectionHeader {
+                    title: I18n.tr("Файл теми Vey");
                 }
-                PreferenceToggle { text: I18n.tr("Оформити весь плеєр"); checked: root.entire-player; toggled => { root.entire-player = !root.entire-player; } }
-                preview-card := Rectangle {
-                    private property <bool> full: root.entire-player && root.player-style.enabled;
-                    height: root.short-viewport ? (self.full ? 148px : 118px) : (self.full ? 272px : 194px);
-                    background: self.full ? root.player-style.background : Tokens.neutral-0;
-                    border-radius: self.full ? min(24,root.player-style.corner) * 1px : 16px; clip: true;
-                    if preview-card.full: HorizontalLayout {
-                        x: 16px; y: preview-toolbar.height + (root.short-viewport ? 2px : 8px); width: parent.width - 32px; height: root.short-viewport ? 34px : 44px; spacing: 12px;
-                        Rectangle { width: root.short-viewport ? 34px : 44px; height: self.width; border-radius: min(12,root.player-style.artwork-corner)*1px; background: root.player-style.surface-high; clip: true;
-                            Image { width: 100%; height: 100%; source: root.cover.width > 0 ? root.cover : @image-url("../../assets/icons/Music2.svg"); image-fit: ImageFit.cover; }
-                        }
-                        VerticalLayout { spacing: root.short-viewport ? 0px : 2px; alignment: center; horizontal-stretch: 1;
-                            Text { text: "Vey · " + root.player-style.name; color: root.player-style.ink; font-family: root.player-style.family; font-size: 0.9286rem; font-weight: 700; overflow: elide; }
-                            Text { text: I18n.tr("Кольори, форми та фон"); color: root.player-style.muted; font-family: root.player-style.family; font-size: 0.7857rem; overflow: elide; }
-                        }
-                        Rectangle { width: root.short-viewport ? 28px : 36px; height: self.width; border-radius: min(root.short-viewport ? 14 : 18, root.player-style.control-corner)*1px; background: root.player-style.primary;
-                            Image { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: root.short-viewport ? 14px : 16px; height: self.width; source: @image-url("../../assets/icons/Play.svg"); colorize: root.player-style.on-primary; }
-                        }
+                VerticalLayout {
+                    spacing: 6px;
+                    if root.theme-file-supported: HorizontalLayout {
+                        spacing: 6px;
+                        Action { text: I18n.tr("Імпортувати *.sun…"); comfortable: root.compact; horizontal-stretch: 1; outlined: true; clicked => { root.import-theme(); } }
+                        Action { text: I18n.tr("Експортувати *.sun…"); comfortable: root.compact; horizontal-stretch: 1; outlined: true; clicked => { root.export-theme(); } }
                     }
-                    NativeLyrics {
-                        y: preview-toolbar.height + (parent.full ? (root.short-viewport ? 38px : 60px) : 0px);
-                        height: parent.height - self.y - (parent.full ? (root.short-viewport ? 12px : 18px) : 0px); width: 100%;
-                        lines: root.rows; render-lines: root.rows; render-end: root.rows.length;
-                        active-line: 0; time-ms: root.displayed-preview-time;
-                        timed: true; richsync: true; reduced: root.reduced;
-                        paused: !root.playing || root.reduced; scroll-position: 0;
-                        size: root.size * 0.62; weight: root.weight; style: root.style;
-                        active-color: root.active; inactive-color: root.inactive;
-                        native-text-gradients: root.native-text-gradients;
-                        stable-fill: root.stable-fill;
-                        compact-padding: true;
-                        interactive: false;
+                    Action { text: I18n.tr("Текст теми *.sun"); comfortable: root.compact; wide: true; outlined: true; selected: root.theme-advanced; clicked => { root.theme-advanced = !root.theme-advanced; } }
+                    if root.theme-advanced: Rectangle {
+                        height: 180px;
+                        background: Tokens.neutral-150; border-radius: 12px;
+                        TextEdit { x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px; text <=> root.theme-sun; font-size: 0.9286rem; placeholder-text: "[meta]\nname = Моя тема\n[app]\nbg = #000000\naccent = #93b4ff\n[lyrics]\nfont-size = 48px"; }
                     }
-                    preview-toolbar := HorizontalLayout {
-                        x: 0px; y: 0px; width: 100%;
-                        // The chip action is 44px on touch platforms; a fixed 32px bar
-                        // let it spill over the preview below.
-                        height: TouchStyle.mobile && !root.short-viewport ? 44px : 32px; padding-left: 16px; padding-right: 8px;
-                        Text { text: I18n.tr("Попередній перегляд"); color: preview-card.full ? root.player-style.muted : Tokens.ink-300; font-size: 0.7857rem; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                        if !root.reduced: Action { text: root.playing ? I18n.tr("Пауза") : I18n.tr("Відтворити"); chip: true; comfortable: TouchStyle.mobile && !root.short-viewport;
-                            clicked => { root.playing = !root.playing; }
-                        }
+                }
+                // Preset cards: tap a card to preview it instantly.
+                SectionHeader {
+                    title: root.entire-player ? I18n.tr("Теми плеєра") : I18n.tr("Тема слів");
+                    detail: I18n.tr("Виберіть пресет — правки вручну створять власну тему.");
+                }
+                for row in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]: HorizontalLayout {
+                    spacing: 8px;
+                    for i in (row * 2 < root.presets.length ? [row * 2, row * 2 + 1] : []): PresetCard {
+                        preset: root.presets[i];
+                        index: i;
+                        selected-index: root.preset-index;
+                        entire-player: root.entire-player;
+                        horizontal-stretch: 1;
+                        picked(index) => { root.picked(index); }
                     }
-                    if preview-card.full: Rectangle {
-                        x: 16px; y: parent.height - (root.short-viewport ? 10px : 16px); width: parent.width - 32px; height: 4px;
-                        background: root.player-style.surface-high; border-radius: 2px;
-                        Rectangle { x: 0px; y: 0px; height: 100%; width: parent.width * root.displayed-preview-time / 4800; border-radius: 2px; background: root.player-style.primary; }
-                    }
+                    if row * 2 + 1 >= root.presets.length && row * 2 < root.presets.length: Rectangle { horizontal-stretch: 1; background: transparent; }
+                    visible: row * 2 < root.presets.length;
+                }
+                SwitchRow {
+                    text: I18n.tr("Оформити весь плеєр");
+                    detail: I18n.tr("Тема впливає на сцену, обкладинку та контролери");
+                    checked: root.entire-player;
+                    toggled => { root.entire-player = !root.entire-player; }
                 }
                 if root.entire-player: VerticalLayout {
-                    spacing: 12px;
-                    Text { text: I18n.tr("Плеєр"); color: Tokens.ink-100; font-size: 1.0714rem; font-weight: 700; }
-                    Text { text: I18n.tr("Основний колір"); color: Tokens.ink-300; font-size: 0.9286rem; }
+                    spacing: 8px;
+                    SectionHeader { title: I18n.tr("Плеєр"); }
+                    Text { text: I18n.tr("Основний колір"); color: Tokens.ink-300; font-size: 0.8571rem; }
                     HorizontalLayout {
                         spacing: 6px;
                         for tone[i] in [#9dcfff,#9ce6cc,#ffa9c6,#ffca8a,#cbb6ff,#eeeeef]: Rectangle {
                             height: 44px; horizontal-stretch: 1; border-radius: min(22,root.player-style.control-corner)*1px;
                             background: tone;
-                            if root.player-style.primary == tone: Image { source: @image-url("../../assets/icons/Check.svg"); width: 14px; height: 14px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; colorize: #101216; }
+                            Image { visible: root.player-style.primary == tone; source: @image-url("../../assets/icons/Check.svg"); width: 14px; height: 14px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; colorize: #101216; }
                             focus-scope := FocusScope {
                                 width: 100%; height: 100%;
                                 focus-on-click: false;
@@ -183,58 +331,91 @@ export component LyricAppearance inherits Rectangle {
                             accessible-action-default => { root.adjusted-color("accent",tone); }
                         }
                     }
-                    AppearanceSlider { label: I18n.tr("Заокруглення"); detail: round(root.player-style.corner)+" px"; value: root.player-style.corner; minimum: 0; maximum: 40; adjusted(v) => { root.adjusted("corner",v); } }
-                    AppearanceSlider { label: I18n.tr("Заокруглення обкладинки"); detail: round(root.player-style.artwork-corner)+" px"; value: root.player-style.artwork-corner; minimum: 0; maximum: 40; adjusted(v) => { root.adjusted("artwork-corner",v); } }
-                    if !root.compact: AppearanceSlider { label: I18n.tr("Розмір обкладинки"); detail: round(root.player-style.artwork-share*100)+"%"; value: root.player-style.artwork-share; minimum: 0.32; maximum: 0.5; adjusted(v) => { root.adjusted("artwork-share",v); } }
-                    AppearanceSlider { label: I18n.tr("Сила фону"); detail: round(root.player-style.ambient*100)+"%"; value: root.player-style.ambient; minimum: 0; maximum: 1.5; adjusted(v) => { root.adjusted("ambient",v); } }
+                    for idx in (root.compact ? [0, 1, 3] : [0, 1, 2, 3]): AppearanceSlider {
+                        label: idx == 0 ? I18n.tr("Заокруглення") : idx == 1 ? I18n.tr("Заокруглення обкладинки") : idx == 2 ? I18n.tr("Розмір обкладинки") : I18n.tr("Сила фону");
+                        detail: idx == 0 ? (round(root.player-style.corner) + " px") : idx == 1 ? (round(root.player-style.artwork-corner) + " px") : idx == 2 ? (round(root.player-style.artwork-share * 100) + "%") : (round(root.player-style.ambient * 100) + "%");
+                        value: idx == 0 ? root.player-style.corner : idx == 1 ? root.player-style.artwork-corner : idx == 2 ? root.player-style.artwork-share : root.player-style.ambient;
+                        minimum: idx == 2 ? 0.32 : 0;
+                        maximum: idx == 2 ? 0.5 : idx == 3 ? 1.5 : 40;
+                        adjusted(v) => { root.adjusted(idx == 0 ? "corner" : idx == 1 ? "artwork-corner" : idx == 2 ? "artwork-share" : "ambient", v); }
+                    }
                 }
-                Text { text: I18n.tr("Текст"); color: Tokens.ink-100; font-size: 1.0714rem; font-weight: 700; }
-                VerticalLayout {
-                    spacing: 6px;
-                    Text { text: I18n.tr("Шрифт слів"); color: Tokens.ink-300; font-size: 0.9286rem; }
-                    LineEdit { height: 44px; text <=> root.font-family; placeholder-text: root.style.family; accessible-label: I18n.tr("Шрифт слів"); }
-                    if root.import-supported: Action { text: I18n.tr("Імпортувати шрифт…"); comfortable: true; wide: true; clicked => { root.import-font(); } }
+                SectionHeader {
+                    title: I18n.tr("Текст");
+                    detail: I18n.tr("Шрифт, розмір і товщина рядків слів");
                 }
-                AppearanceSlider { label: I18n.tr("Розмір тексту"); detail: round(root.size) + " px"; value: root.size; minimum: 12; maximum: 72; adjusted(v) => { root.adjusted("size", v); } }
-                AppearanceSlider { label: I18n.tr("Товщина шрифту"); detail: root.weight; value: root.weight; minimum: 100; maximum: 900; adjusted(v) => { root.adjusted("weight", v); } }
-                AppearanceSlider { label: I18n.tr("Міжрядковий інтервал"); detail: round(root.style.line-spacing * 100) + "%"; value: root.style.line-spacing; minimum: 1; maximum: 2; adjusted(v) => { root.adjusted("spacing", v); } }
-                AppearanceSlider { label: I18n.tr("Розмиття неактивних рядків"); detail: root.style.inactive-blur + " px"; value: root.style.inactive-blur; minimum: 0; maximum: 12; adjusted(v) => { root.adjusted("blur", v); } }
-                Text { text: I18n.tr("Ефекти"); color: Tokens.ink-100; font-size: 1.0714rem; font-weight: 700; }
                 VerticalLayout {
                     spacing: 4px;
-                    PreferenceToggle { text: I18n.tr("Сяйво тексту"); checked: root.style.glow; toggled => { root.adjusted("glow", root.style.glow ? 0 : 1); } }
+                    Text { text: I18n.tr("Шрифт слів"); color: Tokens.ink-300; font-size: 0.8571rem; }
+                    LineEdit { height: root.compact ? 42px : 40px; text <=> root.font-family; placeholder-text: root.style.family; accessible-label: I18n.tr("Шрифт слів"); }
+                    if root.import-supported: Action { text: I18n.tr("Імпортувати шрифт…"); comfortable: root.compact; wide: true; clicked => { root.import-font(); } }
+                }
+                for idx in [0, 1, 2, 3]: AppearanceSlider {
+                    label: idx == 0 ? I18n.tr("Розмір тексту") : idx == 1 ? I18n.tr("Товщина шрифту") : idx == 2 ? I18n.tr("Міжрядковий інтервал") : I18n.tr("Розмиття неактивних рядків");
+                    detail: idx == 0 ? (round(root.size) + " px") : idx == 1 ? root.weight : idx == 2 ? (round(root.style.line-spacing * 100) + "%") : (root.style.inactive-blur + " px");
+                    value: idx == 0 ? root.size : idx == 1 ? root.weight : idx == 2 ? root.style.line-spacing : root.style.inactive-blur;
+                    minimum: idx == 0 ? 12 : idx == 1 ? 100 : idx == 2 ? 1 : 0;
+                    maximum: idx == 0 ? 72 : idx == 1 ? 900 : idx == 2 ? 2 : 12;
+                    adjusted(v) => { root.adjusted(idx == 0 ? "size" : idx == 1 ? "weight" : idx == 2 ? "spacing" : "blur", v); }
+                }
+                SectionHeader {
+                    title: I18n.tr("Ефекти");
+                    detail: I18n.tr("Сяйво, рух слів і плавність переходів");
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    SwitchRow {
+                        text: I18n.tr("Сяйво тексту");
+                        detail: I18n.tr("М’яке світіння активного рядка");
+                        checked: root.style.glow;
+                        toggled => { root.adjusted("glow", root.style.glow ? 0 : 1); }
+                    }
                     if root.style.glow: AppearanceSlider { label: I18n.tr("Радіус сяйва"); detail: root.style.glow-radius + " px"; value: root.style.glow-radius; minimum: 0; maximum: 32; adjusted(v) => { root.adjusted("radius", v); } }
-                    PreferenceToggle { text: I18n.tr("Рух слів"); checked: root.style.wobble; toggled => { root.adjusted("wobble", root.style.wobble ? 0 : 1); } }
-                    PreferenceToggle { text: I18n.tr("Хвиля літер"); checked: root.style.wave; toggled => { root.adjusted("wave", root.style.wave ? 0 : 1); } }
-                    PreferenceToggle { text: I18n.tr("Плавне згасання"); checked: root.style.fade; toggled => { root.adjusted("fade", root.style.fade ? 0 : 1); } }
+                    for idx in [0, 1, 2]: SwitchRow {
+                        text: idx == 0 ? I18n.tr("Рух слів") : idx == 1 ? I18n.tr("Хвиля літер") : I18n.tr("Плавне згасання");
+                        detail: idx == 0 ? I18n.tr("Слово «пливе» за часом пісні") : idx == 1 ? I18n.tr("Хвиля проходить по літерах") : I18n.tr("Рядок м’яко з’являється перед акцентом");
+                        checked: idx == 0 ? root.style.wobble : idx == 1 ? root.style.wave : root.style.fade;
+                        toggled => {
+                            if idx == 0 { root.adjusted("wobble", root.style.wobble ? 0 : 1); }
+                            else if idx == 1 { root.adjusted("wave", root.style.wave ? 0 : 1); }
+                            else { root.adjusted("fade", root.style.fade ? 0 : 1); }
+                        }
+                    }
                 }
                 if root.reduced: Text { text: I18n.tr("Рух вимкнено в налаштуваннях анімації"); color: Tokens.ink-300; font-size: 0.8571rem; wrap: word-wrap; }
-                Action { text: I18n.tr("Власна тема CSS / RICS"); comfortable: true; wide: true; selected: root.advanced; clicked => { root.advanced = !root.advanced; } }
+                Action { text: I18n.tr("Власна тема CSS / RICS"); comfortable: root.compact; wide: true; selected: root.advanced; clicked => { root.advanced = !root.advanced; } }
                 // TextEdit paints no surface of its own, so the CSS editor gets the
                 // same bordered well as the lyrics paste field.
                 if root.advanced: Rectangle {
-                    height: 220px;
+                    height: 180px;
                     background: Tokens.neutral-150; border-radius: 12px;
-                    TextEdit { x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px; text <=> root.source; font-size: 1rem; }
+                    TextEdit { x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px; text <=> root.source; font-size: 0.9286rem; }
                 }
             }
         }
-        Rectangle { height: 1px; background: Tokens.neutral-200; }
-        if root.stacked-actions: VerticalLayout {
-            padding: root.short-viewport ? 8px : 12px; spacing: 8px;
-            HorizontalLayout {
+        Rectangle { height: 1px; background: Tokens.ink-100.with-alpha(0.08); }
+        VerticalLayout {
+            padding: root.short-viewport ? 8px : root.stacked-actions ? 10px : root.compact ? 10px : 12px;
+            spacing: 8px;
+            padding-top: 10px; padding-bottom: 12px;
+            for row in (root.stacked-actions ? [[0, 1], [2]] : [[0, 1, 2]]): HorizontalLayout {
                 spacing: 8px;
-                Action { text: I18n.tr("Скинути"); comfortable: true; wide: true; clicked => { root.font-family = ""; root.picked(0); } }
-                Action { text: I18n.tr("Скасувати"); comfortable: true; wide: true; clicked => { root.cancel(); } }
+                if !root.stacked-actions: Rectangle { horizontal-stretch: 1; }
+                for idx in row: Action {
+                    text: idx == 0 ? (root.compact || root.docked ? (root.stacked-actions ? I18n.tr("Скинути") : "") : I18n.tr("Скинути")) : idx == 1 ? I18n.tr("Скасувати") : I18n.tr("Застосувати");
+                    label: idx == 0 ? I18n.tr("Скинути") : "";
+                    icon: idx == 0 && !root.stacked-actions ? @image-url("../../assets/icons/RefreshCw.svg") : @image-url("");
+                    comfortable: true;
+                    wide: root.stacked-actions;
+                    primary: idx == 2;
+                    enabled: idx != 2 || root.valid;
+                    clicked => {
+                        if idx == 0 { root.font-family = ""; root.theme-sun = ""; root.picked(0); }
+                        else if idx == 1 { root.cancel(); }
+                        else { root.apply(); }
+                    }
+                }
             }
-            Action { text: I18n.tr("Застосувати"); comfortable: true; wide: true; primary: true; enabled: root.valid; clicked => { root.apply(); } }
-        }
-        if !root.stacked-actions: HorizontalLayout {
-            padding: root.short-viewport ? 8px : root.compact ? 12px : 16px; spacing: 8px;
-            Action { text: root.compact || root.docked ? "" : I18n.tr("Скинути"); label: I18n.tr("Скинути"); icon: @image-url("../../assets/icons/RefreshCw.svg"); comfortable: true; clicked => { root.font-family = ""; root.picked(0); } }
-            Rectangle { horizontal-stretch: 1; }
-            Action { text: I18n.tr("Скасувати"); comfortable: true; clicked => { root.cancel(); } }
-            Action { text: I18n.tr("Застосувати"); comfortable: true; primary: true; enabled: root.valid; clicked => { root.apply(); } }
         }
     }
     }

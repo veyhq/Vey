@@ -224,31 +224,161 @@ fn number(value: &str, unit: &str, min: f32, max: f32) -> Option<f32> {
         .ok()
         .filter(|v| v.is_finite() && *v >= min && *v <= max)
 }
+/// Compiles the stored `*.sun` theme (if any) into the CSS the native
+/// converter already understands. Returns `None` when no `.sun` is stored.
+fn sun_css(settings: &crate::services::Settings) -> Option<(String, Vec<String>)> {
+    let text = settings.theme_sun.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let (theme, warnings) = crate::theme_engine::parse_sun(text);
+    Some((crate::theme_engine::compile_sun_css(&theme), warnings))
+}
+
 pub fn from_settings(settings: &crate::services::Settings) -> NativeTheme {
-    let mut theme = convert(&settings.lyrics_theme_css);
+    let mut theme = match sun_css(settings) {
+        Some((css, _)) => convert(&css),
+        None => convert(&settings.lyrics_theme_css),
+    };
     if !settings.lyrics_font_family.trim().is_empty() {
         theme.appearance.family = settings.lyrics_font_family.trim().into();
     }
     theme
 }
+
+/// Injects a parsed `.sun` `[app]` section into the global design tokens
+/// and the theme metrics on the window. Follows the conditional-write
+/// pattern of `material::Palette::paint` so unrelated roles are untouched.
+fn apply_sun_app(w: &crate::MainWindow, app: &crate::theme_engine::SunApp) {
+    use slint::ComponentHandle;
+    let tokens = w.global::<crate::Tokens>();
+    macro_rules! paint {
+        ($value:expr, $getter:ident, $setter:ident) => {
+            if let Some(raw) = $value {
+                if let Some(argb) = color(raw) {
+                    let next = slint::Color::from_argb_encoded(argb);
+                    if tokens.$getter().as_argb_encoded() != next.as_argb_encoded() {
+                        tokens.$setter(next);
+                    }
+                }
+            }
+        };
+    }
+    paint!(app.bg.as_deref(), get_neutral_0, set_neutral_0);
+    paint!(app.surface.as_deref(), get_neutral_100, set_neutral_100);
+    paint!(
+        app.surface_elevated.as_deref(),
+        get_neutral_150,
+        set_neutral_150
+    );
+    paint!(
+        app.surface_overlay.as_deref(),
+        get_neutral_200,
+        set_neutral_200
+    );
+    paint!(
+        app.primary_container.as_deref(),
+        get_primary_container,
+        set_primary_container
+    );
+    paint!(app.text.as_deref(), get_ink_100, set_ink_100);
+    paint!(app.muted.as_deref(), get_ink_200, set_ink_200);
+    paint!(app.accent.as_deref(), get_brand_500, set_brand_500);
+    paint!(app.accent.as_deref(), get_brand_600, set_brand_600);
+    paint!(app.accent_hover.as_deref(), get_brand_300, set_brand_300);
+    paint!(app.accent_hover.as_deref(), get_focus_ring, set_focus_ring);
+    paint!(app.accent_text.as_deref(), get_brand_ink, set_brand_ink);
+    paint!(app.danger.as_deref(), get_status_danger, set_status_danger);
+    paint!(app.success.as_deref(), get_status_ok, set_status_ok);
+    // Derived companions keep the ramp coherent when only the base role is set.
+    if app.surface_overlay.is_none() {
+        if let Some(raw) = &app.surface_elevated {
+            paint!(Some(raw.as_str()), get_neutral_200, set_neutral_200);
+        }
+    }
+    if app.accent_hover.is_none() {
+        if let Some(raw) = &app.accent {
+            paint!(Some(raw.as_str()), get_brand_300, set_brand_300);
+            paint!(Some(raw.as_str()), get_focus_ring, set_focus_ring);
+        }
+    }
+    if let Some(width) = app.sidebar_width {
+        w.set_theme_sidebar_width(width.clamp(200., 360.));
+    }
+    if let Some(width) = app.content_max_width {
+        w.set_theme_content_max_width(width.clamp(520., 1440.));
+    }
+    if let Some(density) = &app.density {
+        let scale = match density.as_str() {
+            "compact" => 0.85,
+            "spacious" => 1.15,
+            _ => 1.0,
+        };
+        w.set_theme_density_scale(scale);
+    }
+    if let Some(position) = &app.sidebar_position {
+        w.set_theme_sidebar_position(position.clone().into());
+    }
+    if let Some(position) = &app.player_bar {
+        w.set_theme_player_bar_position(position.clone().into());
+    }
+    if let Some(radius) = app.radius_card {
+        w.set_theme_radius_card(radius.clamp(0., 28.));
+    }
+    if let Some(radius) = app.radius_control {
+        w.set_theme_radius_control(radius.clamp(0., 20.));
+    }
+    if let Some(blur) = app.blur_px {
+        w.set_theme_blur_px(blur.clamp(0., 40.));
+    }
+    if let Some(glow) = app.glow_strength {
+        w.set_theme_glow_strength(glow.clamp(0., 1.));
+    }
+    if let Some(opacity) = app.glass_opacity {
+        w.set_theme_glass_opacity(opacity.clamp(0.55, 1.));
+    }
+    if let Some(motion) = app.motion_scale {
+        w.set_theme_motion_scale(motion.clamp(0., 1.5));
+    }
+    if let Some(grain) = app.grain_opacity {
+        w.set_theme_grain_opacity(grain.clamp(0., 0.08));
+    }
+}
+
 pub fn apply_settings(w: &crate::MainWindow, settings: &crate::services::Settings) {
+    let sun = sun_css(settings);
     let theme = from_settings(settings);
-    crate::theme_presets::install(w, &settings.language, &settings.lyrics_theme_css, &theme);
-    w.set_lyric_theme_source(settings.lyrics_theme_css.clone().into());
-    w.set_lyric_theme_applied(settings.lyrics_theme_css.clone().into());
+    let source = match &sun {
+        Some((css, _)) => css.clone(),
+        None => settings.lyrics_theme_css.clone(),
+    };
+    crate::theme_presets::install(w, &settings.language, &source, &theme);
+    w.set_lyric_theme_source(source.clone().into());
+    w.set_lyric_theme_applied(source.clone().into());
     w.set_lyric_font_family(settings.lyrics_font_family.clone().into());
     w.set_lyric_font_applied(settings.lyrics_font_family.clone().into());
+    w.set_theme_sun_draft(settings.theme_sun.clone().into());
+    w.set_theme_sun_applied(settings.theme_sun.clone().into());
     w.set_theme_entire_player(settings.theme_entire_player);
     w.set_theme_entire_player_draft(settings.theme_entire_player);
     w.set_player_theme_style(crate::player_themes::resolve(
         &theme,
         settings.theme_entire_player,
     ));
+    if sun.is_some() {
+        let (parsed, _) = crate::theme_engine::parse_sun(settings.theme_sun.trim());
+        apply_sun_app(w, &parsed.app);
+    }
     w.set_lyric_style_status(if theme.unsupported.is_empty() {
         "".into()
     } else {
         format!("Unsupported: {}", theme.unsupported.join("; ")).into()
     });
+    if let Some((_, warnings)) = &sun {
+        if !warnings.is_empty() {
+            w.set_lyric_style_status(warnings.join("; ").into());
+        }
+    }
     theme.apply(
         w,
         settings.lyrics_reduced_motion,
@@ -376,18 +506,22 @@ pub fn convert(css: &str) -> NativeTheme {
                     .filter(|n| n.is_finite())
                     .map(|v| theme.settings.target_ratio = v.clamp(0., 1.))
                     .is_some(),
-                "--blyrics-line-scroll-duration" => crate::vey_lrc_core::settings::milliseconds(value)
-                    .filter(|n| *n >= 0)
-                    .map(|n| theme.settings.scroll_duration_ms = n as u64)
-                    .is_some(),
+                "--blyrics-line-scroll-duration" => {
+                    crate::vey_lrc_core::settings::milliseconds(value)
+                        .filter(|n| *n >= 0)
+                        .map(|n| theme.settings.scroll_duration_ms = n as u64)
+                        .is_some()
+                }
                 "--blyrics-richsync-timing-offset" => {
                     crate::vey_lrc_core::settings::milliseconds(value)
                         .map(|n| theme.settings.richsync_offset_ms = n)
                         .is_some()
                 }
-                "--blyrics-scroll-timing-offset" => crate::vey_lrc_core::settings::milliseconds(value)
-                    .map(|n| theme.settings.scroll_offset_ms = n.clamp(-60000, 60000))
-                    .is_some(),
+                "--blyrics-scroll-timing-offset" => {
+                    crate::vey_lrc_core::settings::milliseconds(value)
+                        .map(|n| theme.settings.scroll_offset_ms = n.clamp(-60000, 60000))
+                        .is_some()
+                }
                 "--blyrics-timing-offset" => crate::vey_lrc_core::settings::milliseconds(value)
                     .map(|n| theme.settings.line_offset_ms = n)
                     .is_some(),

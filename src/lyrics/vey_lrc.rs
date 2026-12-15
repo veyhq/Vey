@@ -315,8 +315,9 @@ mod tests {
             format: format.into(),
             lyrics: line.clone(),
             sync_type,
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         assert_eq!(effective_sync_type(&line_alt), LyricsSyncType::Synced);
         let rendered = display_lyrics(&line_alt, 25000);
         assert_eq!(
@@ -337,8 +338,9 @@ mod tests {
             lyrics: crate::lyrics::parse_lrc(
                 "[00:01.00]<00:01.00>First <00:02.00>line\n[00:03.00]Second line",
             ),
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         let mixed_rows = display_lyrics(&mixed, 10000);
         let synced_line = mixed_rows
             .iter()
@@ -396,8 +398,9 @@ mod tests {
             format: "json".into(),
             sync_type: LyricsSyncType::RichSync,
             lyrics: crate::lyrics::parse_plain("plain text"),
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         assert_eq!(effective_sync_type(&unsynced), LyricsSyncType::Plain);
         let (word_line, word_format, word_sync) = crate::lyrics::parse_payload(
             "<tt><body><p begin='1s' end='3s'><span begin='1s' end='2s'>First </span><span begin='2s' end='3s'>line</span></p></body></tt>",
@@ -408,8 +411,9 @@ mod tests {
             format: word_format.into(),
             lyrics: word_line,
             sync_type: word_sync,
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         assert_eq!(effective_sync_type(&word_alt), LyricsSyncType::RichSync);
     }
 
@@ -425,8 +429,9 @@ mod tests {
             lyrics,
             format: format.into(),
             sync_type,
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         let rows = display_lyrics(&a, 25000);
         assert!(rows[0].is_instrumental);
         assert_eq!(rows[1].words, "Hello world");
@@ -454,8 +459,9 @@ mod tests {
             lyrics: crate::lyrics::parse_lrc(
                 "[00:01.00]<00:01.00>Hello <00:02.00>world\n[00:05.00]Next",
             ),
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         let model_rows = rows(&mixed, 8000);
         let first = model_rows
             .iter()
@@ -482,8 +488,9 @@ mod tests {
             format: "lrc".into(),
             sync_type: LyricsSyncType::Synced,
             lyrics,
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         let shown = display_lyrics(&alt, 8000);
         let sung: Vec<_> = shown
             .iter()
@@ -514,8 +521,9 @@ mod tests {
             lyrics: crate::lyrics::parse_plain("One\nTwo"),
             format: "txt".into(),
             sync_type: LyricsSyncType::Plain,
-        
-            ..Default::default()};
+
+            ..Default::default()
+        };
         assert_eq!(display_lyrics(&a, 180000).len(), 2);
     }
 }

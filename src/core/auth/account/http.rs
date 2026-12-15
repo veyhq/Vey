@@ -228,6 +228,58 @@ pub(super) async fn request_avatar(s: &Session) -> Result<Vec<u8>, String> {
         Ok(bytes.to_vec())
     }
 }
+/// Pragmatic projection equality between a remote library document and the
+/// CloudLibrary we sent: playlist ids (with track-id sets), track ids, the
+/// likes set, and the settings map. Deserializes the remote document into
+/// CloudLibrary so server-side normalization (retained settings keys) does
+/// not produce false mismatches.
+fn cloud_semantically_matches(remote: &Value, sent: &CloudLibrary) -> bool {
+    let Ok(remote_library) = serde_json::from_value::<CloudLibrary>(remote.clone()) else {
+        return false;
+    };
+    let sent_track_ids: std::collections::BTreeSet<&str> =
+        sent.tracks.iter().map(|t| t.path.as_str()).collect();
+    let remote_track_ids: std::collections::BTreeSet<&str> = remote_library
+        .tracks
+        .iter()
+        .map(|t| t.path.as_str())
+        .collect();
+    if sent_track_ids != remote_track_ids {
+        return false;
+    }
+    if sent.likes != remote_library.likes {
+        return false;
+    }
+    let mut sent_playlists: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
+        std::collections::BTreeMap::new();
+    for playlist in &sent.playlists {
+        sent_playlists.insert(
+            playlist.id.as_str(),
+            playlist.tracks.iter().map(String::as_str).collect(),
+        );
+    }
+    let mut remote_playlists: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
+        std::collections::BTreeMap::new();
+    for playlist in &remote_library.playlists {
+        remote_playlists.insert(
+            playlist.id.as_str(),
+            playlist.tracks.iter().map(String::as_str).collect(),
+        );
+    }
+    if sent_playlists != remote_playlists {
+        return false;
+    }
+    let sent_settings = serde_json::to_value(&sent.settings).unwrap_or(Value::Null);
+    let remote_settings = serde_json::to_value(&remote_library.settings).unwrap_or(Value::Null);
+    // Compare through the same retained-keys projection the sender used.
+    fn project(value: &Value) -> Value {
+        serde_json::from_value::<CloudLibrary>(value.clone())
+            .and_then(|library| serde_json::to_value(&library.settings))
+            .unwrap_or(Value::Null)
+    }
+    project(&sent_settings) == project(&remote_settings)
+}
+
 pub(super) fn decode_avatar(bytes: &[u8]) -> Option<image::RgbaImage> {
     if bytes.is_empty() {
         None
@@ -565,7 +617,10 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
             // Older Workers reject unknown library fields. Keep ordinary library
             // sync working until the Worker supports recommendation snapshots.
             let v = match result {
-                Err(ref e) if e.contains("Unsupported library field") => {
+                Err(ref e)
+                    if e.contains("Unsupported library field")
+                        || e.contains("Unsupported setting") =>
+                {
                     let mut legacy = serde_json::to_value(&data)
                         .map_err(|_| "Помилка бібліотеки".to_string())?;
                     if let Some(object) = legacy.as_object_mut() {
@@ -583,8 +638,15 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
                 Err(error) => {
                     // The server can commit a PUT and lose its response. Read
                     // back before treating a retry's revision conflict as a
-                    // real two-device edit.
+                    // real two-device edit: success only when the remote is
+                    // exactly base+1 and semantically matches what we sent.
                     match request(&s, "library", "GET", None).await {
+                        Ok(remote)
+                            if remote["revision"].as_u64() == Some(revision + 1)
+                                && cloud_semantically_matches(&remote["library"], &data) =>
+                        {
+                            remote
+                        }
                         Ok(remote) if remote["library"] == sent_value => remote,
                         _ => return Err(error),
                     }

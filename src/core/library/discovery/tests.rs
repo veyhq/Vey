@@ -1,4 +1,3 @@
-
 use super::*;
 #[test]
 fn connected_home_is_ephemeral_and_supplements_public_catalog() {

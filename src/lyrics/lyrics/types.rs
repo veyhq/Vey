@@ -61,6 +61,12 @@ pub struct LyricsAlternative {
     /// Original provider reference/URL when the provider supplied one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_url: Option<String>,
+    /// Submitter display name when the provider supplied one (Unison).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submitter: Option<String>,
+    /// Submitter profile URL when derivable (Unison `/curator/<keyId>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub submitter_url: Option<String>,
     /// Word accuracy vs the chosen reference text, as a percentage (0..=100).
     /// `None` means the candidate was never verified (no suitable reference);
     /// timing metadata is never used to compute this.

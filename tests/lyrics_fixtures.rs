@@ -1,5 +1,5 @@
-use vey::lyrics::*;
 use slint::Model;
+use vey::lyrics::*;
 
 #[test]
 fn rendering_preserves_real_cues_and_never_times_backing_phrases() {
@@ -12,7 +12,7 @@ fn rendering_preserves_real_cues_and_never_times_backing_phrases() {
         format: format.into(),
         sync_type,
         lyrics,
-            ..Default::default()
+        ..Default::default()
     };
     let original = alt.lyrics.clone();
     let display = vey::vey_lrc_core::display_lyrics(&alt, 6000);
@@ -46,7 +46,7 @@ fn widget_mode_preserves_zero_origin_and_start_only_word_cues() {
             format: format.into(),
             sync_type,
             lyrics,
-                    ..Default::default()
+            ..Default::default()
         };
         let document: serde_json::Value =
             serde_json::from_str(&vey::vey_lrc_core::web_document(&alt, 2000)).unwrap();
@@ -308,7 +308,7 @@ fn qrc_chinese_word_cues_are_not_rejected_as_single_whitespace_token() {
         format: format.into(),
         sync_type,
         lyrics,
-            ..Default::default()
+        ..Default::default()
     };
     let rows = vey::vey_lrc_core::rows(&alternative, 5000);
     let lyric_row = rows
@@ -341,7 +341,7 @@ fn line_only_qrc_does_not_become_word_synced_from_envelope_timing() {
         format: format.into(),
         sync_type,
         lyrics,
-            ..Default::default()
+        ..Default::default()
     };
     assert_eq!(
         vey::vey_lrc_core::effective_sync_type(&alternative),
@@ -440,7 +440,7 @@ fn json_part_times_without_distinct_word_cues_remain_line_synced() {
             format: format.into(),
             lyrics: parsed,
             sync_type: sync,
-                    ..Default::default()
+            ..Default::default()
         }),
         LyricsSyncType::Synced
     );

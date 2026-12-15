@@ -22,14 +22,15 @@ fn direct_video_id(track: &Track) -> Option<String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn resolve(track: &Track) -> Result<Option<VideoSource>, String> {
+pub async fn resolve(track: &Track, quality: &str) -> Result<Option<VideoSource>, String> {
+    let cap = crate::native::video_quality_cap(quality);
     let video = if let Some(id) = track.clip_video_id.clone() {
         // A paired clip is authoritative; never replace a failed clip with a different match.
-        crate::native::ytm_video_url(id).await?
+        crate::native::ytm_video_url_q(id, cap).await?
     } else {
         let direct = direct_video_id(track);
         let mut video = if let Some(id) = direct {
-            crate::native::ytm_video_url(id).await?
+            crate::native::ytm_video_url_q(id, cap).await?
         } else {
             None
         };
@@ -37,7 +38,7 @@ pub async fn resolve(track: &Track) -> Result<Option<VideoSource>, String> {
             if let Some(clip) =
                 crate::native::ytm_find_clip(track.title.clone(), track.artist.clone()).await?
             {
-                video = crate::native::ytm_video_url(clip.video_id).await?;
+                video = crate::native::ytm_video_url_q(clip.video_id, cap).await?;
             }
         }
         video
@@ -89,6 +90,29 @@ fn state(w: &MainWindow, source: &str) -> serde_json::Value {
         "windowWidth":size.width,"windowHeight":size.height})
 }
 
+/// Remember a resolved clip source in the bounded session cache so
+/// toggling cover<->clip (and revisiting a track) never re-resolves.
+#[cfg(not(target_arch = "wasm32"))]
+fn cache_resolved(
+    cache: &mut std::collections::HashMap<String, String>,
+    order: &mut std::collections::VecDeque<String>,
+    key: &str,
+    url: &str,
+) {
+    if key.is_empty() || url.is_empty() {
+        return;
+    }
+    if !cache.contains_key(key) {
+        if cache.len() >= 32 {
+            if let Some(oldest) = order.pop_front() {
+                cache.remove(&oldest);
+            }
+        }
+        order.push_back(key.to_string());
+    }
+    cache.insert(key.to_string(), url.to_string());
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>) -> slint::Timer {
     let weak = w.as_weak();
@@ -99,6 +123,20 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
     let mut source = String::new();
     let mut surface_active = false;
     let mut pending: Option<tokio::task::JoinHandle<()>> = None;
+    let mut last_fail: Option<std::time::Instant> = None;
+    // Background clip warm-up while the player stage is visible in cover
+    // mode: resolving (and, for ciphered videos, downloading) ahead of
+    // the toggle makes switching to clip mode instant. Single-flight.
+    let mut prefetch_for = String::new();
+    let mut prefetch_source = String::new();
+    let mut prefetch_inflight = String::new();
+    let mut prefetch_pending: Option<tokio::task::JoinHandle<()>> = None;
+    // Resolved sources remembered across cover<->clip toggles and track
+    // revisits within the session, so re-showing a clip never re-resolves.
+    let mut resolve_cache: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    let mut resolve_order: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+    let mut applied_quality = String::new();
     let mut surface = platform::Surface::default();
     timer.start(
         slint::TimerMode::Repeated,
@@ -113,11 +151,41 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
             } else {
                 String::new()
             };
+            let quality = w.get_video_quality().to_string();
+            if applied_quality.is_empty() {
+                applied_quality = quality.clone();
+            } else if quality != applied_quality {
+                // Manual picker change: re-resolve the current clip at the
+                // new cap right away (composite cache keys miss naturally).
+                applied_quality = quality.clone();
+                if let Some(task) = prefetch_pending.take() {
+                    task.abort();
+                }
+                prefetch_inflight.clear();
+                prefetch_for.clear();
+                prefetch_source.clear();
+                if let Some(task) = pending.take() {
+                    task.abort();
+                }
+                if !requested.is_empty() && (!source.is_empty() || last_fail.is_none()) {
+                    source.clear();
+                    last_fail = None;
+                    let tx = tx.clone();
+                    let track = track(&w);
+                    let redo_key = requested.clone();
+                    let q = quality.clone();
+                    pending = Some(runtime.spawn(async move {
+                        let result = resolve(&track, &q).await;
+                        let _ = tx.send((redo_key, result));
+                    }));
+                }
+            }
             if next != requested {
                 if let Some(task) = pending.take() {
                     task.abort();
                 }
                 requested = next.clone();
+                last_fail = None;
                 source.clear();
                 #[cfg(target_os = "android")]
                 {
@@ -128,25 +196,83 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
                     w.set_video_frame(Default::default());
                 }
                 if !next.is_empty() {
-                    let tx = tx.clone();
-                    let track = track(&w);
-                    pending = Some(runtime.spawn(async move {
-                        let result = resolve(&track).await;
-                        let _ = tx.send((next, result));
-                    }));
+                    let cache_key = format!("{next}|{quality}");
+                    if let Some(cached) = resolve_cache.get(&cache_key) {
+                        source = cached.clone();
+                        #[cfg(target_os = "android")]
+                        {
+                            w.set_video_available(true);
+                            w.set_video_ready(true);
+                        }
+                    } else if prefetch_for == next && !prefetch_source.is_empty() {
+                        // Warmed while the stage was visible; show it now.
+                        source = std::mem::take(&mut prefetch_source);
+                    } else if prefetch_inflight == next {
+                        // Warm-up for this exact track is already running;
+                        // its result is adopted in the receive loop below.
+                    } else {
+                        let tx = tx.clone();
+                        let track = track(&w);
+                        let q = quality.clone();
+                        pending = Some(runtime.spawn(async move {
+                            let result = resolve(&track, &q).await;
+                            let _ = tx.send((next, result));
+                        }));
+                    }
                 }
             }
             for (key, result) in rx.try_iter() {
+                if let Some(pk) = key.strip_prefix("prefetch:") {
+                    if pk == prefetch_inflight.as_str() {
+                        let pk_owned = pk.to_string();
+                        prefetch_pending = None;
+                        prefetch_inflight.clear();
+                        prefetch_for = pk_owned.clone();
+                        prefetch_source = match result {
+                            Ok(Some(video)) => video.url,
+                            _ => String::new(),
+                        };
+                        cache_resolved(
+                            &mut resolve_cache,
+                            &mut resolve_order,
+                            &format!("{pk_owned}|{quality}"),
+                            &prefetch_source.clone(),
+                        );
+                        if pk_owned == requested && source.is_empty() {
+                            if prefetch_source.is_empty() {
+                                // Warm-up found nothing; the timed retry
+                                // below takes over from here.
+                                last_fail = Some(std::time::Instant::now());
+                            } else {
+                                source = std::mem::take(&mut prefetch_source);
+                                last_fail = None;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if key == requested {
+                    pending = None;
                     match result {
                         Ok(Some(video)) => {
                             source = video.url;
+                            cache_resolved(
+                                &mut resolve_cache,
+                                &mut resolve_order,
+                                &format!("{}|{}", requested.clone(), quality),
+                                &source.clone(),
+                            );
+                            last_fail = None;
                             #[cfg(target_os = "android")]
                             w.set_video_available(true);
                             #[cfg(target_os = "android")]
                             w.set_video_ready(true);
                         }
                         Ok(None) | Err(_) => {
+                            // Resolution is best-effort and can fail
+                            // transiently; retry on a timer below instead
+                            // of staying cover-only until the track changes.
+                            last_fail = Some(std::time::Instant::now());
                             #[cfg(target_os = "android")]
                             {
                                 w.set_video_available(false);
@@ -154,6 +280,52 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
                             }
                         }
                     }
+                }
+            }
+            if !requested.is_empty()
+                && source.is_empty()
+                && pending.is_none()
+                && last_fail.is_some_and(|at| at.elapsed() >= Duration::from_secs(5))
+            {
+                last_fail = None;
+                let tx = tx.clone();
+                let track = track(&w);
+                let retry_key = requested.clone();
+                let q = quality.clone();
+                pending = Some(runtime.spawn(async move {
+                    let result = resolve(&track, &q).await;
+                    let _ = tx.send((retry_key, result));
+                }));
+            }
+            if !clip_mode {
+                // Resolve the clip in the background as soon as a track is
+                // loaded/playing (or the player stage is on screen):
+                // toggling to clip mode then shows video immediately
+                // instead of waiting out a resolve + download.
+                let want = if w.get_player_on_stage()
+                    || (!w.get_current_track_key().is_empty() && w.get_player_state() != "stopped")
+                {
+                    video_request_key(&w)
+                } else {
+                    String::new()
+                };
+                if !want.is_empty()
+                    && want != prefetch_for
+                    && want != prefetch_inflight
+                    && !resolve_cache.contains_key(&format!("{want}|{quality}"))
+                {
+                    if let Some(task) = prefetch_pending.take() {
+                        task.abort();
+                    }
+                    prefetch_inflight = want.clone();
+                    prefetch_source.clear();
+                    let tx = tx.clone();
+                    let track = track(&w);
+                    let q = quality.clone();
+                    prefetch_pending = Some(runtime.spawn(async move {
+                        let result = resolve(&track, &q).await;
+                        let _ = tx.send((format!("prefetch:{want}"), result));
+                    }));
                 }
             }
             if source.is_empty() || w.get_art_mode() != "clip" {

@@ -2,6 +2,19 @@ use super::*;
 pub fn run() -> Result<(), slint::PlatformError> {
     let startup_started = Instant::now();
     crate::player_debug::Recorder::start();
+    let rt = Arc::new(Runtime::new().expect("Rust async runtime"));
+    // Warm the SABR engine (Chromium minter, solver, script caches) in
+    // the background so the first play click is near-instant. Started
+    // before window construction so Chromium's cold start overlaps UI
+    // setup instead of beginning after it. Opt out with VEY_NO_PREWARM=1
+    // on low-memory machines.
+    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
+    if std::env::var_os("VEY_NO_PREWARM").is_none() {
+        rt.spawn(async {
+            let client = crate::native::ytm_http_client();
+            yt_rust::sabr::prewarm_engine_with_client(&client).await;
+        });
+    }
     let w = MainWindow::new()?;
     w.set_app_version(env!("CARGO_PKG_VERSION").into());
     #[cfg(target_os = "android")]
@@ -11,7 +24,6 @@ pub fn run() -> Result<(), slint::PlatformError> {
     crate::native_lyrics::install(&w);
     crate::navigation_fx::install(&w);
     let (tx, rx) = mpsc::channel();
-    let rt = Arc::new(Runtime::new().expect("Rust async runtime"));
     let _video_surface = crate::video::install(&w, rt.clone());
     let _ambient_surface = crate::ambient_native::install(&w);
     let widget_smoke = std::env::args().any(|a| a == "--widget-smoke");
@@ -115,6 +127,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         w.set_shuffle(a.store.settings.shuffle);
         w.set_repeat_mode(a.store.settings.repeat.clone().into());
         w.set_art_mode(a.store.settings.art_mode.clone().into());
+        w.set_video_quality(a.store.settings.video_quality.clone().into());
         w.set_lyrics_provider(a.store.settings.lyrics_provider.clone().into());
         w.set_lyrics_stage(a.store.settings.lyrics_stage);
         w.set_lyrics_reduced_motion(a.store.settings.lyrics_reduced_motion);
@@ -124,6 +137,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }
     #[cfg(not(target_os = "android"))]
     w.set_lyric_font_import_supported(true);
+    #[cfg(not(target_os = "android"))]
+    w.set_theme_file_supported(true);
     crate::native_lyric_fonts::restore();
     apply_settings(&w, &a.borrow());
     if let Some(e) = load_error {

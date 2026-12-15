@@ -491,6 +491,16 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
 
         persist(&ui, &a);
     });
+    bind!(on_set_video_quality, |ui, state, quality| {
+        let quality = quality.to_string();
+        if !matches!(quality.as_str(), "auto" | "240" | "360" | "480") {
+            return;
+        }
+        let mut a = state.borrow_mut();
+        a.store.settings.video_quality = quality.into();
+        ui.set_video_quality(a.store.settings.video_quality.clone().into());
+        persist(&ui, &a);
+    });
     bind!(on_toggle_like, |ui, state, index| {
         let mut a = state.borrow_mut();
         if let Some(t) = selected(&a, index) {

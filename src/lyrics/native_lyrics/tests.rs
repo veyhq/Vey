@@ -1,4 +1,3 @@
-
 use super::*;
 use crate::lyrics::LyricsAlternative;
 #[test]
@@ -120,8 +119,9 @@ fn imported(text: &str) -> ModelRc<LyricRow> {
             format: format.into(),
             lyrics,
             sync_type,
-        
-            ..Default::default()},
+
+            ..Default::default()
+        },
         12000,
     ))
 }

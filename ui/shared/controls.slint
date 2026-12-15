@@ -36,8 +36,9 @@ export component DownloadMark inherits Rectangle {
             reject
         }
         TouchArea { mouse-cursor: pointer; clicked => { dl-focus.focus(); root.clicked(); } }
-        if dl-focus.has-focus: Rectangle {
+        Rectangle {
             x: 0px; y: 0px; width: 100%; height: 100%;
+            visible: dl-focus.has-focus;
             border-radius: root.border-radius;
             border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
         }
@@ -81,8 +82,8 @@ export component Action inherits Rectangle {
         background: root.primary ? ((touch.has-hover || touch.pressed) ? Tokens.brand-300 : Tokens.brand-500)
             : root.danger ? ((touch.has-hover || touch.pressed) ? #ff444433 : #ff44441a)
             : root.selected && !root.tab ? Tokens.neutral-300
-            : (touch.has-hover || touch.pressed) ? (root.surface ? Tokens.ink-100.with-alpha(0.16) : Tokens.neutral-200)
-            : root.surface ? Tokens.ink-100.with-alpha(0.08)
+            : (touch.has-hover || touch.pressed) ? (root.surface ? Tokens.surface-press : Tokens.neutral-200)
+            : root.surface ? Tokens.surface-hover
             : root.chip && !root.tab ? transparent
             : root.outlined && !root.tab ? Tokens.neutral-150
             : transparent;
@@ -91,21 +92,24 @@ export component Action inherits Rectangle {
         HorizontalLayout {
             x: 0px; y: 0px; width: 100%; height: 100%;
             alignment: root.leading ? start : center;
-            spacing: root.text == "" ? 0px : 8px;
+            spacing: root.icon.width > 0 && root.text != "" ? 8px : 0px;
             padding-left: root.text == "" ? 0px : root.tab ? 8px : 14px;
             padding-right: root.text == "" ? 0px : root.tab ? 8px : 14px;
-            if root.icon.width > 0: VerticalLayout {
-                width: 18px;
+            VerticalLayout {
+                visible: root.icon.width > 0;
+                width: root.icon.width > 0 ? 18px : 0px;
                 alignment: center;
                 Image {
                     source: root.icon;
-                    width: 18px;
-                    height: 18px;
+                    width: root.icon.width > 0 ? 18px : 0px;
+                    height: root.icon.width > 0 ? 18px : 0px;
                     colorize: root.danger ? #ff5555 : root.primary ? Tokens.brand-ink : root.selected ? Tokens.brand-300 : (touch.has-hover || touch.pressed) ? Tokens.ink-100 : Tokens.ink-200;
                     animate colorize { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
                 }
             }
-            if root.text != "": Text {
+            Text {
+                visible: root.text != "";
+                max-width: root.text == "" ? 0px : 100000px;
                 text: root.text;
                 font-family: I18n.language == "ja" || root.text == "日本語" ? "Noto Sans JP" : PlayerTheme.family;
                 color: root.danger ? #ff5555 : root.primary ? Tokens.brand-ink : root.tab ? (root.selected ? Tokens.ink-100 : Tokens.ink-300) : root.selected && root.chip ? Tokens.ink-100 : root.selected ? Tokens.brand-300 : Tokens.ink-100;
@@ -117,7 +121,8 @@ export component Action inherits Rectangle {
             }
         }
     }
-    if root.tab && root.selected: Rectangle {
+    Rectangle {
+        visible: root.tab && root.selected;
         width: 24px; height: 2px;
         x: (parent.width - self.width) / 2; y: parent.height - self.height;
         border-radius: 1px; background: Tokens.brand-500;
@@ -141,7 +146,8 @@ export component Action inherits Rectangle {
         }
     }
     touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
-    if focus.has-focus: Rectangle {
+    Rectangle {
+        visible: focus.has-focus;
         x: 0px; y: 0px; width: 100%; height: 100%;
         border-radius: root.border-radius;
         border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
@@ -169,7 +175,8 @@ export component PreferenceToggle inherits Rectangle {
         }
     }
     TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.toggled(); } }
-    if focus.has-focus: Rectangle {
+    Rectangle {
+        visible: focus.has-focus;
         x: 0px; y: 0px; width: 100%; height: 100%;
         border-radius: root.border-radius; border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
     }
@@ -245,7 +252,8 @@ export component NavItem inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
-    if focus.has-focus: Rectangle {
+    Rectangle {
+        visible: focus.has-focus;
         x: 0px; y: 0px; width: 100%; height: 100%;
         border-radius: root.border-radius;
         border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
@@ -277,7 +285,8 @@ export component Artwork inherits Rectangle {
         border-bottom-right-radius: root.border-bottom-right-radius;
         clip: true;
         background: root.art.width > 0 ? transparent : Tokens.neutral-150;
-        if root.art.width == 0: Image {
+        Image {
+            visible: root.art.width == 0;
             source: @image-url("../../assets/icons/Music2.svg");
             width: root.width * 0.32; height: root.height * 0.32;
             x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
@@ -352,7 +361,8 @@ export component SongRow inherits Rectangle {
     background: root.current ? Tokens.primary-container.with-alpha(0.65) : (row-touch.has-hover || row-touch.pressed) ? Tokens.neutral-150 : root.filled ? Tokens.neutral-100 : transparent;
     animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     row-touch := TouchArea { mouse-cursor: pointer; clicked => { root.activated(); } }
-    if root.separator: Rectangle {
+    Rectangle {
+        visible: root.separator;
         x: root.selectable ? 94px : 58px;
         y: parent.height - 1px; width: max(0px, parent.width - self.x - 8px);
         height: 1px; background: Tokens.neutral-200;
@@ -363,7 +373,7 @@ export component SongRow inherits Rectangle {
             width: 26px; height: 26px; border-radius: 13px;
             background: root.selected ? Tokens.brand-500 : root.mobile ? Tokens.neutral-200 : transparent;
             border-width: root.selected || root.mobile ? 0px : 1.5px; border-color: Tokens.ink-300;
-            if root.selected: Image { source: @image-url("../../assets/icons/Check.svg"); width: 14px; height: 14px; x: 6px; y: 6px; colorize: Tokens.brand-ink; }
+            Image { visible: root.selected; source: @image-url("../../assets/icons/Check.svg"); width: 14px; height: 14px; x: 6px; y: 6px; colorize: Tokens.brand-ink; }
             TouchArea { mouse-cursor: pointer; clicked => { root.selection-clicked(); } }
             accessible-role: button;
             accessible-label: root.selected ? I18n.tr("Зняти вибір") : I18n.tr("Вибрати композицію");
@@ -449,7 +459,8 @@ export component Transport inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
-    if focus.has-focus: Rectangle {
+    Rectangle {
+        visible: focus.has-focus;
         x: 0px; y: 0px; width: 100%; height: 100%;
         border-radius: root.width / 2;
         border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
@@ -495,7 +506,8 @@ export component SeekBar inherits Rectangle {
             background: root.accent ? Tokens.brand-500 : Tokens.ink-100;
         }
     }
-    if keys.has-focus: Rectangle {
+    Rectangle {
+        visible: keys.has-focus;
         x: (root.width - self.width) * root.ratio;
         y: (root.height - self.height) / 2;
         width: 20px; height: self.width;
@@ -580,7 +592,8 @@ export component TonalSlider inherits Rectangle {
         animate height { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
         Rectangle { x: 0px; y: 0px; width: parent.width * root.ratio; height: 100%; border-radius: parent.border-radius; background: Tokens.brand-500; }
     }
-    if native-input.has-focus: Rectangle {
+    Rectangle {
+        visible: native-input.has-focus;
         x: (root.width - root.thumb-size) * root.ratio + (root.thumb-size - self.width) / 2;
         y: (root.height - self.height) / 2;
         width: 26px; height: 26px; border-radius: 13px;
@@ -647,7 +660,8 @@ export component PlaylistChoice inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
-    if focus.has-focus: Rectangle {
+    Rectangle {
+        visible: focus.has-focus;
         x: 0px; y: 0px; width: 100%; height: 100%;
         border-radius: root.border-radius; border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
     }
@@ -690,7 +704,8 @@ export component MobileNavItem inherits Rectangle {
         }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { focus.focus(); root.clicked(); } }
-    if focus.has-focus: Rectangle {
+    Rectangle {
+        visible: focus.has-focus;
         x: 0px; y: 0px; width: 100%; height: 100%;
         border-radius: 12px; border-width: 2px; border-color: Tokens.focus-ring; background: transparent;
     }
@@ -720,30 +735,35 @@ export component SettingsRow inherits Rectangle {
     background: touch.pressed ? Tokens.neutral-200 : root.clickable && !TouchStyle.mobile && touch.has-hover ? Tokens.neutral-150 : transparent;
     animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
-        padding-left: 14px; padding-right: 14px; spacing: 12px;
-        if root.icon.width > 0: VerticalLayout {
-            width: 24px;
-            alignment: center;
-            Image { source: root.icon; width: 22px; height: 22px; colorize: root.accent ? Tokens.brand-300 : Tokens.ink-200; }
+        padding-left: 14px; padding-right: 14px; spacing: 0px;
+        Rectangle {
+            visible: root.icon.width > 0;
+            width: root.icon.width > 0 ? 36px : 0px;
+            Image { x: 0px; y: (parent.height - 22px) / 2; source: root.icon; width: 22px; height: 22px; colorize: root.accent ? Tokens.brand-300 : Tokens.ink-200; }
         }
         VerticalLayout {
-            alignment: center; spacing: 3px; horizontal-stretch: 1; min-width: 0px;
+            alignment: center; spacing: root.detail != "" ? 3px : 0px; horizontal-stretch: 1; min-width: 0px;
             Text { text: root.text; font-family: root.text-font != "" ? root.text-font : I18n.language == "ja" || root.text == "日本語" ? "Noto Sans JP" : PlayerTheme.family; color: root.accent ? Tokens.brand-300 : Tokens.ink-100; font-size: 1.0714rem; font-weight: 500; overflow: elide; wrap: word-wrap; }
-            if root.detail != "": Text { text: root.detail; color: Tokens.ink-300; font-size: 0.8571rem; overflow: elide; }
+            Text { visible: root.detail != ""; height: root.detail != "" ? self.preferred-height : 0px; text: root.detail; color: Tokens.ink-300; font-size: 0.8571rem; overflow: elide; }
         }
-        if root.value != "": Text { text: root.value; color: Tokens.ink-300; font-size: 0.9286rem; vertical-alignment: center; overflow: elide; max-width: 144px; horizontal-alignment: right; }
-        if root.selected: VerticalLayout {
-            width: 18px;
-            alignment: center;
-            Image { source: @image-url("../../assets/icons/Check.svg"); width: 18px; height: 18px; colorize: Tokens.brand-300; }
+        Rectangle {
+            visible: root.value != "";
+            width: root.value != "" ? min(144px, val-text.preferred-width) + 12px : 0px;
+            val-text := Text { x: 12px; width: max(0px, parent.width - 12px); height: 100%; text: root.value; color: Tokens.ink-300; font-size: 0.9286rem; vertical-alignment: center; overflow: elide; horizontal-alignment: right; }
         }
-        if root.chevron: VerticalLayout {
-            width: 18px;
-            alignment: center;
-            Image { source: @image-url("../../assets/icons/ChevronRight.svg"); width: 18px; height: 18px; colorize: Tokens.ink-300; }
+        Rectangle {
+            visible: root.selected;
+            width: root.selected ? 30px : 0px;
+            Image { x: 12px; y: (parent.height - 18px) / 2; source: @image-url("../../assets/icons/Check.svg"); width: 18px; height: 18px; colorize: Tokens.brand-300; }
+        }
+        Rectangle {
+            visible: root.chevron;
+            width: root.chevron ? 30px : 0px;
+            Image { x: 12px; y: (parent.height - 18px) / 2; source: @image-url("../../assets/icons/ChevronRight.svg"); width: 18px; height: 18px; colorize: Tokens.ink-300; }
         }
     }
-    if root.divider: Rectangle {
+    Rectangle {
+        visible: root.divider;
         x: root.icon.width > 0 ? 50px : 14px;
         y: parent.height - 1px; height: 1px;
         width: max(0px, parent.width - self.x - 14px);
@@ -785,17 +805,18 @@ export component SwitchRow inherits Rectangle {
     background: touch.pressed ? Tokens.neutral-200 : !TouchStyle.mobile && touch.has-hover ? Tokens.neutral-150 : transparent;
     animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
     HorizontalLayout {
-        padding-left: 14px; padding-right: 14px; spacing: 12px;
-        if root.icon.width > 0: VerticalLayout {
-            width: 24px;
-            alignment: center;
-            Image { source: root.icon; width: 22px; height: 22px; colorize: Tokens.ink-200; }
+        padding-left: 14px; padding-right: 14px; spacing: 0px;
+        Rectangle {
+            visible: root.icon.width > 0;
+            width: root.icon.width > 0 ? 36px : 0px;
+            Image { x: 0px; y: (parent.height - 22px) / 2; source: root.icon; width: 22px; height: 22px; colorize: Tokens.ink-200; }
         }
         VerticalLayout {
-            alignment: center; spacing: 3px; horizontal-stretch: 1; min-width: 0px;
+            alignment: center; spacing: root.detail != "" ? 3px : 0px; horizontal-stretch: 1; min-width: 0px;
             Text { text: root.text; color: Tokens.ink-100; font-size: 1.0714rem; font-weight: 500; overflow: elide; wrap: word-wrap; }
-            if root.detail != "": Text { text: root.detail; color: Tokens.ink-300; font-size: 0.8571rem; overflow: elide; }
+            Text { visible: root.detail != ""; height: root.detail != "" ? self.preferred-height : 0px; text: root.detail; color: Tokens.ink-300; font-size: 0.8571rem; overflow: elide; }
         }
+        Rectangle { width: 12px; }
         VerticalLayout {
             alignment: center;
             Rectangle {
@@ -812,7 +833,8 @@ export component SwitchRow inherits Rectangle {
             }
         }
     }
-    if root.divider: Rectangle {
+    Rectangle {
+        visible: root.divider;
         x: root.icon.width > 0 ? 50px : 14px;
         y: parent.height - 1px; height: 1px;
         width: max(0px, parent.width - self.x - 14px);

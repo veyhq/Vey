@@ -14,7 +14,9 @@ try {
     $package = Join-Path $stage $name
     New-Item -ItemType Directory -Force -Path $package | Out-Null
     Copy-Item -LiteralPath web -Destination (Join-Path $package 'web') -Recurse
-    Copy-Item -LiteralPath docs/guides/WEB-RELEASE.md -Destination (Join-Path $package 'README.md')
+    if (Test-Path -LiteralPath docs/guides/WEB-RELEASE.md -PathType Leaf) {
+        Copy-Item -LiteralPath docs/guides/WEB-RELEASE.md -Destination (Join-Path $package 'README.md')
+    }
     Set-Content -LiteralPath (Join-Path $package 'SOURCE-COMMIT.txt') -Value (git rev-parse HEAD) -Encoding ascii
     @'
 param([string]$Binary = (Join-Path $PSScriptRoot 'vey.exe'))

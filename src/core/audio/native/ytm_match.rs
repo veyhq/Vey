@@ -599,19 +599,17 @@ pub(super) fn urlencoding_fallback(input: &str) -> String {
 
 // ── YouTube Music login ───────────────────────────────────────────────────────
 
-/// Official YouTube Music sign-in entry point: the Google account chooser for
-/// the YouTube/YouTube Music web flow (Ukrainian locale, music template),
-/// whose `continue` chain lands on https://music.youtube.com/ after sign-in.
-/// Vey only hands this URL to the system browser: Google owns the
-/// account chooser and login flow, so no credentials, cookies or session
-/// tokens are ever collected by the app, and opening the page grants the app
-/// no access token. NOTE: the ephemeral per-session `dsh` query value is
-/// intentionally omitted — Google re-issues it when the page loads.
-pub(crate) const YTM_LOGIN_URL: &str = "https://accounts.google.com/v3/signin/accountchooser?continue=https://www.youtube.com/signin?action_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Duk%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F%26feature%3Daccount_login&hl=uk&ltmpl=music&passive=true&service=youtube&uilel=3&flowName=GlifWebSignIn&flowEntry=ServiceLogin";
+/// YouTube Music itself, opened in the system browser. This is the only
+/// login entry Vey hands to a browser: a hand-assembled
+/// `accounts.google.com/v3/signin/accountchooser` URL lacks the page-issued
+/// `dsh` token and Google answers it with "This browser or app might not be
+/// secure" — the page's own Sign in button always carries a valid token.
+/// Google owns the whole login flow; Vey sends no credentials.
+pub(crate) const YTM_LOGIN_URL: &str = "https://music.youtube.com/";
 
-/// Opens the YouTube Music sign-in flow in the user's default browser so the
-/// sign-in happens on Google's and YouTube's own pages.
-
+/// Opens YouTube Music in the user's default browser. After the user signs
+/// in there, `pair_with_browser_session` adopts that browser session as the
+/// Vey-paired YouTube Music account (the "callback" half of the flow).
 pub fn open_ytm_login() -> Result<(), String> {
     open_url(YTM_LOGIN_URL)
 }
@@ -628,13 +626,37 @@ pub fn open_url(url: &str) -> Result<(), String> {
     {
         crate::android::open_url(url)
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "windows")]
     {
-        let mut command = if cfg!(target_os = "windows") {
-            let mut command = std::process::Command::new("rundll32");
-            command.arg("url.dll,FileProtocolHandler");
-            command
-        } else if cfg!(target_os = "macos") {
+        // ShellExecuteW "open" goes through the default browser association
+        // (rundll32's FileProtocolHandler is deprecated and silently no-ops
+        // on some Windows 11 setups).
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let url_w: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
+        let op_w: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(op_w.as_ptr()),
+                PCWSTR(url_w.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (result.0 as isize) > 32 {
+            return Ok(());
+        }
+        return Err(format!(
+            "Could not open the system browser (ShellExecute {})",
+            result.0 as isize
+        ));
+    }
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    {
+        let mut command = if cfg!(target_os = "macos") {
             std::process::Command::new("open")
         } else {
             std::process::Command::new("xdg-open")

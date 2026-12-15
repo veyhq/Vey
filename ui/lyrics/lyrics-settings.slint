@@ -49,22 +49,25 @@ component LyricRow inherits Rectangle {
     row := HorizontalLayout {
         padding-left: Tokens.space-3; padding-right: Tokens.space-3;
         padding-top: Tokens.space-2; padding-bottom: Tokens.space-2;
-        spacing: Tokens.space-3;
-        if root.icon.width > 0: VerticalLayout {
-            width: 18px; alignment: center;
-            Image { source: root.icon; width: 18px; height: 18px; colorize: Tokens.ink-200; accessible-role: none; }
+        spacing: 0px;
+        Rectangle {
+            visible: root.icon.width > 0;
+            width: root.icon.width > 0 ? 18px + Tokens.space-3 : 0px;
+            Image { x: 0px; y: (parent.height - 18px) / 2; source: root.icon; width: 18px; height: 18px; colorize: Tokens.ink-200; accessible-role: none; }
         }
         VerticalLayout {
-            horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 2px;
+            horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: root.detail != "" ? 2px : 0px;
             Text {
                 text: root.text; color: Tokens.ink-100; font-size: 1.0714rem; font-weight: 500;
                 wrap: word-wrap; min-width: 0px; accessible-role: none;
             }
-            if root.detail != "": LyricCaption { text: root.detail; accessible-role: none; }
+            LyricCaption { visible: root.detail != ""; height: root.detail != "" ? self.preferred-height : 0px; text: root.detail; accessible-role: none; }
         }
-        if root.switch-control: VerticalLayout {
-            width: 38px; alignment: center;
+        Rectangle {
+            visible: root.switch-control;
+            width: root.switch-control ? 38px + Tokens.space-3 : 0px;
             Rectangle {
+                x: Tokens.space-3; y: (parent.height - 22px) / 2;
                 width: 38px; height: 22px; border-radius: self.height / 2;
                 background: root.checked ? Tokens.brand-500 : Tokens.neutral-300;
                 animate background { duration: Motion.feedback; easing: ease-out; }
@@ -77,9 +80,11 @@ component LyricRow inherits Rectangle {
                 }
             }
         }
-        if root.chevron || root.expandable: VerticalLayout {
-            width: 16px; alignment: center;
+        Rectangle {
+            visible: root.chevron || root.expandable;
+            width: root.chevron || root.expandable ? 16px + Tokens.space-3 : 0px;
             Image {
+                x: Tokens.space-3; y: (parent.height - 16px) / 2;
                 source: root.expandable ? @image-url("../../assets/icons/ChevronDown.svg") : @image-url("../../assets/icons/ChevronRight.svg");
                 colorize: root.expanded ? Tokens.brand-300 : Tokens.ink-200;
                 width: 16px; height: 16px; accessible-role: none;
@@ -88,12 +93,14 @@ component LyricRow inherits Rectangle {
             }
         }
     }
-    if root.separator: Rectangle {
+    Rectangle {
+        visible: root.separator;
         x: root.icon.width > 0 ? 42px : Tokens.space-3; y: parent.height - 1px;
         width: max(0px, parent.width - self.x - Tokens.space-3); height: 1px;
         background: Tokens.ink-100.with-alpha(0.09);
     }
-    if keys.has-focus: Rectangle {
+    Rectangle {
+        visible: keys.has-focus;
         x: -2px; y: -2px; width: parent.width + 4px; height: parent.height + 4px;
         border-radius: root.border-radius + 2px; border-width: 2px; border-color: Tokens.focus-ring;
     }

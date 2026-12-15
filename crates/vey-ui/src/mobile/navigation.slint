@@ -46,7 +46,7 @@ component NavigationTab inherits Rectangle {
 export component PhonePrimaryTabs inherits Rectangle {
     in property <int> current;
     callback choose(int);
-    height: 44px;
+    height: 48px;
     min-width: 0px; preferred-width: 232px;
     accessible-role: tab-list;
     private property <length> tab-size: tabs.width < 160px ? 0.7143rem : 0.9286rem;
@@ -60,19 +60,19 @@ export component PhonePrimaryTabs inherits Rectangle {
             label: I18n.tr("Головна"); index: 0; selected: root.current == 0;
             label-size: root.tab-size;
             // Keep every tab tappable while leaving extra room for longer labels.
-            min-width: min(44px, tabs.width / 4);
+            min-width: min(48px, tabs.width / 4);
             activated => { root.choose(0); }
         }
         t1 := NavigationTab {
             label: I18n.tr("Бібліотека"); index: 1; selected: root.current == 1;
             label-size: root.tab-size;
-            min-width: min(44px, tabs.width / 4);
+            min-width: min(48px, tabs.width / 4);
             activated => { root.choose(1); }
         }
         t2 := NavigationTab {
             label: I18n.tr("Плейлісти"); index: 2; selected: root.current == 2;
             label-size: root.tab-size;
-            min-width: min(44px, tabs.width / 4);
+            min-width: min(48px, tabs.width / 4);
             activated => { root.choose(2); }
         }
     }

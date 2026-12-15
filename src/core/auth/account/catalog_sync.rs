@@ -42,6 +42,14 @@ pub(super) struct CloudLibrary {
     pub(super) lyrics_choices: BTreeMap<String, crate::services::LyricsChoice>,
     #[serde(rename = "autoUpload")]
     pub(super) auto_upload: bool,
+    /// Derived YTM connection state (owner/label/baselines) so a new device
+    /// does not conflict on first pull. Raw Google cookies are never synced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) yt_owner: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) yt_label: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) yt_baselines: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -232,7 +240,9 @@ pub(super) fn lyric_variant_score(
         quality,
         has_syllables,
         has_layers,
-        std::cmp::Reverse(crate::vey_lrc_core::providers::provider_rank(&item.provider)),
+        std::cmp::Reverse(crate::vey_lrc_core::providers::provider_rank(
+            &item.provider,
+        )),
         timed_parts,
         non_empty_lines,
     )
@@ -400,6 +410,13 @@ pub(super) async fn send_catalog_batch(
     }
     if value["accepted"].as_u64().unwrap_or(0) as usize != batch.len() {
         return Err("Blueberry прийняв лише частину пакета каталогу".into());
+    }
+    // Items were accepted into the pipeline only if the server reports them
+    // eligible/queued; an all-ineligible batch must retry, not silently ack.
+    let eligible = value["eligible"].as_u64().unwrap_or(0);
+    let queued = value["queued"].as_u64().unwrap_or(0);
+    if !batch.is_empty() && eligible == 0 && queued == 0 {
+        return Err("Blueberry не прийняв жодної пісні пакета каталогу".into());
     }
     Ok(())
 }
@@ -1054,6 +1071,7 @@ pub(super) fn serialize_cloud_settings<S: serde::Serializer>(
                 "language"
                     | "color_mode"
                     | "art_mode"
+                    | "video_quality"
                     | "download_badge_style"
                     | "download_badge_position"
                     | "lyrics_provider"
@@ -1065,6 +1083,14 @@ pub(super) fn serialize_cloud_settings<S: serde::Serializer>(
                     | "lyrics_stage"
                     | "lyrics_reduced_motion"
                     | "lyrics_passive_scroll"
+                    | "lyrics_secondary_gap"
+                    | "home_layout"
+                    | "navigation_blur"
+                    | "lyric_scroll_motion"
+                    | "page_motion"
+                    | "artwork_motion"
+                    | "theme_sun"
+                    | "lyrics_theme_css"
                     | "shuffle"
                     | "volume"
                     | "color_hue"
@@ -1349,6 +1375,20 @@ impl CloudLibrary {
                 .filter_map(|(key, value)| identities.identity(key).map(|key| (key, value.clone())))
                 .collect(),
             auto_upload,
+            #[cfg(not(target_arch = "wasm32"))]
+            yt_owner: crate::music_accounts::current_connection().map(|(owner, _, _)| owner),
+            #[cfg(target_arch = "wasm32")]
+            yt_owner: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            yt_label: crate::music_accounts::current_connection().map(|(_, label, _)| label),
+            #[cfg(target_arch = "wasm32")]
+            yt_label: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            yt_baselines: crate::music_accounts::current_connection()
+                .map(|(_, _, baselines)| baselines)
+                .unwrap_or_default(),
+            #[cfg(target_arch = "wasm32")]
+            yt_baselines: std::collections::BTreeMap::new(),
         }
     }
     pub(super) fn restore(self, store: &mut Store) {
@@ -1363,7 +1403,18 @@ impl CloudLibrary {
             lyrics_choices,
             recommendations,
             auto_upload: _,
+            yt_owner,
+            yt_label,
+            yt_baselines,
         } = self;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(owner) = yt_owner.as_deref() {
+            crate::music_accounts::apply_synced_connection(
+                owner,
+                yt_label.as_deref(),
+                &yt_baselines,
+            );
+        }
         store.recommendations.merge_newer(recommendations);
         store.tracks.retain(|t| !cloud_key(&t.path));
         store

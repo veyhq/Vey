@@ -107,11 +107,9 @@ fn partial_refresh_preserves_cached_sources_and_prefers_fresh_updates() {
     let old = alternative("qq", "[00:01.00]Original").unwrap();
     let lrclib = alternative("LRCLib", "[00:02.00]Fallback").unwrap();
     let merged = crate::vey_lrc_core::providers::merge_refreshed_alternatives(vec![lrclib], &[old]);
-    assert!(
-        merged
-            .iter()
-            .any(|alt| alt.provider == "qq" && alt.lyrics.lines[0].text == "Original")
-    );
+    assert!(merged
+        .iter()
+        .any(|alt| alt.provider == "qq" && alt.lyrics.lines[0].text == "Original"));
     assert!(merged.iter().any(|alt| alt.provider == "LRCLib"));
     let updated = alternative("qq", "[00:01.00]Updated").unwrap();
     let merged =
@@ -155,10 +153,9 @@ fn integrate_ground_truth_priority() {
     ];
     let out = integrate_candidates(&[], fresh, &song_identity(false));
     assert_eq!(out.len(), 3);
-    assert!(
-        out.iter()
-            .all(|a| a.reference_provider.as_deref() == Some("YouTube Music"))
-    );
+    assert!(out
+        .iter()
+        .all(|a| a.reference_provider.as_deref() == Some("YouTube Music")));
     let ground_truth = out.iter().find(|a| a.provider == "YouTube Music").unwrap();
     assert_eq!(ground_truth.word_accuracy, Some(100.0));
     assert_eq!(ground_truth.validation_grade.as_deref(), Some("excellent"));
@@ -172,10 +169,9 @@ fn integrate_fallback_selection_without_ground_truth() {
         candidate("KuGou", TEN_WORDS, "Song", "Artist"),
     ];
     let out = integrate_candidates(&[], fresh, &song_identity(false));
-    assert!(
-        out.iter()
-            .all(|a| a.reference_provider.as_deref() == Some("KuGou"))
-    );
+    assert!(out
+        .iter()
+        .all(|a| a.reference_provider.as_deref() == Some("KuGou")));
 
     // A Unison candidate for a video-id track is the YouTube proxy and
     // outranks KuGou, without being relabelled as YouTube Music.
@@ -184,10 +180,9 @@ fn integrate_fallback_selection_without_ground_truth() {
         candidate("Unison", TEN_WORDS, "Song", "Artist"),
     ];
     let out = integrate_candidates(&[], fresh, &song_identity(true));
-    assert!(
-        out.iter()
-            .all(|a| a.reference_provider.as_deref() == Some("Unison"))
-    );
+    assert!(out
+        .iter()
+        .all(|a| a.reference_provider.as_deref() == Some("Unison")));
 }
 
 #[test]
@@ -291,6 +286,62 @@ fn integrate_duplicate_never_overwrites_existing() {
     // Existing entry first, unchanged (no fresh timing, no accuracy writes).
     assert_eq!(out[0].provider, "KuGou");
     assert_eq!(out[0].lyrics.lines[0].start_ms, 5000);
+    assert_eq!(out[0].word_accuracy, None);
+    assert_eq!(out[1].provider, "YouTube Music");
+}
+
+#[test]
+fn integrate_dedups_existing_duplicates_keeping_richest() {
+    // No suitable fresh reference (both mismatch identity), so the
+    // no-reference path returns the existing list — but semantically
+    // deduped: the synced KuGou twin beats its plain metadata-only twin.
+    let plain_twin = candidate("KuGou", "one two three four five", "Song", "Artist");
+    let synced_twin = candidate(
+        "kugou",
+        "[00:07.00]one two three four five",
+        "Song",
+        "Artist",
+    );
+    let existing = vec![plain_twin, synced_twin];
+    let fresh = vec![
+        candidate("Binimum", TEN_WORDS, "Song (Live)", "Artist"),
+        candidate("QQ Music", TEN_WORDS, "Song", "Other Artist"),
+    ];
+    let out = integrate_candidates(&existing, fresh, &song_identity(false));
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].provider, "kugou");
+    assert_eq!(out[0].lyrics.lines[0].start_ms, 7000);
+    assert_eq!(out[0].word_accuracy, None);
+
+    // With a reference: existing duplicates still collapse (richest kept)
+    // and a fresh same-provider+text twin never overwrites the kept one.
+    let existing = vec![
+        candidate("KuGou", "one two three four five", "Song", "Artist"),
+        candidate(
+            "KuGou",
+            "[00:07.00]one two three four five",
+            "Song",
+            "Artist",
+        ),
+    ];
+    let fresh = vec![
+        candidate(
+            "YouTube Music",
+            "[00:01.00]one two three four five",
+            "Song",
+            "Artist",
+        ),
+        candidate(
+            "KuGou",
+            "[00:09.00]one two three four five",
+            "Song",
+            "Artist",
+        ),
+    ];
+    let out = integrate_candidates(&existing, fresh, &song_identity(false));
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[0].provider, "KuGou");
+    assert_eq!(out[0].lyrics.lines[0].start_ms, 7000);
     assert_eq!(out[0].word_accuracy, None);
     assert_eq!(out[1].provider, "YouTube Music");
 }
@@ -406,4 +457,35 @@ fn convert_carries_source_url_and_validation_provenance() {
     assert_eq!(converted.validation_grade.as_deref(), Some("acceptable"));
     assert_eq!(converted.track_title.as_deref(), Some("Song"));
     assert_eq!(converted.track_artist.as_deref(), Some("Artist"));
+}
+
+#[test]
+fn convert_unison_carries_submitter_and_song_page_links() {
+    let mut item = vey_lrc::one(
+        "unison",
+        "[00:01.00]Hello world",
+        Some("Song"),
+        Some("Artist"),
+        None,
+    )
+    .into_iter()
+    .next()
+    .unwrap();
+    item.source_url = "https://unison.betterlyrics.org/lyrics?v=abc123XYZ-_".into();
+    item.metadata.insert(
+        "submitter".into(),
+        serde_json::json!({"displayName": "boidu", "keyId": "deadbeef42"}),
+    );
+    item.metadata
+        .insert("videoId".into(), serde_json::json!("abc123XYZ-_"));
+    let converted = convert_vey_lrc_alternative(&item, None).unwrap();
+    assert_eq!(converted.submitter.as_deref(), Some("boidu"));
+    assert_eq!(
+        converted.submitter_url.as_deref(),
+        Some("https://unison.betterlyrics.org/curator/deadbeef42")
+    );
+    assert_eq!(
+        converted.source_url.as_deref(),
+        Some("https://unison.betterlyrics.org/song/abc123XYZ-_")
+    );
 }

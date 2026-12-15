@@ -37,7 +37,7 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: cargo test --locked
-      - run: cargo build --locked
+      - run: cargo build --locked --bin vey
   wasm:
     needs: [desktop]
     if: github.server_url != 'https://github.com'

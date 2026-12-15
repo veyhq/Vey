@@ -182,13 +182,76 @@ pub(super) fn shots() -> Vec<Shot> {
         // Narrow desktop pages: the guide is a drawer and content uses the
         // full window width instead of a 200px column beside a 240px sidebar.
         shot("29-narrow-home", "home", 480, 1013, false, "", "", s_base),
-        shot("29-narrow-explore", "explore", 480, 1013, false, "", "", s_base),
-        shot("29-narrow-search", "search", 480, 1013, false, "", "", s_search),
-        shot("29-narrow-liked", "liked", 480, 1013, false, "", "", s_liked),
-        shot("29-narrow-queue", "queue", 480, 1013, false, "", "", s_queue),
-        shot("29-narrow-playlist", "playlist", 480, 1013, false, "", "", s_playlist),
-        shot("30-narrow-menu", "home", 480, 1013, false, "", "", s_narrow_menu),
-        shot("30-narrow-dialog", "home", 480, 1013, false, "create", "", s_base),
+        shot(
+            "29-narrow-explore",
+            "explore",
+            480,
+            1013,
+            false,
+            "",
+            "",
+            s_base,
+        ),
+        shot(
+            "29-narrow-search",
+            "search",
+            480,
+            1013,
+            false,
+            "",
+            "",
+            s_search,
+        ),
+        shot(
+            "29-narrow-liked",
+            "liked",
+            480,
+            1013,
+            false,
+            "",
+            "",
+            s_liked,
+        ),
+        shot(
+            "29-narrow-queue",
+            "queue",
+            480,
+            1013,
+            false,
+            "",
+            "",
+            s_queue,
+        ),
+        shot(
+            "29-narrow-playlist",
+            "playlist",
+            480,
+            1013,
+            false,
+            "",
+            "",
+            s_playlist,
+        ),
+        shot(
+            "30-narrow-menu",
+            "home",
+            480,
+            1013,
+            false,
+            "",
+            "",
+            s_narrow_menu,
+        ),
+        shot(
+            "30-narrow-dialog",
+            "home",
+            480,
+            1013,
+            false,
+            "create",
+            "",
+            s_base,
+        ),
         shot(
             "29-narrow-library",
             "library",
@@ -886,8 +949,7 @@ pub fn schedule<T>(w: &MainWindow, _: T) {
     } else {
         all
     };
-    let dir =
-        std::env::var("VEY_SCREENSHOT_DIR").unwrap_or_else(|_| "docs/screenshots".into());
+    let dir = std::env::var("VEY_SCREENSHOT_DIR").unwrap_or_else(|_| "docs/screenshots".into());
     let weak = w.as_weak();
     let index = Rc::new(Cell::new(0usize));
     let tick: Rc<RefCell<Option<slint::Timer>>> = Rc::new(RefCell::new(None));

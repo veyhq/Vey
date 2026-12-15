@@ -17,6 +17,19 @@ pub(super) fn inspect_local_download(
     (saved, missing)
 }
 
+/// YouTube's bot wall removes every plain audio URL for a track: mobile
+/// clients answer LOGIN_REQUIRED and the web player returns ciphered formats
+/// that need a BotGuard PO token. That is a network/account restriction, not
+/// a decode failure, so the player says what happened and what helps instead
+/// of reporting a bare "stream unavailable".
+fn ytm_unavailable(detail: &str) -> String {
+    eprintln!("[ytm-play] track unavailable: {detail}");
+    "YouTube не віддав аудіопотік цього треку. Це буває, коли YouTube обмежує \
+     мережу або акаунт. Відкрийте YouTube Music у браузері (Налаштування → \
+     Відкрити YouTube Music), увійдіть і повторіть — або змініть мережу."
+        .into()
+}
+
 pub(super) fn start(a: &Shared, w: &MainWindow, track: Track) {
     let shared = a.clone();
     let mut a = a.borrow_mut();
@@ -83,6 +96,26 @@ pub(super) fn start(a: &Shared, w: &MainWindow, track: Track) {
     let gate = a.load_gate.clone();
     let saved_path = local_file(&a, &track);
     let mapped_path = a.store.downloads.get(&track.path).cloned();
+    // Warm the next two queue tracks in the background (session, PO
+    // tokens, audio extraction) so skipping ahead is instant. Indices
+    // wrap for repeat-all; the current track is never prefetched.
+    let next_ids: Vec<String> = {
+        let n = a.queue.tracks.len();
+        match a.queue.index {
+            Some(index) if n > 1 => [(index + 1) % n, (index + 2) % n]
+                .iter()
+                .filter_map(|&j| {
+                    if j == index {
+                        None
+                    } else {
+                        a.queue.tracks.get(j).and_then(|t| t.video_id.clone())
+                    }
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let prefetch_rt = a.rt.clone();
     if let Some(previous) = a.load_task.take() {
         previous.abort();
     }
@@ -95,19 +128,54 @@ pub(super) fn start(a: &Shared, w: &MainWindow, track: Track) {
         if let Some(path) = missing {
             let _ = tx.send(Event::MissingDownload(track.path.clone(), path));
         }
+        let mut upgrade_rx: Option<tokio::sync::oneshot::Receiver<String>> = None;
         let path = if let Some(path) = saved_path {
             Ok(path)
         } else if let Some(id) = &track.video_id {
+            // ytm_cache_stream races the native SABR engine against the
+            // plain-candidate resolve itself, so the first playable file
+            // wins; spawning a separate prefetch for this same track here
+            // would only duplicate the extraction waiter.
             match core::ytm_cache_stream(id.clone()).await {
-                Ok(Some(c)) => Ok(c.path),
-                Ok(None) => Err("Потік недоступний".into()),
-                Err(e) => Err(e),
+                Ok(Some(mut c)) => {
+                    upgrade_rx = c.upgrade_rx.0.take();
+                    Ok(c.stream_path.clone().unwrap_or_else(|| c.path.clone()))
+                }
+                Ok(None) => Err(ytm_unavailable("no playable candidate")),
+                Err(e) => {
+                    // One automatic retry: a re-resolve often succeeds after
+                    // a transient 403/bot-wall/login response, and rejecting
+                    // the track outright on the first failure reads as the
+                    // player "refusing" the song.
+                    eprintln!("[ytm-play] first resolve failed ({e}); retrying once");
+                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                    match core::ytm_cache_stream(id.clone()).await {
+                        Ok(Some(mut c)) => {
+                            upgrade_rx = c.upgrade_rx.0.take();
+                            Ok(c.stream_path.clone().unwrap_or_else(|| c.path.clone()))
+                        }
+                        Ok(None) => Err(ytm_unavailable(&e)),
+                        Err(e2) => Err(ytm_unavailable(&e2)),
+                    }
+                }
             }
         } else {
             Ok(track.path.clone())
         };
+        // Warm the next two queue tracks only once the current track has
+        // something playable: starting those extra player sessions and
+        // multi-MB extractions at click time competes with the critical
+        // session + first-range requests and delays first audio.
+        for id in next_ids {
+            prefetch_rt.spawn(async move {
+                core::ytm_prefetch_track(id).await;
+            });
+        }
         // Waiting for the decoder and its serial gate must not occupy async
         // runtime workers needed for artwork, search and lyric requests.
+        let audio_w = audio.clone();
+        let gate_w = gate.clone();
+        let generation_w = generation.clone();
         let result = match path {
             Ok(p) => tokio::task::spawn_blocking(move || {
                 let _guard = gate.lock().map_err(|e| e.to_string())?;
@@ -121,6 +189,31 @@ pub(super) fn start(a: &Shared, w: &MainWindow, track: Track) {
             Err(e) => Err(e),
         };
         let _ = tx.send(Event::Loaded(serial, track.path, result));
+        // Streaming upgrade: when the background extraction publishes the
+        // complete cache file, swap the player to it at the current
+        // position (only if this load is still the current one).
+        if let Some(rx) = upgrade_rx.take() {
+            let (audio_s, gate_s, generation_s) = (audio_w, gate_w, generation_w);
+            tokio::spawn(async move {
+                if let Ok(full_path) = rx.await {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _guard = gate_s.lock().map_err(|e| e.to_string())?;
+                        if generation_s.load(std::sync::atomic::Ordering::SeqCst) != serial {
+                            return Err("superseded".to_string());
+                        }
+                        let pos = core::player_status(&audio_s)
+                            .map(|s| s.position_secs)
+                            .unwrap_or(0.0);
+                        core::player_load(&audio_s, full_path, true)?;
+                        if pos > 0.5 {
+                            let _ = core::player_seek(&audio_s, pos);
+                        }
+                        Ok::<(), String>(())
+                    })
+                    .await;
+                }
+            });
+        }
     }));
     drop(a);
     lyrics_request(&shared, w, false);
@@ -250,6 +343,31 @@ pub(super) fn show_lyrics(w: &MainWindow, a: &App, index: usize) {
             .collect(),
     ));
     w.set_lyrics_credits(alt.lyrics.songwriters.join(" · ").into());
+    let unison = alt.provider.eq_ignore_ascii_case("unison");
+    w.set_lyrics_source_url(
+        if unison {
+            alt.source_url.clone().unwrap_or_default()
+        } else {
+            String::new()
+        }
+        .into(),
+    );
+    w.set_lyrics_submitter(
+        if unison {
+            alt.submitter.clone().unwrap_or_default()
+        } else {
+            String::new()
+        }
+        .into(),
+    );
+    w.set_lyrics_submitter_url(
+        if unison {
+            alt.submitter_url.clone().unwrap_or_default()
+        } else {
+            String::new()
+        }
+        .into(),
+    );
     w.set_lyrics_timed(crate::vey_lrc_core::effective_sync_type(alt) != LyricsSyncType::Plain);
     w.set_lyrics_word_timed(matches!(
         crate::vey_lrc_core::effective_sync_type(alt),

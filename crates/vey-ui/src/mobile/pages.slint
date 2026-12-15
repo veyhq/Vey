@@ -156,7 +156,8 @@ export component PhoneTrackList inherits Rectangle {
                                         width: parent.width; height: parent.height;
                                         border-radius: min(14px, min(self.width, self.height) / 2);
                                     }
-                                    if row.active: Rectangle {
+                                    Rectangle {
+                                        visible: row.active;
                                         width: parent.width; height: parent.height;
                                         border-radius: min(14px, min(self.width, self.height) / 2);
                                         background: PhoneColors.canvas.with-alpha(0.47);
@@ -187,7 +188,8 @@ export component PhoneTrackList inherits Rectangle {
                             }
                             PhoneIcon { icon-size: 15px; width: 38px; height: 46px; icon: @image-url("overflow.svg"); label: I18n.tr("Дії з композицією"); clicked => { root.more(i, row.track.missing); } }
                         }
-                        if i + 1 < root.tracks.length && !row.active && (root.current-index < 0 || i + 1 != root.current-index): Rectangle {
+                        Rectangle {
+                            visible: i + 1 < root.tracks.length && !row.active && (root.current-index < 0 || i + 1 != root.current-index);
                             x: 60px; y: parent.height - 1px;
                             width: max(0px, parent.width - (root.open-surface ? 64px : 72px));
                             height: 1px; background: root.open-surface ? PhoneColors.border : PhoneColors.hairline;

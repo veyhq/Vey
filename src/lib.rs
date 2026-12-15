@@ -13,8 +13,6 @@ mod app;
 mod artwork;
 #[path = "core/audio/audio.rs"]
 pub mod audio;
-#[path = "lyrics/vey_lrc.rs"]
-pub mod vey_lrc_core;
 #[path = "core/library/discovery.rs"]
 pub mod discovery;
 #[path = "core/library/home.rs"]
@@ -108,6 +106,8 @@ pub mod theme_presets;
 pub mod themes;
 #[path = "core/state/track_model.rs"]
 pub mod track_model;
+#[path = "lyrics/vey_lrc.rs"]
+pub mod vey_lrc_core;
 #[path = "core/audio/video.rs"]
 pub mod video;
 #[cfg(target_arch = "wasm32")]

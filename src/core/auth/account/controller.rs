@@ -1194,8 +1194,8 @@ pub fn install(
             if showing_early {
                 return;
             }
-            let showing =
-                ui.get_active_view() == "settings" && ui.get_settings_section() == "account";
+            let showing = (ui.get_active_view() == "settings" || ui.get_dialog() == "settings")
+                && ui.get_settings_section() == "account";
             {
                 let mut a = state.borrow_mut();
                 if now < a.next_sync && now < a.next_ui {

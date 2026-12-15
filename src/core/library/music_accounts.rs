@@ -45,6 +45,17 @@ pub(crate) fn home_connection() -> (u64, Option<(String, String)>) {
         .map(|value| value.clone())
         .unwrap_or_default()
 }
+static PROBE_IDENTITY: OnceLock<std::sync::Mutex<Option<(String, String)>>> = OnceLock::new();
+pub(crate) fn probe_identity_cache() -> &'static std::sync::Mutex<Option<(String, String)>> {
+    PROBE_IDENTITY.get_or_init(|| std::sync::Mutex::new(None))
+}
+pub(crate) fn take_probe_identity() -> Option<(String, String)> {
+    probe_identity_cache()
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+}
+
 fn set_home_connection(connection: &Connection) {
     if let Ok(mut value) = HOME_CONNECTION
         .get_or_init(|| RwLock::new((0, None)))
@@ -287,6 +298,13 @@ async fn work(connection: Connection, job: Job, cancel: Arc<AtomicBool>) -> Resu
         }
         Job::Connect => {
             let signed = crate::youtube_browser::connect(&cancel).await?;
+            // Unify the two logins: a CDP-connected user is also
+            // playback-authenticated (harvest runs on a blocking thread).
+            let identity_for_harvest = signed.identity.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                harvest_cdp_playback_session(&identity_for_harvest);
+            })
+            .await;
             let auto = signed.identity.owner == connection.owner && connection.auto;
             Ok(Output {
                 connection: Connection {
@@ -687,6 +705,122 @@ pub fn install(
         },
     );
     timer
+}
+
+/// Register a browser-cookie-probe session as the home Connection when none
+/// exists yet (owner/label from the validated identity, else a stable label,
+/// empty baselines). No-op when a Connection already exists. Returns true
+/// when a new connection was synthesized. Used by the cookie-probe path in
+/// app callbacks_media (spawn_blocking worker) and by cloud restore merge.
+pub(crate) fn note_browser_session(owner: Option<String>, label: Option<String>) -> bool {
+    let (sessions, _) = load();
+    if !sessions.youtube.owner.is_empty() {
+        return false;
+    }
+    let owner = owner
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "browser-session".to_string());
+    let label = label
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "Браузерна сесія".to_string());
+    let connection = Connection {
+        owner,
+        label,
+        ..Connection::default()
+    };
+    set_home_connection(&connection);
+    let mut sessions = sessions;
+    sessions.youtube = connection;
+    save(&sessions).is_ok()
+}
+
+/// Install a playback session harvested from the CDP login (SAPISID from the
+/// identity payload, else extracted from the Vey-owned profile root) and
+/// register it as the home Connection when none exists. Called after a
+/// successful CDP connect so that user is also playback-authenticated.
+pub(crate) fn harvest_cdp_playback_session(identity: &crate::youtube_browser::Identity) {
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
+    {
+        let sapisid = identity
+            .sapisid
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let auth = if let Some(sapisid) = sapisid {
+            #[allow(unused_imports)]
+            use crate::native::YtSessionAuth as NativeSession;
+            NativeSession::from_sapisid(sapisid)
+        } else {
+            match crate::native::extract_chrome_session_at(&crate::youtube_browser::profile_root())
+            {
+                Ok(auth) => auth,
+                Err(error) => {
+                    eprintln!("[yt-cdp] profile-root extraction failed: {error}");
+                    return;
+                }
+            }
+        };
+        crate::native::set_yt_session_auth(auth);
+        note_browser_session(Some(identity.owner.clone()), Some(identity.label.clone()));
+    }
+    #[cfg(any(target_arch = "wasm32", target_os = "android"))]
+    {
+        let _ = identity;
+    }
+}
+
+pub(crate) fn current_connection() -> Option<(String, String, BTreeMap<String, String>)> {
+    let (sessions, _) = load();
+    if sessions.youtube.owner.is_empty() {
+        None
+    } else {
+        Some((
+            sessions.youtube.owner.clone(),
+            sessions.youtube.label.clone(),
+            sessions.youtube.baselines.clone(),
+        ))
+    }
+}
+
+/// Apply a cloud-synced derived connection: set it only when none exists
+/// locally or the owner matches; baselines merge as a union with LOCAL
+/// entries taking precedence. Returns true when local state changed.
+pub(crate) fn apply_synced_connection(
+    owner: &str,
+    label: Option<&str>,
+    synced_baselines: &BTreeMap<String, String>,
+) -> bool {
+    if owner.trim().is_empty() {
+        return false;
+    }
+    let (mut sessions, _) = load();
+    let local = &mut sessions.youtube;
+    let mut changed = false;
+    if local.owner.is_empty() {
+        local.owner = owner.to_string();
+        local.label = label.unwrap_or_default().to_string();
+        changed = true;
+    } else if local.owner != owner {
+        return false;
+    } else if local.label.is_empty() {
+        if let Some(label) = label.filter(|value| !value.is_empty()) {
+            local.label = label.to_string();
+            changed = true;
+        }
+    }
+    for (key, value) in synced_baselines {
+        if !local.baselines.contains_key(key) {
+            local.baselines.insert(key.clone(), value.clone());
+            changed = true;
+        }
+    }
+    if changed {
+        set_home_connection(local);
+        save(&sessions).is_ok()
+    } else {
+        false
+    }
 }
 
 #[cfg(test)]

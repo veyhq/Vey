@@ -33,6 +33,13 @@ pub(super) struct WebApp {
     pub(super) playback_generation: u64,
     pub(super) playback_recorded: bool,
     pub(super) ended: bool,
+    /// A play() rejected by autoplay policy after a non-gesture advance
+    /// (track end / queue next). Retried on the next user gesture.
+    pub(super) pending_play: bool,
+    /// Seek requested before metadata was ready; applied once duration lands.
+    pub(super) pending_seek: Option<f64>,
+    /// Consecutive fatal-error re-resolves for the current track (retry once).
+    pub(super) playback_retries: u8,
     pub(super) save_due: Cell<Option<web_time::Instant>>,
     pub(super) media_handler: Option<Closure<dyn FnMut(String, f64)>>,
 }
@@ -67,6 +74,137 @@ pub(super) fn api(path: &str) -> String {
             .unwrap_or_default(),
         path
     )
+}
+/// Clamp a playback-rate setting the way the native engine does (audio.rs):
+/// the raw preference can be any f32 the UI slider produced.
+pub(super) fn clamp_rate(rate: f32) -> f64 {
+    if rate.is_finite() {
+        (rate as f64).clamp(0.5, 2.0)
+    } else {
+        1.0
+    }
+}
+/// Start playback and mirror the PC contract: a rejected play() promise
+/// (autoplay policy after a non-gesture advance, unsupported src) must never
+/// fail silently. `NotAllowedError` arms `pending_play` so the next user
+/// gesture retries inside `resume_pending_play`; other errors surface in the
+/// status line. Generation-guarded like the original start() handler.
+pub(super) fn play_and_watch(w: &MainWindow, a: &Rc<RefCell<WebApp>>, generation: u64) {
+    let play = a.borrow().audio.play();
+    let Ok(promise) = play else {
+        w.set_status("Не вдалося почати відтворення. Натисніть кнопку відтворення.".into());
+        return;
+    };
+    let weak = w.as_weak();
+    let shared = Rc::downgrade(a);
+    spawn_local(async move {
+        if let Err(error) = JsFuture::from(promise).await {
+            let name = js_sys::Reflect::get(&error, &JsValue::from_str("name"))
+                .ok()
+                .and_then(|name| name.as_string());
+            let Some(state) = shared.upgrade() else {
+                return;
+            };
+            let mut state = state.borrow_mut();
+            if state.playback_generation != generation {
+                return;
+            }
+            if name.as_deref() == Some("AbortError") {
+                return;
+            }
+            if name.as_deref() == Some("NotAllowedError") {
+                state.pending_play = true;
+            }
+            drop(state);
+            if let Some(w) = weak.upgrade() {
+                w.set_status(
+                    "Відтворення заблоковано браузером. Натисніть кнопку відтворення.".into(),
+                );
+            }
+        } else if let Some(state) = shared.upgrade() {
+            state.borrow_mut().pending_play = false;
+        }
+    });
+}
+/// Retry a policy-blocked play() from inside a user-gesture call stack
+/// (play-toggle callback, media-session handler, or next track click).
+pub(super) fn resume_pending_play(w: &MainWindow, a: &Rc<RefCell<WebApp>>) {
+    let pending = {
+        let mut state = a.borrow_mut();
+        if state.pending_play {
+            state.pending_play = false;
+            true
+        } else {
+            false
+        }
+    };
+    if pending {
+        let generation = a.borrow().playback_generation;
+        play_and_watch(w, a, generation);
+    }
+}
+/// `/api/audio/{id}` URL carrying the browser-declared decodable containers
+/// so the Worker resolver never hands Safari a WebM/Opus pick its <audio>
+/// cannot decode.
+///
+/// The canPlayType probe runs on a throwaway HtmlAudioElement created here
+/// in Rust — deliberately NOT through a bridge.js wasm-bindgen import. An
+/// older cached bridge.js (pinned for a year by an immutable Cache-Control
+/// we shipped briefly) lacks newer exports, and a missing named export
+/// makes the whole module graph fail to link (SyntaxError at load). Keeping
+/// the probe in Rust makes the glue link against ANY cached bridge.js.
+pub(super) fn audio_url(video_id: &str) -> String {
+    static FORMATS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let formats = FORMATS.get_or_init(|| {
+        let probe = web_sys::HtmlAudioElement::new().ok();
+        const CANDIDATES: [&str; 6] = [
+            "audio/mp4",
+            "audio/mpeg",
+            "audio/ogg",
+            "audio/webm",
+            "audio/flac",
+            "audio/wav",
+        ];
+        CANDIDATES
+            .iter()
+            .filter(|mime| {
+                probe
+                    .as_ref()
+                    .is_some_and(|el| !el.can_play_type(mime).is_empty())
+            })
+            .copied()
+            .collect::<Vec<_>>()
+            .join(",")
+    });
+    if formats.trim().is_empty() {
+        api(&format!("/api/audio/{video_id}"))
+    } else {
+        api(&format!(
+            "/api/audio/{video_id}?formats={}",
+            js_sys::encode_uri_component(formats)
+        ))
+    }
+}
+/// Apply a seek with the native contract: clamp into [0, duration] when the
+/// duration is known, and defer until metadata loads when it is not (browsers
+/// silently drop a currentTime set before readyState >= 1).
+pub(super) fn seek_to(state: &mut WebApp, seconds: f64) {
+    let target = if seconds.is_finite() {
+        seconds.max(0.)
+    } else {
+        0.
+    };
+    let duration = state.audio.duration();
+    let ready = state.audio.ready_state() >= 1;
+    if ready && duration.is_finite() && duration > 0. {
+        state.audio.set_current_time(target.min(duration));
+        state.pending_seek = None;
+    } else if ready {
+        state.audio.set_current_time(target);
+        state.pending_seek = None;
+    } else {
+        state.pending_seek = Some(target);
+    }
 }
 pub(super) fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(v)))

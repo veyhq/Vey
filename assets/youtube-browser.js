@@ -59,7 +59,7 @@ async function veyYouTube(request) {
     const label = text(account?.accountName).trim();
     const owner = String(cfg('DATASYNC_ID') || text(account?.channelHandle) || '').trim();
     if(!label || !owner)fail('sign_in_required');
-    const identity = {owner:owner.slice(0,512),label:label.slice(0,160)};
+    const identity = {owner:owner.slice(0,512),label:label.slice(0,160),sapisid:sid.slice(0,512)};
     if(request.expectedOwner && request.expectedOwner!==identity.owner)fail('account_changed');
     if(request.operation==='identity')return {ok:true,identity};
     if(request.operation==='home') {

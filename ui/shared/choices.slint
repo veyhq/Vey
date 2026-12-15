@@ -6,9 +6,8 @@ import { TouchStyle } from "controls.slint";
 component ChoiceFeedback inherits Rectangle {
     in property <bool> hovered;
     in property <bool> pressed;
-    background: Tokens.ink-100;
-    opacity: root.pressed ? 0.12 : root.hovered ? 0.06 : 0;
-    animate opacity { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: root.pressed ? Tokens.surface-press : root.hovered ? Tokens.surface-hover : transparent;
+    animate background { duration: Motion.feedback; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 }
 
 export component ComboBox inherits Rectangle {
@@ -95,7 +94,7 @@ export component ComboBox inherits Rectangle {
         forward-focus: menu-keys;
         Rectangle {
             background: Tokens.neutral-150; border-radius: Tokens.radius-lg;
-            border-width: 0px; border-color: transparent;
+            border-width: 1px; border-color: Tokens.alpha-10;
             clip: true;
             menu-keys := FocusScope {
                 width: 100%; height: 100%;

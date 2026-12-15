@@ -16,6 +16,7 @@ pub(super) fn apply_settings(w: &MainWindow, a: &App) {
     w.set_shuffle(s.shuffle);
     w.set_repeat_mode(s.repeat.clone().into());
     w.set_art_mode(s.art_mode.clone().into());
+    w.set_video_quality(s.video_quality.clone().into());
     w.set_lyrics_provider(s.lyrics_provider.clone().into());
     w.set_lyrics_stage(s.lyrics_stage);
     let _ = a.audio.volume(s.volume);
@@ -55,7 +56,7 @@ pub(super) fn art_image(a: &App, t: &Track) -> slint::Image {
 pub(super) fn android_art_path(a: &App, t: &Track) -> String {
     for key in art_keys(a, t) {
         let primary = crate::artwork::cache_path(&key);
-        let downloaded = primary.with_extension("cache.png");
+        let downloaded = crate::artwork::disposable_cache_path(&key);
         for path in [primary, downloaded] {
             if path.is_file() {
                 return path.to_string_lossy().to_string();
