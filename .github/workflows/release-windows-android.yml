@@ -1,0 +1,111 @@
+name: Windows and Android release packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Vey release tag to build and publish
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows-android-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.release_tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag }}
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Vey
+      - name: Build Windows application
+        working-directory: Vey
+        run: cargo build --locked --release --bin vey
+      - name: Package and upload Windows release
+        working-directory: Vey
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+          if (-not $version) { throw 'Package version is missing' }
+
+          $name = "Vey-$version-windows-x64"
+          $stage = Join-Path 'dist' $name
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item 'target/release/vey.exe' (Join-Path $stage 'vey.exe')
+          git rev-parse HEAD | Set-Content (Join-Path $stage 'SOURCE-COMMIT.txt')
+
+          $archive = Join-Path 'dist' "$name.zip"
+          Compress-Archive -Path $stage -DestinationPath $archive -Force
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name.zip" | Set-Content "$archive.sha256" -Encoding ascii
+          gh release upload $env:TAG $archive "$archive.sha256" --repo $env:GITHUB_REPOSITORY --clobber
+
+  android:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.release_tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag }}
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android NDK
+        run: sdkmanager 'ndk;28.2.13676358' 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Vey
+      - name: Build Android native library
+        working-directory: Vey
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          export ANDROID_NDK_HOME="$ANDROID_NDK"
+          export CC_aarch64_linux_android="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          cargo build --locked --release --lib --target aarch64-linux-android
+      - name: Package and upload Android release
+        working-directory: Vey
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/android-arm64
+          cp target/aarch64-linux-android/release/libvey.so dist/android-arm64/libvey.so
+          (cd dist/android-arm64 && sha256sum libvey.so > libvey.so.sha256)
+          gh release upload "$TAG" dist/android-arm64/libvey.so dist/android-arm64/libvey.so.sha256 --repo "$GITHUB_REPOSITORY" --clobber
