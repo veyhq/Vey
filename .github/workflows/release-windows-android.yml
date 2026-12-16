@@ -109,3 +109,64 @@ jobs:
           cp target/aarch64-linux-android/release/libvey.so dist/android-arm64/libvey.so
           (cd dist/android-arm64 && sha256sum libvey.so > libvey.so.sha256)
           gh release upload "$TAG" dist/android-arm64/libvey.so dist/android-arm64/libvey.so.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+
+  android-apk:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.release_tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag }}
+          path: Vey
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-lrc
+          path: vey-lrc
+      - uses: actions/checkout@v4
+        with:
+          repository: veyhq/vey-theme-engine
+          path: vey-theme-engine
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK packages
+        run: sdkmanager 'ndk;28.2.13676358' 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Vey
+      - name: Install APK packager
+        run: cargo install cargo-apk --version 0.10.0 --locked
+      - name: Create temporary debug signing key
+        shell: pwsh
+        run: |
+          $keystore = Join-Path $env:USERPROFILE '.android/debug.keystore'
+          New-Item -ItemType Directory -Force -Path (Split-Path $keystore) | Out-Null
+          if (-not (Test-Path $keystore)) {
+            & (Join-Path $env:JAVA_HOME 'bin/keytool.exe') -genkeypair -v -keystore $keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create Android debug signing key.' }
+          }
+          "CARGO_APK_RELEASE_KEYSTORE=$keystore" | Out-File -FilePath $env:GITHUB_ENV -Append
+          'CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android' | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Output 'This temporary debug-signed APK is for sideload testing, not Play Store distribution or future app upgrades.'
+      - name: Build and verify Android APK
+        working-directory: Vey
+        shell: pwsh
+        run: ./scripts/build/build-android.ps1 -Architecture arm64 -OutputDirectory dist/android-arm64
+      - name: Upload Android APK
+        working-directory: Vey
+        shell: pwsh
+        run: |
+          $apk = Get-ChildItem 'dist/android-arm64/Vey-*-android-arm64.apk' | Select-Object -First 1
+          if (-not $apk) { throw 'Android APK was not created.' }
+          $checksum = "$($apk.FullName).sha256"
+          if (-not (Test-Path $checksum)) { throw 'Android APK checksum was not created.' }
+          gh release upload $env:TAG $apk.FullName $checksum --repo $env:GITHUB_REPOSITORY --clobber
