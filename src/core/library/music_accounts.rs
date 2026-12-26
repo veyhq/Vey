@@ -1,6 +1,6 @@
 //! YouTube Music browser connection plus public playlist URL imports.
 use crate::{
-    library_import::{self as import, ImportedPlaylist, Provider},
+    library_import::{self as import, ImportedPlaylist},
     services::{now_ms, Store},
     MainWindow,
 };
@@ -21,7 +21,6 @@ use std::{
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Connection {
-    browser_target: String,
     auto: bool,
     owner: String,
     label: String,
@@ -34,26 +33,16 @@ struct Sessions {
     youtube: Connection,
 }
 
-// Only the Vey-owned browser target and expected owner cross into the Home
-// fetch worker. Bump the generation on every connection change so a late
-// response from an old account cannot replace the current feed.
-static HOME_CONNECTION: OnceLock<RwLock<(u64, Option<(String, String)>)>> = OnceLock::new();
-pub(crate) fn home_connection() -> (u64, Option<(String, String)>) {
+// Only the connected owner identifier crosses into the Home fetch worker.
+// Bump the generation on every connection change so a late response from an
+// old account cannot replace the current feed.
+static HOME_CONNECTION: OnceLock<RwLock<(u64, Option<String>)>> = OnceLock::new();
+pub(crate) fn home_connection() -> (u64, Option<String>) {
     HOME_CONNECTION
         .get_or_init(|| RwLock::new((0, None)))
         .read()
         .map(|value| value.clone())
         .unwrap_or_default()
-}
-static PROBE_IDENTITY: OnceLock<std::sync::Mutex<Option<(String, String)>>> = OnceLock::new();
-pub(crate) fn probe_identity_cache() -> &'static std::sync::Mutex<Option<(String, String)>> {
-    PROBE_IDENTITY.get_or_init(|| std::sync::Mutex::new(None))
-}
-pub(crate) fn take_probe_identity() -> Option<(String, String)> {
-    probe_identity_cache()
-        .lock()
-        .ok()
-        .and_then(|mut guard| guard.take())
 }
 
 fn set_home_connection(connection: &Connection) {
@@ -62,8 +51,7 @@ fn set_home_connection(connection: &Connection) {
         .write()
     {
         value.0 = value.0.wrapping_add(1);
-        value.1 = (!connection.browser_target.is_empty() && !connection.owner.is_empty())
-            .then(|| (connection.browser_target.clone(), connection.owner.clone()));
+        value.1 = (!connection.owner.is_empty()).then(|| connection.owner.clone());
     }
 }
 
@@ -186,9 +174,7 @@ fn load() -> (Sessions, Option<String>) {
 }
 
 enum Job {
-    Connect,
     Public(String),
-    Pull(Option<String>),
 }
 
 #[derive(Clone)]
@@ -196,7 +182,6 @@ struct Output {
     connection: Connection,
     playlists: Vec<ImportedPlaylist>,
     errors: Vec<String>,
-    connected: bool,
     provider_name: String,
 }
 
@@ -263,79 +248,61 @@ fn cancelled(cancel: &AtomicBool) -> Result<(), String> {
 async fn work(connection: Connection, job: Job, cancel: Arc<AtomicBool>) -> Result<Output, String> {
     match job {
         Job::Public(link) => {
-            let (provider, id) = import::playlist_link(&link)?;
+            let (provider, _) = import::playlist_link(&link)?;
             let provider_name = provider.name().to_owned();
-            let playlists = match crate::native::import_public_playlist(link).await {
-                Ok(playlist) => vec![playlist],
-                Err(public_error)
-                    if provider == Provider::Youtube && !connection.browser_target.is_empty() =>
-                {
-                    let library = crate::youtube_browser::pull(
-                        &connection.browser_target,
-                        &connection.owner,
-                        Some(id),
-                        &cancel,
-                    )
-                    .await?;
-                    if !library.errors.is_empty() {
-                        return Err(library.errors.join(" · "));
-                    }
-                    if library.playlists.is_empty() {
-                        return Err(public_error);
-                    }
-                    library.playlists
-                }
-                Err(error) => return Err(error),
-            };
+            let playlists = vec![crate::native::import_public_playlist(link).await?];
             cancelled(&cancel)?;
             Ok(Output {
                 connection,
                 playlists,
                 errors: vec![],
-                connected: false,
                 provider_name,
             })
         }
-        Job::Connect => {
-            let signed = crate::youtube_browser::connect(&cancel).await?;
-            // Unify the two logins: a CDP-connected user is also
-            // playback-authenticated (harvest runs on a blocking thread).
-            let identity_for_harvest = signed.identity.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                harvest_cdp_playback_session(&identity_for_harvest);
-            })
-            .await;
-            let auto = signed.identity.owner == connection.owner && connection.auto;
-            Ok(Output {
-                connection: Connection {
-                    browser_target: signed.target,
-                    owner: signed.identity.owner,
-                    label: signed.identity.label,
-                    auto,
-                    ..Default::default()
-                },
-                playlists: vec![],
-                errors: vec![],
-                connected: true,
-                provider_name: Provider::Youtube.name().into(),
-            })
-        }
-        Job::Pull(id) => {
-            let library = crate::youtube_browser::pull(
-                &connection.browser_target,
-                &connection.owner,
-                id,
-                &cancel,
-            )
-            .await?;
-            Ok(Output {
-                connection,
-                playlists: library.playlists,
-                errors: library.errors,
-                connected: false,
-                provider_name: Provider::Youtube.name().into(),
-            })
-        }
+    }
+}
+
+/// Connection derived from the saved Vey account. The owner is stable across
+/// devices (the account id), and baselines survive as long as it matches.
+fn connection_from_session(
+    prior: &Connection,
+    session: &crate::account::SavedAccountSession,
+) -> Connection {
+    let owner = session.owner();
+    let mut connection = Connection {
+        auto: prior.auto,
+        owner: owner.clone(),
+        label: session.label(),
+        ..Connection::default()
+    };
+    if prior.owner == owner {
+        connection.baselines = prior.baselines.clone();
+    }
+    connection
+}
+
+struct ExportState {
+    rx: std::sync::mpsc::Receiver<crate::ytm_browser_connect::Event>,
+    abort: tokio::task::AbortHandle,
+    port: u16,
+}
+
+/// Older bookmarklet connections stored their cookie only under the account
+/// owner key. Library import/sync reads the cached `ytm-account` key, so copy
+/// an existing owner credential there once at startup. Playback itself stays
+/// guest-only and never reads this credential.
+fn sync_cached_account_cookie(owner: &str) {
+    if owner.is_empty() || owner == "ytm-account" {
+        return;
+    }
+    if matches!(crate::secure_store::load("ytm-account"), Ok(Some(_))) {
+        return;
+    }
+    let Ok(Some(header)) = crate::secure_store::load(owner) else {
+        return;
+    };
+    if let Some((cookie, _)) = crate::ytm_session::canonical_cookie(&header) {
+        let _ = crate::secure_store::save("ytm-account", &cookie);
     }
 }
 
@@ -355,16 +322,30 @@ pub fn install(
         next: u64,
         pending_sync: bool,
         task: Option<tokio::task::JoinHandle<()>>,
+        /// Deadline while waiting for the Vey device login to finish.
+        waiting_login: Option<u64>,
+        /// Bookmarklet transfer running in the system browser.
+        export: Option<ExportState>,
+        /// Import generation that should be pushed to the Vey account once
+        /// its playlists are applied.
+        push_after_import: Option<u64>,
+        /// Tokio runtime for spawning async tasks (e.g., native library import).
+        runtime: Arc<tokio::runtime::Runtime>,
+        /// Channel for manual cookie import results.
+        manual_import_tx: Option<std::sync::mpsc::Sender<Result<crate::ytm_export::Export, String>>>,
+        manual_import_rx: Option<std::sync::mpsc::Receiver<Result<crate::ytm_export::Export, String>>>,
     }
 
     let (sessions, migration_status) = load();
+    sync_cached_account_cookie(&sessions.youtube.owner);
     set_home_connection(&sessions.youtube);
-    w.set_music_supported(!cfg!(target_os = "android"));
+    w.set_music_supported(true);
     w.set_music_auto_sync(sessions.youtube.auto);
     w.set_youtube_account(sessions.youtube.label.clone().into());
     if let Some(status) = migration_status {
         w.set_music_status(status.into());
     }
+    let (manual_import_tx, manual_import_rx) = std::sync::mpsc::channel();
     let state = Rc::new(RefCell::new(State {
         sessions,
         busy: false,
@@ -373,6 +354,12 @@ pub fn install(
         next: now_ms() + 3000,
         pending_sync: false,
         task: None,
+        waiting_login: None,
+        export: None,
+        push_after_import: None,
+        runtime: runtime.clone(),
+        manual_import_tx: Some(manual_import_tx),
+        manual_import_rx: Some(manual_import_rx),
     }));
     let writer = Rc::new(SessionWriter::new());
     let (tx, rx) = std::sync::mpsc::channel();
@@ -399,58 +386,78 @@ pub fn install(
     };
     let weak = w.as_weak();
     let shared = state.clone();
+    let timer_state = state.clone();
     let dispatch = send.clone();
     let command_writer = writer.clone();
     let connection_changed = on_connection_change.clone();
+    let timer_connection_changed = on_connection_change.clone();
+    let command_runtime = runtime.clone();
     w.on_music_command(move |command| {
         let Some(ui) = weak.upgrade() else {
             return;
         };
-        if command == "youtube-browser-login" {
-            ui.set_music_status(match crate::native::open_ytm_login() {
-                Ok(()) => "Вхід YouTube Music відкрито у типовому браузері. Це не підключає автоматичну синхронізацію Vey.".into(),
-                Err(error) => error.into(),
-            });
-            return;
-        }
         if command == "select" {
             let auto = shared.borrow().sessions.youtube.auto;
             ui.set_music_auto_sync(auto);
             ui.set_music_status("".into());
             return;
         }
-        if command == "cancel" || command == "disconnect" {
-            let disconnect_result = {
+        if command == "cancel" {
+            let waiting = {
                 let mut state = shared.borrow_mut();
                 state.cancel.store(true, Ordering::Relaxed);
                 if let Some(task) = state.task.take() {
                     task.abort();
                 }
+                if let Some(export) = state.export.take() {
+                    export.abort.abort();
+                }
                 state.generation += 1;
                 state.busy = false;
                 state.pending_sync = false;
-                if command == "disconnect" {
-                    state.sessions.youtube = Connection::default();
-                    set_home_connection(&state.sessions.youtube);
-                    Some(command_writer.request(&state.sessions))
-                } else {
-                    None
+                state.waiting_login.take().is_some()
+            };
+            if waiting {
+                ui.invoke_account_command("cancel-login".into());
+            }
+            ui.set_music_busy(false);
+            ui.set_music_status("Скасовано".into());
+            return;
+        }
+        if command == "disconnect" {
+            let write_result = {
+                let mut state = shared.borrow_mut();
+                let owner = state.sessions.youtube.owner.clone();
+                state.cancel.store(true, Ordering::Relaxed);
+                if let Some(task) = state.task.take() {
+                    task.abort();
                 }
+                if let Some(export) = state.export.take() {
+                    export.abort.abort();
+                }
+                if !owner.is_empty() {
+                    let _ = crate::secure_store::delete(&owner);
+                }
+                if owner != "ytm-account" {
+                    let _ = crate::secure_store::delete("ytm-account");
+                }
+                state.generation += 1;
+                state.busy = false;
+                state.pending_sync = false;
+                state.waiting_login = None;
+                state.sessions.youtube = Connection::default();
+                set_home_connection(&state.sessions.youtube);
+                command_writer.request(&state.sessions)
             };
             ui.set_music_busy(false);
-            if let Some(write_result) = disconnect_result {
-                connection_changed();
-                ui.set_youtube_account("".into());
-                if let Err(error) = write_result {
-                    ui.set_music_status(error.into());
-                    return;
-                }
-            }
+            ui.set_youtube_account("".into());
+            connection_changed();
             ui.set_music_status(
-                if command == "cancel" {
-                    "Скасовано"
-                } else {
-                    "YouTube Music відключено. Імпортовані плейлісти збережено."
+                match write_result {
+                    Ok(()) => {
+                        "YouTube Music відключено. Імпортовані плейлісти збережено.".to_string()
+                    }
+                    Err(error) => error,
                 }
                 .into(),
             );
@@ -469,44 +476,163 @@ pub fn install(
             }
             return;
         }
-        if command == "sync-all" {
-            shared.borrow_mut().pending_sync = true;
-            ui.set_music_status("Оновлення підключеного YouTube Music акаунта…".into());
+        if command == "open-export" {
+            let port = shared.borrow().export.as_ref().map(|export| export.port);
+            match port {
+                Some(port) => {
+                    let _ = crate::native::open_url(&format!("http://127.0.0.1:{port}/"));
+                }
+                None => ui.set_music_status("Спершу натисніть «Підключити».".into()),
+            }
+            return;
+        }
+        if command == "paste-cookie" {
+            ui.set_music_status("Вставте заголовок Cookie або cURL запиту music.youtube.com (F12 → Network → запит → Copy → Copy as cURL).".into());
+            ui.set_dialog("cookie-paste".into());
+            return;
+        }
+        if command == "connect"
+            || command == "connect-ytm"
+            || command == "sync"
+            || command == "sync-all"
+        {
+            if command == "connect" && ui.get_connection_provider() != 1 {
+                ui.set_music_status("Виберіть YouTube Music, щоб підключити його бібліотеку.".into());
+                return;
+            }
+            let (export_tx, export_rx) = std::sync::mpsc::channel();
+            match crate::ytm_browser_connect::start(&command_runtime, export_tx) {
+                Ok(started) => {
+                    eprintln!("[ytm-connect] listening on 127.0.0.1:{}", started.port);
+                    let _ = crate::native::open_url("https://music.youtube.com/");
+                    let _ = crate::native::open_url(&format!("http://127.0.0.1:{}/", started.port));
+                    let mut state = shared.borrow_mut();
+                    if let Some(previous) = state.export.replace(ExportState {
+                        rx: export_rx,
+                        abort: started.abort,
+                        port: started.port,
+                    }) {
+                        previous.abort.abort();
+                    }
+                    ui.set_music_status(
+                        "У браузері: увійдіть у YouTube Music, встановіть букмарклет Vey і натисніть його на сторінці музики."
+                            .into(),
+                    );
+                }
+                Err(error) => ui.set_music_status(error.into()),
+            }
+            return;
+        }
+        if command == "save-cookie" {
+            let pasted = ui.get_cookie_paste_text().to_string();
+            let Some(cookie_text) = crate::ytm_session::normalize_cookie_input(&pasted) else {
+                ui.set_music_status("Cookie не містить SAPISID. Скопіюйте заголовок Cookie або cURL запиту music.youtube.com.".into());
+                return;
+            };
+            let cookie_text = crate::ytm_session::canonical_cookie(&cookie_text)
+                .map(|(cookie, _)| cookie)
+                .unwrap_or(cookie_text);
+            // Save the cookie header as the active manual/playback session
+            let previous_owner = shared.borrow().sessions.youtube.owner.clone();
+            match crate::secure_store::save("ytm-account", &cookie_text) {
+                Ok(()) => {
+                    if !previous_owner.is_empty() && previous_owner != "ytm-account" {
+                        let _ = crate::secure_store::delete(&previous_owner);
+                    }
+                    // Update the connection with manual credentials
+                    let mut state = shared.borrow_mut();
+                    state.sessions.youtube = Connection {
+                        auto: state.sessions.youtube.auto,
+                        owner: "ytm-account".to_string(),
+                        label: "YouTube Music (manual)".to_string(),
+                        baselines: BTreeMap::new(),
+                    };
+                    set_home_connection(&state.sessions.youtube);
+                    let runtime = state.runtime.clone();
+                    let manual_import_tx = state.manual_import_tx.clone();
+                    drop(state);
+                    ui.set_music_status("Cookie збережено. YouTube Music підключено. Імпорт бібліотеки...".into());
+                    ui.set_youtube_account("YouTube Music (manual)".into());
+                    connection_changed();
+                    ui.set_dialog("connections".into());
+                    // Trigger native library import using the saved cookie
+                    if let Some(tx) = manual_import_tx {
+                        runtime.spawn(async move {
+                            let Some(cookie) = crate::secure_store::load("ytm-account").unwrap_or(None) else {
+                                let _ = tx.send(Err("No cookie stored".to_string()));
+                                return;
+                            };
+                            match crate::ytm_session::library_payload(&cookie).await {
+                                Ok(payload) => {
+                                    match crate::ytm_export::parse(&payload) {
+                                        Ok(export) => {
+                                            let _ = tx.send(Ok(export));
+                                        }
+                                        Err(error) => {
+                                            eprintln!("[ytm-manual] parse error: {error}");
+                                            let _ = tx.send(Err(error));
+                                        }
+                                    }
+                                }
+                                Err(error) => {
+                                    eprintln!("[ytm-manual] library_payload error: {error}");
+                                    let _ = tx.send(Err(error));
+                                }
+                            }
+                        });
+                    }
+                }
+                Err(error) => {
+                    ui.set_music_status(error.into());
+                }
+            }
+            return;
+        }
+        if command == "connect-account" {
+            if let Some(session) = crate::account::saved_account_session() {
+                let (label, auto, write_result) = {
+                    let mut state = shared.borrow_mut();
+                    state.sessions.youtube =
+                        connection_from_session(&state.sessions.youtube, &session);
+                    state.waiting_login = None;
+                    set_home_connection(&state.sessions.youtube);
+                    (
+                        state.sessions.youtube.label.clone(),
+                        state.sessions.youtube.auto,
+                        command_writer.request(&state.sessions),
+                    )
+                };
+                ui.set_youtube_account(label.into());
+                ui.set_music_auto_sync(auto);
+                connection_changed();
+                ui.set_music_status(
+                    match write_result {
+                        Ok(()) => "YouTube Music підключено до акаунта Vey.".to_string(),
+                        Err(error) => error,
+                    }
+                    .into(),
+                );
+            } else {
+                shared.borrow_mut().waiting_login = Some(now_ms() + 600_000);
+                ui.set_music_status("Відкрийте браузер і підтвердьте вхід у акаунт Vey.".into());
+                ui.invoke_account_command("browser".into());
+            }
+            return;
+        }
+        if command != "import" {
             return;
         }
         if shared.borrow().busy {
             return;
         }
-        let provider_idx = ui.get_connection_provider();
         let link = ui.get_music_link();
-        let (job, provider_name) = match command.as_str() {
-            "connect" if provider_idx == 1 => {
-                (Job::Connect, Provider::Youtube.name())
-            }
-            "connect" => {
-                ui.set_music_status("Виберіть YouTube Music, щоб підключити його бібліотеку.".into());
+        let (job, provider_name) = match import::playlist_link(&link) {
+            Ok((provider, _)) => (Job::Public(link.to_string()), provider.name()),
+            Err(error) => {
+                ui.set_music_status(error.into());
                 return;
             }
-            "sync" if provider_idx == 1 => {
-                (Job::Pull(None), Provider::Youtube.name())
-            }
-            "sync" => {
-                ui.set_music_status("Спершу виберіть YouTube Music.".into());
-                return;
-            }
-            "import" => match import::playlist_link(&link) {
-                Ok((provider, _)) => (
-                    Job::Public(link.to_string()),
-                    provider.name(),
-                ),
-                Err(error) => {
-                    ui.set_music_status(error.into());
-                    return;
-                }
-            },
-            _ => return,
         };
-        let is_connect = matches!(job, Job::Connect);
         let (generation, conn, cancel) = {
             let mut state = shared.borrow_mut();
             if state.busy {
@@ -522,17 +648,7 @@ pub fn install(
             )
         };
         ui.set_music_busy(true);
-        ui.set_music_status(
-            format!(
-                "{provider_name} · {}",
-                if is_connect {
-                    "Завершіть вхід у браузері…"
-                } else {
-                    "Імпорт або синхронізація…"
-                }
-            )
-            .into(),
-        );
+        ui.set_music_status(format!("{provider_name} · Імпорт…").into());
         let task = dispatch(generation, conn, job, cancel);
         let mut state = shared.borrow_mut();
         if state.generation == generation {
@@ -554,14 +670,260 @@ pub fn install(
             if let Ok(error) = writer.errors.try_recv() {
                 ui.set_music_status(error.into());
             }
+            // Bookmarklet transfer from the system browser.
+            let mut export_events = Vec::new();
+            if let Some(export) = timer_state.borrow().export.as_ref() {
+                while let Ok(event) = export.rx.try_recv() {
+                    export_events.push(event);
+                }
+            }
+            if !export_events.is_empty() {
+                timer_state.borrow_mut().export = None;
+            }
+            for event in export_events {
+                match event {
+                    crate::ytm_browser_connect::Event::Failed(error) => {
+                        eprintln!("[ytm-connect] failed: {error}");
+                        ui.set_music_status(error.into());
+                    }
+                    crate::ytm_browser_connect::Event::Payload(value) => {
+                        eprintln!(
+                            "[ytm-connect] payload received: library={} cookies={}",
+                            value["library"].as_array().map_or(0, Vec::len),
+                            value["cookies"].as_array().map_or(0, Vec::len)
+                        );
+                        match crate::ytm_export::parse(&value) {
+                            Ok(export) => {
+                                eprintln!(
+                                    "[ytm-connect] identity owner=\"{}\" label=\"{}\" playlists={} pages={}",
+                                    export.owner,
+                                    export.label,
+                                    export.playlists.len(),
+                                    export.pages
+                                );
+                                let debug = serde_json::json!({
+                                    "owner": &export.owner,
+                                    "label": &export.label,
+                                    "pages": export.pages,
+                                    "storageKeys": export.storage_keys,
+                                    "credentials": match &export.credentials {
+                                        crate::ytm_export::Credentials::None => "none".to_string(),
+                                        crate::ytm_export::Credentials::Unsupported(names) => names.join(", "),
+                                        crate::ytm_export::Credentials::Supported(_) => "sapisid".to_string(),
+                                    },
+                                    "diagnostics": &export.diagnostics,
+                                    "playlists": export.playlists.iter().map(|playlist| serde_json::json!({
+                                        "id": playlist.id, "tracks": playlist.tracks.len(),
+                                    })).collect::<Vec<_>>(),
+                                });
+                                let debug_dir = crate::storage::data_dir().join("debug");
+                                let _ = std::fs::create_dir_all(&debug_dir);
+                                let _ = std::fs::write(
+                                    debug_dir.join("ytm-import.json"),
+                                    serde_json::to_vec_pretty(&debug).unwrap_or_default(),
+                                );
+                                let prior = timer_state.borrow().sessions.youtube.clone();
+                                let same_owner = prior.owner == export.owner;
+                                let mut errors = export.errors.clone();
+                                let mut cookie_to_store: Option<String> = None;
+                                match &export.credentials {
+                                    crate::ytm_export::Credentials::None => {
+                                        eprintln!("[ytm-connect] no session cookies visible (HttpOnly)");
+                                        errors.push(
+                                            "Браузер не передав сесійні cookie (вони HttpOnly), тому постійний вхід не збережено; імпортовано доступні дані."
+                                                .into(),
+                                        )
+                                    }
+                                    crate::ytm_export::Credentials::Unsupported(names) => {
+                                        eprintln!(
+                                            "[ytm-connect] visible auth cookies without SAPISID: {}",
+                                            names.join(", ")
+                                        );
+                                        errors.push(format!(
+                                            "Видимі cookie {} недостатні для сесії; імпортовано доступні дані.",
+                                            names.join(", ")
+                                        ))
+                                    }
+                                    crate::ytm_export::Credentials::Supported(header) => {
+                                        cookie_to_store = Some(header.clone());
+                                    }
+                                }
+                                if !prior.owner.is_empty() && !same_owner {
+                                    let _ = crate::secure_store::delete(&prior.owner);
+                                    if prior.owner != "ytm-account" {
+                                        let _ = crate::secure_store::delete("ytm-account");
+                                    }
+                                }
+                                if let Some(header) = cookie_to_store {
+                                    eprintln!(
+                                        "[ytm-connect] SAPISID visible; storing the cookie header in the OS credential store"
+                                    );
+                                    // Keep the owner copy for reconnect bookkeeping and
+                                    // the cached `ytm-account` copy used by library
+                                    // import/sync. Playback stays guest-only.
+                                    let saved = crate::secure_store::save(&export.owner, &header)
+                                        .and_then(|()| {
+                                            crate::secure_store::save("ytm-account", &header)
+                                        });
+                                    match saved {
+                                        Ok(()) => errors.push(
+                                            "Сесійні cookie збережено в системному сховищі облікових даних."
+                                                .into(),
+                                        ),
+                                        Err(error) => errors.push(error),
+                                    }
+                                }
+                                let connection = Connection {
+                                    auto: prior.auto,
+                                    owner: export.owner.clone(),
+                                    label: export.label.clone(),
+                                    baselines: if same_owner {
+                                        prior.baselines.clone()
+                                    } else {
+                                        BTreeMap::new()
+                                    },
+                                };
+                                timer_state.borrow_mut().sessions.youtube = connection.clone();
+                                let output = Output {
+                                    connection,
+                                    playlists: export.playlists,
+                                    errors,
+                                    provider_name: "YouTube Music".into(),
+                                };
+                                let revision = store_revision();
+                                let store = get();
+                                let generation = {
+                                    let mut state = timer_state.borrow_mut();
+                                    state.generation += 1;
+                                    state.busy = true;
+                                    state.push_after_import = Some(state.generation);
+                                    state.generation
+                                };
+                                let task = prepare(generation, revision, store, output);
+                                {
+                                    let mut state = timer_state.borrow_mut();
+                                    if state.generation == generation {
+                                        state.task = Some(task);
+                                    } else {
+                                        task.abort();
+                                    }
+                                }
+                                ui.set_music_busy(true);
+                                ui.set_music_status(
+                                    format!(
+                                        "Імпорт акаунта YouTube Music · сторінок: {} · сховище: {}…",
+                                        export.pages, export.storage_keys
+                                    )
+                                    .into(),
+                                );
+                            }
+                            Err(error) => ui.set_music_status(error.into()),
+                        }
+                    }
+                }
+            }
+            // Finish the browser-approved Vey login: the account module writes
+            // the session, and this timer turns it into the music connection.
+            if let Some(deadline) = timer_state.borrow().waiting_login {
+                if let Some(session) = crate::account::saved_account_session() {
+                    let (label, write_result) = {
+                        let mut state = timer_state.borrow_mut();
+                        state.sessions.youtube =
+                            connection_from_session(&state.sessions.youtube, &session);
+                        state.waiting_login = None;
+                        set_home_connection(&state.sessions.youtube);
+                        (
+                            state.sessions.youtube.label.clone(),
+                            writer.request(&state.sessions),
+                        )
+                    };
+                    ui.set_youtube_account(label.into());
+                    timer_connection_changed();
+                    ui.set_music_status(
+                        match write_result {
+                            Ok(()) => "YouTube Music підключено до акаунта Vey.".to_string(),
+                            Err(error) => error,
+                        }
+                        .into(),
+                    );
+                } else if now_ms() >= deadline {
+                    timer_state.borrow_mut().waiting_login = None;
+                    ui.set_music_status("Час входу минув. Спробуйте підключити ще раз.".into());
+                }
+            }
+            // Check for manual cookie import results
+            let manual_import_result = {
+                let state = timer_state.borrow();
+                state.manual_import_rx.as_ref().and_then(|rx| rx.try_recv().ok())
+            };
+            if let Some(export_result) = manual_import_result {
+                match export_result {
+                    Ok(export) => {
+                        eprintln!(
+                            "[ytm-manual] identity owner=\"{}\" label=\"{}\" playlists={} pages={}",
+                            export.owner,
+                            export.label,
+                            export.playlists.len(),
+                            export.pages
+                        );
+                        let playlist_count = export.playlists.len();
+                        let output_errors = export.errors.clone();
+                        let prior_owner = timer_state.borrow().sessions.youtube.owner.clone();
+                        if !prior_owner.is_empty()
+                            && prior_owner != "ytm-account"
+                            && prior_owner != export.owner
+                        {
+                            let _ = crate::secure_store::delete(&prior_owner);
+                        }
+                        let output = Output {
+                            connection: Connection {
+                                auto: true,
+                                owner: export.owner.clone(),
+                                label: export.label.clone(),
+                                baselines: BTreeMap::new(),
+                            },
+                            playlists: export.playlists,
+                            errors: output_errors,
+                            provider_name: "YouTube Music".into(),
+                        };
+                        let rev = store_revision();
+                        let store = get();
+                        let generation = {
+                            let mut state = timer_state.borrow_mut();
+                            state.generation += 1;
+                            state.busy = true;
+                            state.push_after_import = Some(state.generation);
+                            state.generation
+                        };
+                        let task = prepare(generation, rev, store, output);
+                        let mut state = timer_state.borrow_mut();
+                        if state.generation == generation {
+                            state.task = Some(task);
+                        } else {
+                            task.abort();
+                        }
+                        ui.set_music_busy(true);
+                        ui.set_music_status(
+                            format!(
+                                "Імпорт акаунта YouTube Music (manual) · плейлістів: {playlist_count}…"
+                            )
+                            .into(),
+                        );
+                    }
+                    Err(error) => {
+                        ui.set_music_busy(false);
+                        ui.set_music_status(format!("Помилка імпорту: {error}").into());
+                    }
+                }
+            }
             while let Ok((generation, result)) = rx.try_recv() {
-                if generation != state.borrow().generation {
+                if generation != timer_state.borrow().generation {
                     continue;
                 }
                 match result {
                     WorkResult::Fetched(Err(error)) => {
                         {
-                            let mut state = state.borrow_mut();
+                            let mut state = timer_state.borrow_mut();
                             if generation != state.generation {
                                 continue;
                             }
@@ -575,7 +937,7 @@ pub fn install(
                         let rev = store_revision();
                         let store = get();
                         {
-                            let state = state.borrow();
+                            let state = timer_state.borrow();
                             if generation != state.generation {
                                 continue;
                             }
@@ -587,7 +949,7 @@ pub fn install(
                             }
                         }
                         let task = prepare(generation, rev, store, output);
-                        let mut state = state.borrow_mut();
+                        let mut state = timer_state.borrow_mut();
                         if generation == state.generation {
                             state.task = Some(task);
                         } else {
@@ -609,7 +971,7 @@ pub fn install(
                             // Never replace edits made while preparation was running.
                             let latest = get();
                             let task = prepare(generation, rev, latest, original);
-                            let mut state = state.borrow_mut();
+                            let mut state = timer_state.borrow_mut();
                             if generation == state.generation {
                                 state.task = Some(task);
                             } else {
@@ -617,35 +979,42 @@ pub fn install(
                             }
                             continue;
                         }
-                        let (connected, write_result, label, auto) = {
-                            let mut state = state.borrow_mut();
+                        let (write_result, label, auto, push) = {
+                            let mut state = timer_state.borrow_mut();
                             if generation != state.generation {
                                 continue;
                             }
                             state.busy = false;
                             state.task = None;
-                            if output.connected && output.connection.auto {
-                                state.pending_sync = true;
+                            if state.sessions.youtube.owner == output.connection.owner
+                                || state.sessions.youtube.owner.is_empty()
+                                || state.sessions.youtube.owner == "ytm-account"
+                            {
+                                state.sessions.youtube = output.connection;
                             }
-                            state.sessions.youtube = output.connection;
-                            if output.connected {
-                                set_home_connection(&state.sessions.youtube);
-                            }
+                            set_home_connection(&state.sessions.youtube);
+                            let push = (state.push_after_import == Some(generation)).then(|| {
+                                state.push_after_import = None;
+                            });
                             let write_result = writer.request(&state.sessions);
                             (
-                                output.connected,
                                 write_result,
                                 state.sessions.youtube.label.clone(),
                                 state.sessions.youtube.auto,
+                                push.is_some(),
                             )
                         };
                         ui.set_music_busy(false);
                         if changed {
                             apply(store);
                         }
-                        if connected {
-                            on_connection_change();
+                        if push && crate::account::saved_account_session().is_some() {
+                            ui.invoke_account_command("push".into());
                         }
+                        eprintln!(
+                            "[music-import] {}: playlists={imported_count} tracks={track_count} changed={changed}",
+                            output.provider_name
+                        );
                         if let Err(error) = write_result {
                             output.errors.push(error);
                         }
@@ -657,117 +1026,35 @@ pub fn install(
                                 "{provider_name} · імпортовано плейлістів: {imported_count}. {}",
                                 output.errors.join(" · ")
                             )
-                        } else if connected {
-                            "YouTube Music підключено: його добірки доповнюють Головну. Синхронізація плейлістів вмикається окремо.".into()
                         } else if imported_count > 0 {
                             format!("{provider_name} · імпортовано плейлістів: {imported_count}; треків: {track_count}.")
                         } else {
-                            "YouTube Music синхронізовано. Нових плейлістів немає.".into()
+                            format!("{provider_name} · нових плейлістів немає.")
                         };
                         ui.set_music_status(message.chars().take(2000).collect::<String>().into());
                     }
                 }
             }
-            let pending = {
-                let mut state = state.borrow_mut();
+            let refresh = {
+                let mut state = timer_state.borrow_mut();
                 if !state.busy && now_ms() >= state.next {
-                    state.next = now_ms() + 900000;
+                    state.next = now_ms() + 900_000;
                     state.pending_sync = state.sessions.youtube.auto;
                 }
                 if !state.busy && state.pending_sync {
                     state.pending_sync = false;
-                    if !state.sessions.youtube.browser_target.is_empty() {
-                        state.busy = true;
-                        state.generation += 1;
-                        state.cancel = Arc::new(AtomicBool::new(false));
-                        Some((
-                            state.generation,
-                            state.sessions.youtube.clone(),
-                            state.cancel.clone(),
-                        ))
-                    } else {
-                        None
-                    }
+                    !state.sessions.youtube.owner.is_empty()
+                        && crate::account::saved_account_session().is_some()
                 } else {
-                    None
+                    false
                 }
             };
-            if let Some((gen, conn, cancel)) = pending {
-                ui.set_music_busy(true);
-                let task = send(gen, conn, Job::Pull(None), cancel);
-                let mut state = state.borrow_mut();
-                if state.generation == gen {
-                    state.task = Some(task);
-                } else {
-                    task.abort();
-                }
+            if refresh {
+                timer_connection_changed();
             }
         },
     );
     timer
-}
-
-/// Register a browser-cookie-probe session as the home Connection when none
-/// exists yet (owner/label from the validated identity, else a stable label,
-/// empty baselines). No-op when a Connection already exists. Returns true
-/// when a new connection was synthesized. Used by the cookie-probe path in
-/// app callbacks_media (spawn_blocking worker) and by cloud restore merge.
-pub(crate) fn note_browser_session(owner: Option<String>, label: Option<String>) -> bool {
-    let (sessions, _) = load();
-    if !sessions.youtube.owner.is_empty() {
-        return false;
-    }
-    let owner = owner
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "browser-session".to_string());
-    let label = label
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "Браузерна сесія".to_string());
-    let connection = Connection {
-        owner,
-        label,
-        ..Connection::default()
-    };
-    set_home_connection(&connection);
-    let mut sessions = sessions;
-    sessions.youtube = connection;
-    save(&sessions).is_ok()
-}
-
-/// Install a playback session harvested from the CDP login (SAPISID from the
-/// identity payload, else extracted from the Vey-owned profile root) and
-/// register it as the home Connection when none exists. Called after a
-/// successful CDP connect so that user is also playback-authenticated.
-pub(crate) fn harvest_cdp_playback_session(identity: &crate::youtube_browser::Identity) {
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
-    {
-        let sapisid = identity
-            .sapisid
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string);
-        let auth = if let Some(sapisid) = sapisid {
-            #[allow(unused_imports)]
-            use crate::native::YtSessionAuth as NativeSession;
-            NativeSession::from_sapisid(sapisid)
-        } else {
-            match crate::native::extract_chrome_session_at(&crate::youtube_browser::profile_root())
-            {
-                Ok(auth) => auth,
-                Err(error) => {
-                    eprintln!("[yt-cdp] profile-root extraction failed: {error}");
-                    return;
-                }
-            }
-        };
-        crate::native::set_yt_session_auth(auth);
-        note_browser_session(Some(identity.owner.clone()), Some(identity.label.clone()));
-    }
-    #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-    {
-        let _ = identity;
-    }
 }
 
 pub(crate) fn current_connection() -> Option<(String, String, BTreeMap<String, String>)> {
@@ -842,7 +1129,6 @@ mod tests {
                 }],
             }],
             errors: Vec::new(),
-            connected: false,
             provider_name: "YouTube Music".into(),
         };
         let WorkResult::Prepared {

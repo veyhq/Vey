@@ -50,21 +50,6 @@ pub(super) fn art_image(a: &App, t: &Track) -> slint::Image {
         .find_map(|key| a.art.get(&key).cloned())
         .unwrap_or_default()
 }
-/// Path to a cached cover for the Android media notification. Empty when the
-/// artwork is still remote, which simply leaves the notification text-only.
-#[cfg(target_os = "android")]
-pub(super) fn android_art_path(a: &App, t: &Track) -> String {
-    for key in art_keys(a, t) {
-        let primary = crate::artwork::cache_path(&key);
-        let downloaded = crate::artwork::disposable_cache_path(&key);
-        for path in [primary, downloaded] {
-            if path.is_file() {
-                return path.to_string_lossy().to_string();
-            }
-        }
-    }
-    String::new()
-}
 pub(super) fn row_art_image(a: &App, track: &Track) -> slint::Image {
     a.art
         .get(&track.path)

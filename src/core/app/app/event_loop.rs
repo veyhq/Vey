@@ -10,26 +10,11 @@ pub(super) fn start_event_timer(
     let mut last_seek_serial = 0;
     let mut last_time_secs: (u64, u64) = (u64::MAX, u64::MAX);
     let mut last_label_path = String::new();
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     let mut media_events = Vec::new();
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     let mut last_media_update = Instant::now();
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     let mut last_media_playing = None;
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     let mut last_media_seek_serial = 0;
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     let mut media_window_ready_at: Option<Instant> = None;
-    #[cfg(target_os = "android")]
-    let mut last_permission_check = Instant::now();
-    #[cfg(target_os = "android")]
-    let mut last_android_poll = Instant::now();
-    #[cfg(target_os = "android")]
-    let mut last_android_media_update = Instant::now();
-    #[cfg(target_os = "android")]
-    let mut last_android_playing = None;
-    #[cfg(target_os = "android")]
-    let mut last_android_active = None;
     let ui_trace = crate::player_debug::Recorder::start();
     let mut last_ui_tick = Instant::now();
     timer.start(
@@ -50,7 +35,6 @@ pub(super) fn start_event_timer(
             }
             let _ui_tick_span =
                 crate::player_debug::begin_span(&w, "app_ui_timer_callback");
-            #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
             {
                 let now = Instant::now();
                 let window_ready = if w.window().is_visible() {
@@ -89,22 +73,6 @@ pub(super) fn start_event_timer(
                 }
                 for event in media_events.drain(..) {
                     handle_media_event(&shared, &w, event);
-                }
-            }
-            #[cfg(target_os = "android")]
-            if last_permission_check.elapsed() >= Duration::from_millis(500) {
-                last_permission_check = Instant::now();
-                let waiting = shared.borrow().permission_wait_started;
-                if let Some(started) = waiting {
-                    if crate::android::has_audio_permission().unwrap_or(false) {
-                        scan(&shared, &w);
-                    } else if (started.elapsed() >= Duration::from_secs(2)
-                        && crate::android::has_window_focus())
-                        || started.elapsed() >= Duration::from_secs(120)
-                    {
-                        shared.borrow_mut().permission_wait_started = None;
-                        crate::android::finish_permission_request();
-                    }
                 }
             }
             let batch_start = Instant::now();
@@ -157,16 +125,6 @@ pub(super) fn start_event_timer(
                         w.set_status(status.into());
                         persist(&w, &a);
                         refresh(&w, &mut a);
-                    }
-                    #[cfg(target_os = "android")]
-                    Event::ScanFailed(generation, error) => {
-                        if generation != a.scan_generation { continue; }
-                        a.scanning = false;
-                        a.scan_cancel = None;
-                        a.source_status = error.clone();
-                        w.set_library_scanning(false);
-                        w.set_library_source_status(error.clone().into());
-                        w.set_status(error.into());
                     }
                     Event::LibraryCollections(generation, result) => {
                         let current = a.collection_jobs.finish(generation);
@@ -458,10 +416,6 @@ pub(super) fn start_event_timer(
                                     if let Some((t, p)) = a.last_playing.clone() {
                                         a.current = Some(t.clone());
                                         a.loaded_path = p;
-                                        #[cfg(all(
-                                            not(target_os = "android"),
-                                            not(target_arch = "wasm32")
-                                        ))]
                                         if let Some(session) = a.media_session.as_mut() {
                                             session.set_track(&t);
                                         }
@@ -866,15 +820,6 @@ pub(super) fn start_event_timer(
             if playlist_art_changed && w.get_active_view() == "playlist" {
                 crate::track_model::rebind_playlist(&w);
             }
-            #[cfg(target_os = "android")]
-            if last_android_poll.elapsed() >= Duration::from_millis(100) {
-                last_android_poll = Instant::now();
-                if let Ok(event) = crate::android::media_poll() {
-                    if !event.is_empty() {
-                        handle_android_media_event(&shared, &w, &event);
-                    }
-                }
-            }
             let mut a = shared.borrow_mut();
             if a.save_due.get().is_some_and(|due| Instant::now() >= due) {
                 a.save_due.set(None);
@@ -884,7 +829,7 @@ pub(super) fn start_event_timer(
             // extrapolates position between audio-thread samples, so the
             // seek bar, time label and player state stay smooth instead of
             // stepping at 10 Hz. The expensive consumers below keep their
-            // own throttles (media session ~1 s, Android media update ~1 s).
+            // own throttle (media session ~1 s).
             if !a.loading && !a.loaded_path.is_empty() {
                 let status_started = Instant::now();
                 let status = core::player_status(&a.audio);
@@ -931,7 +876,6 @@ pub(super) fn start_event_timer(
                     if w.get_player_state() != state_str {
                         w.set_player_state(state_str.into());
                     }
-                    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
                     if let Some(session) = a.media_session.as_mut() {
                         let playing = s.state == core::PlaybackState::Playing;
                         if last_media_playing != Some(playing)
@@ -947,27 +891,6 @@ pub(super) fn start_event_timer(
                             last_media_seek_serial = s.seek_serial;
                             last_media_update = Instant::now();
                         }
-                    }
-                    #[cfg(target_os = "android")]
-                    if let Some(track) = a.current.as_ref().filter(|_| {
-                        last_android_media_update.elapsed() >= Duration::from_secs(1)
-                            || last_android_playing
-                                != Some(s.state == core::PlaybackState::Playing)
-                            || last_android_active != Some(s.state != core::PlaybackState::Stopped)
-                    }) {
-                        last_android_media_update = Instant::now();
-                        last_android_playing = Some(s.state == core::PlaybackState::Playing);
-                        last_android_active = Some(s.state != core::PlaybackState::Stopped);
-                        let active = s.state != core::PlaybackState::Stopped;
-                        let _ = crate::android::media_update(
-                            &serde_json::json!({
-                                "title": track.title, "artist": track.artist, "album": track.album,
-                                "duration": s.duration_secs, "position": s.position_secs,
-                                "playing": s.state == core::PlaybackState::Playing,
-                                "active": active,
-                                "art": android_art_path(&a, track), "action": "android.intent.action.MAIN"
-                            }).to_string(),
-                        );
                     }
                     if s.ended && !a.ended {
                         a.ended = true;

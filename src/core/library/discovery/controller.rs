@@ -428,11 +428,9 @@ pub(super) fn request_art(w: &MainWindow, sections: &[Section]) {
 pub(super) struct HomeFetch {
     catalog: Catalog,
     personalized: bool,
-    #[cfg(not(target_arch = "wasm32"))]
     connection_generation: u64,
 }
 pub(super) fn fetch(query: Option<String>, tx: mpsc::Sender<Result<HomeFetch, String>>) {
-    #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(move || {
         let (generation, connection) = crate::music_accounts::home_connection();
         let result = tokio::runtime::Builder::new_current_thread()
@@ -441,18 +439,24 @@ pub(super) fn fetch(query: Option<String>, tx: mpsc::Sender<Result<HomeFetch, St
             .map_err(|e| e.to_string())
             .and_then(|rt| {
                 rt.block_on(async move {
-                    if let Some((target, owner)) = connection {
-                        if let Ok(Ok(catalog)) = tokio::time::timeout(
-                            Duration::from_secs(30),
-                            crate::youtube_browser::home(&target, &owner),
-                        )
-                        .await
-                        {
-                            return Ok(HomeFetch {
-                                catalog,
-                                personalized: true,
-                                connection_generation: generation,
-                            });
+                    if connection.is_some() {
+                        if let Some(session) = crate::account::saved_account_session() {
+                            if let Ok(Ok(value)) = tokio::time::timeout(
+                                Duration::from_secs(30),
+                                crate::account::fetch_catalog_home(&session.api, &session.token),
+                            )
+                            .await
+                            {
+                                if let Ok(catalog) = serde_json::from_value::<Catalog>(value) {
+                                    if !catalog.sections.is_empty() {
+                                        return Ok(HomeFetch {
+                                            catalog,
+                                            personalized: true,
+                                            connection_generation: generation,
+                                        });
+                                    }
+                                }
+                            }
                         }
                     }
                     crate::native::ytm_home_catalog(query)
@@ -469,33 +473,6 @@ pub(super) fn fetch(query: Option<String>, tx: mpsc::Sender<Result<HomeFetch, St
             personalized: false,
             connection_generation: generation,
         })));
-    });
-    #[cfg(target_arch = "wasm32")]
-    wasm_bindgen_futures::spawn_local(async move {
-        let origin = web_sys::window()
-            .and_then(|w| w.location().origin().ok())
-            .unwrap_or_default();
-        let result = async {
-            let response = reqwest::Client::new()
-                .get(format!("{origin}/api/home"))
-                .query(&[("q", query.unwrap_or_default())])
-                .send()
-                .await
-                .map_err(|e| e.to_string())?;
-            if !response.status().is_success() {
-                return Err("Home catalog unavailable".into());
-            }
-            response
-                .json::<Catalog>()
-                .await
-                .map(|catalog| HomeFetch {
-                    catalog,
-                    personalized: false,
-                })
-                .map_err(|e| e.to_string())
-        }
-        .await;
-        let _ = tx.send(result);
     });
 }
 pub fn install(w: &MainWindow, get: Rc<dyn Fn() -> Store>, apply: Rc<dyn Fn(Store)>) {
@@ -613,7 +590,6 @@ pub fn install(w: &MainWindow, get: Rc<dyn Fn() -> Store>, apply: Rc<dyn Fn(Stor
                 w.set_home_catalog_loading(false);
                 match result {
                     Ok(result) => {
-                        #[cfg(not(target_arch = "wasm32"))]
                         if result.connection_generation
                             != crate::music_accounts::home_connection().0
                         {
@@ -657,10 +633,7 @@ pub fn install(w: &MainWindow, get: Rc<dyn Fn() -> Store>, apply: Rc<dyn Fn(Stor
         },
     );
     w.invoke_sync_home();
-    #[cfg(not(target_arch = "wasm32"))]
     let connected = crate::music_accounts::home_connection().1.is_some();
-    #[cfg(target_arch = "wasm32")]
-    let connected = false;
     if connected
         || get().home_catalog.updated_at.saturating_add(3_600_000) < crate::services::now_ms()
     {

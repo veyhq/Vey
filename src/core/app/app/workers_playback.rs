@@ -49,20 +49,8 @@ pub(super) fn start(a: &Shared, w: &MainWindow, track: Track) {
     }
     a.alternatives.clear();
     a.current = Some(track.clone());
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     if let Some(session) = a.media_session.as_mut() {
         session.set_track(&track);
-    }
-    #[cfg(target_os = "android")]
-    {
-        let _ = crate::android::media_update(
-            &serde_json::json!({
-                "title": track.title, "artist": track.artist, "album": track.album,
-                "duration": track.duration_secs, "position": 0.0, "playing": false, "active": true,
-                "art": android_art_path(&a, &track), "action": "android.intent.action.MAIN"
-            })
-            .to_string(),
-        );
     }
     w.set_current_downloaded(is_downloaded(&a, &track.path));
     w.set_current_downloading(a.download_pending.contains(&track.path));
@@ -422,7 +410,6 @@ pub(super) fn report(w: &MainWindow, result: Result<(), String>) {
     }
 }
 
-#[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
 pub(super) fn handle_media_event(a: &Shared, w: &MainWindow, event: souvlaki::MediaControlEvent) {
     use souvlaki::{MediaControlEvent as E, SeekDirection};
     match event {
@@ -501,64 +488,3 @@ pub(super) fn handle_media_event(a: &Shared, w: &MainWindow, event: souvlaki::Me
     }
 }
 
-#[cfg(target_os = "android")]
-pub(super) fn handle_android_media_event(a: &Shared, w: &MainWindow, raw: &str) {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
-        return;
-    };
-    match value
-        .get("action")
-        .and_then(|action| action.as_str())
-        .unwrap_or("")
-    {
-        "video-failed" => {
-            if value.get("trackKey").and_then(|key| key.as_str())
-                == Some(w.get_current_track_key().as_str())
-            {
-                w.set_video_error_track(w.get_current_track_key());
-            }
-        }
-        "play" => {
-            let app = a.borrow();
-            if app.current.is_none() {
-                drop(app);
-                w.invoke_select_track(0);
-            } else {
-                report(w, core::player_play(&app.audio));
-            }
-        }
-        "pause" => report(w, core::player_pause(&a.borrow().audio)),
-        "next" | "previous" => {
-            let previous = value["action"] == "previous";
-            let track = {
-                let mut app = a.borrow_mut();
-                let track = app.queue.advance(previous, false);
-                if !previous && track.is_some() {
-                    if let Some(current) = app.current.clone() {
-                        if let Ok(status) = app.audio.status() {
-                            app.store.record_skip_if_early(
-                                &current,
-                                status.position,
-                                status.duration,
-                            );
-                            persist(w, &app);
-                        }
-                    }
-                }
-                track
-            };
-            if let Some(track) = track {
-                start(a, w, track);
-            }
-        }
-        "seek" => {
-            let seconds = value
-                .get("position")
-                .and_then(|position| position.as_f64())
-                .unwrap_or(0.)
-                / 1000.;
-            report(w, a.borrow().audio.seek(seconds));
-        }
-        _ => {}
-    }
-}

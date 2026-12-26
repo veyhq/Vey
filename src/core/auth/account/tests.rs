@@ -136,7 +136,6 @@ fn public_catalog_payload_never_contains_private_signals() {
     assert_eq!(history_candidates(&store, &BTreeMap::new()).len(), 1);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn local_youtube_matching_requires_one_standard_recording() {
     let local = Track {
@@ -205,7 +204,6 @@ fn local_youtube_matching_requires_one_standard_recording() {
     assert_eq!(cloud.playlists[0].tracks, vec!["yt://abcdefghijk"]);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn automatic_local_matching_runs_only_when_sync_is_enabled_and_retry_is_due() {
     let local = Track {
@@ -588,7 +586,6 @@ fn catalog_does_not_submit_orphaned_lyrics_even_with_song_metadata() {
     assert!(items.is_empty());
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn cloud_restore_is_prepared_off_thread_and_keeps_conflict_checks() {
     let local = Track {
@@ -710,7 +707,6 @@ fn catalog_splits_provider_versions_without_losing_them() {
         .all(|part| serde_json::to_vec(part).unwrap().len() < 900_000));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn catalog_acknowledges_only_after_every_fragment_and_v2_response() {
     use std::io::{Read, Write};
@@ -1219,7 +1215,6 @@ fn batch_packing_avoids_undersized_tails_across_counts_and_bytes() {
     assert!(pack_batches(make(1, 900_000), "overflow").is_err());
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn analysis_batch_preserves_private_signals_and_catalog_strips_them() {
     use std::io::{Read, Write};
@@ -1349,7 +1344,6 @@ fn analysis_batch_preserves_private_signals_and_catalog_strips_them() {
         .all(|item| item.get("signals").is_none()));
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn catalog_fragment_padding_leaves_room_when_part_is_near_limit() {
     use std::io::{Read, Write};
@@ -1459,7 +1453,6 @@ fn catalog_fragment_padding_leaves_room_when_part_is_near_limit() {
     assert_eq!(server.join().unwrap(), vec![10, 10]);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn prepare_queues_catalog_and_analysis_before_history_mirror() {
     let mut store = Store::default();
@@ -1684,7 +1677,6 @@ fn mini_model_features_and_server_update_refine_local_weights() {
     assert_eq!(store.recommendations.trained_samples, 24);
     assert!(store.recommendations.track_weights["yt://abcdefghijk"] > baseline_weight);
 }
-#[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires isolated Miniflare fixture on 127.0.0.1:4879"]
 fn native_client_worker_contract() {

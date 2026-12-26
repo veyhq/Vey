@@ -1,40 +1,14 @@
 use super::*;
 pub(super) fn load_session() -> Session {
-    #[cfg(not(target_arch = "wasm32"))]
     let text =
         std::fs::read_to_string(crate::storage::data_dir().join("account-session.json")).ok();
-    #[cfg(target_arch = "wasm32")]
-    let text = web_sys::window()
-        .and_then(|w| w.session_storage().ok().flatten())
-        .and_then(|s| s.get_item("vey.account.session").ok().flatten());
     if let Some(session) = text.and_then(|s| serde_json::from_str::<Session>(&s).ok()) {
         return session;
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        // Website GUI stores the raw token in localStorage; adopt it with the
-        // current origin as the API base so the web player shares the session.
-        if let Some(token) = web_sys::window()
-            .and_then(|w| w.local_storage().ok().flatten())
-            .and_then(|s| s.get_item("vey_account_token").ok().flatten())
-            .filter(|value| !value.trim().is_empty())
-        {
-            let api = web_sys::window()
-                .and_then(|w| w.location().origin().ok())
-                .filter(|value| !value.is_empty() && value != "null")
-                .unwrap_or_else(|| "https://vey.superstilist.workers.dev".to_string());
-            return Session {
-                token,
-                api,
-                ..Session::default()
-            };
-        }
     }
     Session::default()
 }
 pub(super) fn save_session(s: &Session) -> Result<(), String> {
     let text = serde_json::to_string(s).map_err(|_| "Не вдалося зберегти сесію".to_string())?;
-    #[cfg(not(target_arch = "wasm32"))]
     {
         use std::io::Write;
         let dir = crate::storage::data_dir();
@@ -53,29 +27,16 @@ pub(super) fn save_session(s: &Session) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         std::fs::rename(path, dir.join("account-session.json")).map_err(|e| e.to_string())?;
     }
-    #[cfg(target_arch = "wasm32")]
-    if let Some(storage) = web_sys::window().and_then(|w| w.session_storage().ok().flatten()) {
-        storage
-            .set_item("vey.account.session", &text)
-            .map_err(|_| "Не вдалося зберегти сесію".to_string())?;
-    }
-    #[cfg(target_arch = "wasm32")]
-    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-        // Keep the website GUI in sync: raw token under its well-known key.
-        let _ = storage.set_item("vey_account_token", &s.token);
-    }
     Ok(())
 }
 
 // Account writes are ordered and coalesced on one worker; filesystem sync must
 // never stall playback. Closing the app flushes the last queued state.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct SessionWriter {
     pub(super) sender: Option<std::sync::mpsc::Sender<Session>>,
     pub(super) errors: std::sync::mpsc::Receiver<String>,
     pub(super) worker: Option<std::thread::JoinHandle<()>>,
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl SessionWriter {
     pub(super) fn new() -> Self {
         let (sender, receiver) = std::sync::mpsc::channel::<Session>();
@@ -107,7 +68,6 @@ impl SessionWriter {
         self.errors.try_recv().ok()
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl Drop for SessionWriter {
     fn drop(&mut self) {
         self.sender.take();
@@ -116,22 +76,6 @@ impl Drop for SessionWriter {
         }
     }
 }
-#[cfg(target_arch = "wasm32")]
-pub(super) struct SessionWriter;
-#[cfg(target_arch = "wasm32")]
-impl SessionWriter {
-    pub(super) fn new() -> Self {
-        Self
-    }
-    pub(super) fn request(&self, session: &Session) -> Result<(), String> {
-        save_session(session)
-    }
-    pub(super) fn take_error(&self) -> Option<String> {
-        None
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) async fn upload_file(s: &Session, path: String) -> Result<Output, String> {
     let api = base(&s.api)?;
     let read_path = path.clone();
@@ -230,22 +174,7 @@ pub(super) async fn upload_file(s: &Session, path: String) -> Result<Output, Str
     }
     Ok(Output::Uploaded(result?, path, fingerprint))
 }
-#[cfg(target_arch = "wasm32")]
-pub(super) async fn upload_file(s: &Session, path: String) -> Result<Output, String> {
-    let api = base(&s.api)?;
-    let value = wasm_bindgen_futures::JsFuture::from(browser_upload(&api, &s.token, &path))
-        .await
-        .map_err(|e| {
-            e.as_string()
-                .unwrap_or_else(|| "Завантаження не вдалося".into())
-        })?;
-    let file: FileInfo = serde_json::from_str(&value.as_string().unwrap_or_default())
-        .map_err(|_| "Некоректні дані файлу".to_string())?;
-    Ok(Output::Uploaded(file, path.clone(), path))
-}
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct PartialFile(Option<std::path::PathBuf>);
-#[cfg(not(target_arch = "wasm32"))]
 impl Drop for PartialFile {
     fn drop(&mut self) {
         let Some(path) = self.0.take() else {
@@ -265,7 +194,6 @@ pub(super) async fn download_file(s: &Session, file: FileInfo) -> Result<Output,
         return Err("Некоректний файл".into());
     }
     let api = base(&s.api)?;
-    #[cfg(not(target_arch = "wasm32"))]
     {
         use sha1::{Digest, Sha1};
         if file.size > 512 * 1024 * 1024 {
@@ -354,17 +282,6 @@ pub(super) async fn download_file(s: &Session, file: FileInfo) -> Result<Output,
         }
         cleanup.0 = None;
         Ok(Output::Downloaded(file, result?))
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        wasm_bindgen_futures::JsFuture::from(browser_download(&api, &s.token, &file.id))
-            .await
-            .map_err(|e| {
-                e.as_string()
-                    .unwrap_or_else(|| "Завантаження не вдалося".into())
-            })?;
-        let key = format!("cloud://{}", file.id);
-        Ok(Output::Downloaded(file, key))
     }
 }
 

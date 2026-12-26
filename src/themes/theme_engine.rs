@@ -1,6 +1,6 @@
 //! Shared Vey Theme Engine (Rust side) — parses, validates against
 //! `vey-theme-engine/DESIGN-RULES.md`, and injects layout, color, radius,
-//! and visual-effect rules into the Vey player (desktop, mobile, WASM).
+//! and visual-effect rules into the Vey desktop player.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,10 @@ pub struct ThemeColors {
     pub border: String,
     pub danger: String,
     pub success: String,
+    #[serde(default)]
+    pub surface_overlay: Option<String>,
+    #[serde(default)]
+    pub primary_container: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -873,8 +877,14 @@ pub fn sun_from_preset(preset: &VeyTheme) -> SunTheme {
             bg: Some(c.bg.clone()),
             surface: Some(c.surface.clone()),
             surface_elevated: Some(c.surface_elevated.clone()),
-            surface_overlay: preset.surface_overlay.clone(),
-            primary_container: preset.primary_container.clone(),
+            surface_overlay: c
+                .surface_overlay
+                .clone()
+                .or_else(|| preset.surface_overlay.clone()),
+            primary_container: c
+                .primary_container
+                .clone()
+                .or_else(|| preset.primary_container.clone()),
             text: Some(c.text.clone()),
             muted: Some(c.muted.clone()),
             accent: Some(c.accent.clone()),
@@ -1052,6 +1062,8 @@ mod tests {
     fn loads_shared_presets_and_enforces_design_rules() {
         let presets = builtin_presets();
         assert!(presets.len() >= 4);
+        assert!(presets[0].colors.surface_overlay.is_some());
+        assert!(presets[0].colors.primary_container.is_some());
         let mut theme = default_theme();
         theme.radius.card = 999;
         theme.effects.glass_opacity = 0.1;

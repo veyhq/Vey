@@ -1,6 +1,5 @@
 //! Draft-only appearance editing. Preview work never changes the song or store.
 use crate::{themes, MainWindow, VeyLrcRow, VeyLrcWord};
-#[cfg(not(target_arch = "wasm32"))]
 use slint::Model;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::rc::Rc;
@@ -46,16 +45,6 @@ pub fn draft(w: &MainWindow) -> Result<themes::NativeTheme, String> {
         return Err("Theme exceeds 64 KiB".into());
     }
     let mut theme = themes::convert(&source);
-    // The browser owns its full upstream RICS compiler. Native-only language
-    // limitations must not prevent saving a theme that it can render there.
-    #[cfg(target_arch = "wasm32")]
-    if theme
-        .errors
-        .iter()
-        .all(|e| e.starts_with("Unsupported RICS directive:"))
-    {
-        theme.unsupported.append(&mut theme.errors);
-    }
     if !theme.errors.is_empty() {
         return Err(theme.errors.join("\n"));
     }
@@ -70,15 +59,7 @@ fn model<T: Clone + 'static>(values: Vec<T>) -> ModelRc<T> {
     Rc::new(VecModel::from(values)).into()
 }
 fn sample_family(text: &str, preferred: &str) -> String {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        crate::native_lyric_fonts::family_for(text, preferred)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = text;
-        preferred.into()
-    }
+    crate::native_lyric_fonts::family_for(text, preferred)
 }
 
 pub fn preview(w: &MainWindow) {
@@ -165,7 +146,7 @@ pub fn preview(w: &MainWindow) {
     }
 }
 
-/// Install callbacks once, for either native or WASM window controllers.
+/// Install callbacks once on the desktop window.
 pub fn install(w: &MainWindow) {
     let weak = w.as_weak();
     w.on_preview_lyric_style(move || {
@@ -258,11 +239,9 @@ pub fn install(w: &MainWindow) {
             );
         }
     });
-    #[cfg(not(target_arch = "wasm32"))]
     install_paint(w);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn install_paint(w: &MainWindow) {
     let weak = w.as_weak();
     let mut paint = crate::native_lyric_paint::WordPaint::default();

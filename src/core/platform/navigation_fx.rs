@@ -1,11 +1,8 @@
 //! Normal travel composites live page surfaces with no screenshot readbacks.
 //! The previous snapshot blur is retained as an opt-in native diagnostic.
 use crate::MainWindow;
-#[cfg(not(target_arch = "wasm32"))]
 use image::{imageops, RgbaImage};
-#[cfg(not(target_arch = "wasm32"))]
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
-#[cfg(not(target_arch = "wasm32"))]
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -13,18 +10,15 @@ use std::{
     time::Duration,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
 struct Capture {
     pixels: RgbaImage,
 }
-#[cfg(not(target_arch = "wasm32"))]
 struct Ready {
     generation: u64,
     from: RgbaImage,
     to: RgbaImage,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn install(window: &MainWindow) {
     if std::env::var("VEY_LEGACY_NAVIGATION_CAPTURE").as_deref() != Ok("1") {
         return;
@@ -33,7 +27,6 @@ pub fn install(window: &MainWindow) {
     install_captured(window);
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn install_captured(window: &MainWindow) {
     let (send, jobs) = mpsc::sync_channel::<(u64, Capture, Capture)>(1);
     let (done, ready) = mpsc::channel::<Ready>();
@@ -115,11 +108,6 @@ fn install_captured(window: &MainWindow) {
     *owner.borrow_mut() = Some(timer);
 }
 
-// Browser lyrics retain compositor blur; the canvas never reads back pages.
-#[cfg(target_arch = "wasm32")]
-pub fn install(_window: &MainWindow) {}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn upload(pixels: RgbaImage) -> Image {
     Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
         pixels.as_raw(),
@@ -128,7 +116,6 @@ fn upload(pixels: RgbaImage) -> Image {
     ))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn capture(window: &MainWindow) -> Option<Capture> {
     let snapshot = window.window().take_snapshot().ok()?;
     let scale = window.window().scale_factor();
@@ -156,7 +143,6 @@ fn capture(window: &MainWindow) -> Option<Capture> {
     Some(Capture { pixels })
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn prepare(capture: Capture) -> RgbaImage {
     let Capture { pixels } = capture;
     let width = pixels.width();

@@ -597,23 +597,8 @@ pub(super) fn urlencoding_fallback(input: &str) -> String {
     out
 }
 
-// ── YouTube Music login ───────────────────────────────────────────────────────
-
-/// YouTube Music itself, opened in the system browser. This is the only
-/// login entry Vey hands to a browser: a hand-assembled
-/// `accounts.google.com/v3/signin/accountchooser` URL lacks the page-issued
-/// `dsh` token and Google answers it with "This browser or app might not be
-/// secure" — the page's own Sign in button always carries a valid token.
-/// Google owns the whole login flow; Vey sends no credentials.
-pub(crate) const YTM_LOGIN_URL: &str = "https://music.youtube.com/";
-
-/// Opens YouTube Music in the user's default browser. After the user signs
-/// in there, `pair_with_browser_session` adopts that browser session as the
-/// Vey-paired YouTube Music account (the "callback" half of the flow).
-pub fn open_ytm_login() -> Result<(), String> {
-    open_url(YTM_LOGIN_URL)
-}
-
+/// Open a validated http(s) URL in the system browser. Shared by account
+/// device login and the settings entry points.
 pub fn open_url(url: &str) -> Result<(), String> {
     let parsed = reqwest::Url::parse(url).map_err(|_| "Invalid URL".to_string())?;
     if !matches!(parsed.scheme(), "https" | "http")
@@ -621,10 +606,6 @@ pub fn open_url(url: &str) -> Result<(), String> {
         || parsed.password().is_some()
     {
         return Err("Invalid browser URL".into());
-    }
-    #[cfg(target_os = "android")]
-    {
-        crate::android::open_url(url)
     }
     #[cfg(target_os = "windows")]
     {
@@ -654,7 +635,7 @@ pub fn open_url(url: &str) -> Result<(), String> {
             result.0 as isize
         ));
     }
-    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let mut command = if cfg!(target_os = "macos") {
             std::process::Command::new("open")

@@ -104,7 +104,6 @@ impl Request {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 mod network {
     use super::*;
     use serde_json::Value;
@@ -439,5 +438,4 @@ mod network {
         }
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
 pub use network::fetch;

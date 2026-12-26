@@ -113,7 +113,7 @@ fn plural_form(count: i32) -> usize {
 }
 /// Picks the plural form the locale needs and returns "<count> <form>".
 ///
-/// Ukrainian is handled in `ui/shared/i18n.slint` for `I18n.np` because `tr`
+/// Ukrainian is handled in `desktop/ui/shared/i18n.slint` for `I18n.np` because `tr`
 /// short-circuits the default locale; this covers controller messages and the
 /// other seven locales.
 pub fn plural(locale: &str, count: i32, one: &str, few: &str, many: &str) -> String {
@@ -215,7 +215,7 @@ mod tests {
             assert!(keys.insert(fields[0]), "duplicate: {}", fields[0]);
         }
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut dirs = vec![root.join("ui"), root.join("crates/vey-ui")];
+        let mut dirs = vec![root.join("desktop/ui")];
         let mut slint_files = Vec::new();
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(&dir).unwrap() {

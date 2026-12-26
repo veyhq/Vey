@@ -223,6 +223,11 @@ pub fn install(w: &MainWindow) {
         };
         let mut transition = state.borrow_mut();
         let p = w.get_player_theme_style();
+        let sun = w.get_theme_sun_applied();
+        let sun_has_app = sun.contains("[app]");
+        if sun_has_app {
+            return;
+        }
         let target = if p.enabled {
             Palette([
                 p.primary,
@@ -232,7 +237,7 @@ pub fn install(w: &MainWindow) {
                 p.primary_container,
                 p.secondary_container,
                 p.tertiary_container,
-                slint::Color::from_rgb_u8(0, 0, 0),
+                p.background,
                 p.surface_lowest,
                 p.surface,
                 p.surface_high,

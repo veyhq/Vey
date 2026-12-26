@@ -83,7 +83,7 @@ pub fn resolve(theme: &NativeTheme, entire_player: bool) -> PlayerThemeStyle {
     let accent = theme.player.accent.unwrap_or_else(|| match id {
         "apple-music" => 0xfffa586a,
         "minimal" | "opacity-based-karaoke" | "crisp" => 0xffeeeeef,
-        "material3" => 0xff75b4ff,
+        "material3" => 0xffa8c7fa,
         _ => theme
             .appearance
             .glow_color
@@ -110,18 +110,18 @@ pub fn resolve(theme: &NativeTheme, entire_player: bool) -> PlayerThemeStyle {
     // Roles evaluated from the pinned upstream stylesheet in dark mode with
     // --m3v-source:#d1bcff; provenance records source and extraction recipe.
     if id == "material3" {
-        surface = theme.player.surface.unwrap_or(0xff0a0a0a);
+        surface = theme.player.surface.unwrap_or(0xff11131a);
         if theme.player.surface.is_none() {
-            high = 0xff121212;
-            higher = 0xff1a1a1a;
+            high = 0xff171a23;
+            higher = 0xff1f2330;
         }
         if theme.player.accent.is_none() {
-            primary_container = 0xff0d1b2a;
-            secondary_container = 0xff111111;
-            tertiary_container = 0xff141820;
+            primary_container = 0xff152c52;
+            secondary_container = 0xff1e2436;
+            tertiary_container = 0xff262038;
         }
-        ink = theme.player.ink.unwrap_or(0xfff5f5f5);
-        muted = theme.player.muted.unwrap_or(0xffbdbdbd);
+        ink = theme.player.ink.unwrap_or(0xfff2f4fb);
+        muted = theme.player.muted.unwrap_or(0xffc4c9d8);
     }
     ink = readable(ink, surface);
     muted = readable(muted, surface);

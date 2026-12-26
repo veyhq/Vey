@@ -83,8 +83,8 @@ pub fn install(
     w: &MainWindow,
     get: Rc<dyn Fn() -> Store>,
     apply: Rc<dyn Fn(Store)>,
-    #[cfg(not(target_arch = "wasm32"))] store_revision: Rc<dyn Fn() -> u64>,
-    #[cfg(not(target_arch = "wasm32"))] runtime: std::sync::Arc<tokio::runtime::Runtime>,
+    store_revision: Rc<dyn Fn() -> u64>,
+    runtime: std::sync::Arc<tokio::runtime::Runtime>,
 ) -> slint::Timer {
     struct State {
         session: Session,
@@ -101,11 +101,8 @@ pub fn install(
         next_ui: u64,
         verified: bool,
         locals: Vec<String>,
-        #[cfg(not(target_arch = "wasm32"))]
         last_checked_revision: u64,
-        #[cfg(not(target_arch = "wasm32"))]
         match_attempts: BTreeMap<String, u64>,
-        #[cfg(not(target_arch = "wasm32"))]
         match_generation: Option<u64>,
     }
     let mut session = load_session();
@@ -150,18 +147,14 @@ pub fn install(
         next_ui: 0,
         verified: false,
         locals: Vec::new(),
-        #[cfg(not(target_arch = "wasm32"))]
         last_checked_revision: u64::MAX,
-        #[cfg(not(target_arch = "wasm32"))]
         match_attempts: BTreeMap::new(),
-        #[cfg(not(target_arch = "wasm32"))]
         match_generation: None,
     }));
     let session_writer = Rc::new(SessionWriter::new());
     let (tx, rx) = std::sync::mpsc::channel::<(u64, Result<Output, String>)>();
     let dispatch: Rc<dyn Fn(u64, Session, Action)> = {
         let tx = tx.clone();
-        #[cfg(not(target_arch = "wasm32"))]
         let runtime = runtime.clone();
         Rc::new(move |generation, s, action| {
             let tx = tx.clone();
@@ -169,16 +162,7 @@ pub fn install(
                 &action,
                 Action::Upload(_) | Action::Auto(_) | Action::Download(_) | Action::UploadAvatar(_)
             );
-            #[cfg(not(target_arch = "wasm32"))]
             runtime.spawn(async move {
-                let result = work(s, action).await;
-                if transfer {
-                    TRANSFER_TOTAL.store(0, std::sync::atomic::Ordering::Relaxed);
-                }
-                let _ = tx.send((generation, result));
-            });
-            #[cfg(target_arch = "wasm32")]
-            wasm_bindgen_futures::spawn_local(async move {
                 let result = work(s, action).await;
                 if transfer {
                     TRANSFER_TOTAL.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -212,7 +196,6 @@ pub fn install(
         let dispatch = dispatch.clone();
         let session_writer = session_writer.clone();
         let tx = tx.clone();
-        #[cfg(not(target_arch = "wasm32"))]
         let runtime = runtime.clone();
         w.on_account_command(move |command| {
             let Some(ui) = weak.upgrade() else {
@@ -242,14 +225,7 @@ pub fn install(
                 let enabled = session.share_listening_history;
                 let prior = !enabled;
                 let tx = tx.clone();
-                #[cfg(not(target_arch = "wasm32"))]
                 runtime.spawn(async move {
-                    let result = work(session, Action::SetHistoryPrivacy(enabled)).await;
-                    let result = result.map_err(|error| format!("{error}\nPRIOR:{prior}"));
-                    let _ = tx.send((generation, result));
-                });
-                #[cfg(target_arch = "wasm32")]
-                wasm_bindgen_futures::spawn_local(async move {
                     let result = work(session, Action::SetHistoryPrivacy(enabled)).await;
                     let result = result.map_err(|error| format!("{error}\nPRIOR:{prior}"));
                     let _ = tx.send((generation, result));
@@ -278,47 +254,11 @@ pub fn install(
             }
             if command == "cancel" {
                 CANCEL_UPLOAD.store(true, std::sync::atomic::Ordering::Relaxed);
-                #[cfg(target_arch = "wasm32")]
-                browser_cancel();
                 ui.set_account_auto_upload(false);
                 ui.set_account_status("Скасування завантаження…".into());
                 return;
             }
             if state.borrow().active {
-                return;
-            }
-            #[cfg(target_arch = "wasm32")]
-            if command == "upload-avatar" {
-                let promise = browser_pick_avatar();
-                let (session, generation) = {
-                    let mut a = state.borrow_mut();
-                    a.active = true;
-                    (a.session.clone(), a.generation)
-                };
-                ui.set_account_busy(true);
-                ui.set_account_status("Виберіть зображення для аватара".into());
-                let tx = tx.clone();
-                wasm_bindgen_futures::spawn_local(async move {
-                    let result = async {
-                        let value = wasm_bindgen_futures::JsFuture::from(promise)
-                            .await
-                            .map_err(|e| {
-                                e.as_string().unwrap_or_else(|| {
-                                    "Не вдалося відкрити вибір зображення".into()
-                                })
-                            })?;
-                        if value.is_null() || value.is_undefined() {
-                            return Ok(Output::Unchanged);
-                        }
-                        let bytes = js_sys::Uint8Array::new(&value).to_vec();
-                        if bytes.is_empty() {
-                            return Ok(Output::Unchanged);
-                        }
-                        work(session, Action::UploadAvatar(bytes)).await
-                    }
-                    .await;
-                    let _ = tx.send((generation, result));
-                });
                 return;
             }
             if command == "logout" {
@@ -354,7 +294,7 @@ pub fn install(
                 dispatch(generation, old, Action::Logout);
                 return;
             }
-            if matches!(command, "login" | "register" | "device" | "qr") {
+            if matches!(command, "login" | "register" | "device" | "qr" | "browser") {
                 let url = match base(&ui.get_account_api()) {
                     Ok(v) => v,
                     Err(e) => {
@@ -373,7 +313,7 @@ pub fn install(
                     };
                     a.last_snapshot.clear();
                     a.device = None;
-                    a.open_browser = command == "device";
+                    a.open_browser = command == "device" || command == "browser";
                     a.files.clear();
                 }
                 ui.set_account_cloud_files(slint::ModelRc::default());
@@ -403,6 +343,10 @@ pub fn install(
                         );
                     }
                     Action::Device
+                }
+                "browser" => {
+                    ui.set_account_status("Підтвердьте вхід у браузері…".into());
+                    Action::BrowserLogin
                 }
                 "qr" => Action::Device,
                 "logout" => Action::Logout,
@@ -440,7 +384,6 @@ pub fn install(
                         new_password,
                     }
                 }
-                #[cfg(not(target_arch = "wasm32"))]
                 "upload-avatar" => {
                     let Some(path) = crate::dialogs::FileDialog::new()
                         .add_filter("Image", &["png", "jpg", "jpeg", "webp"])
@@ -495,7 +438,6 @@ pub fn install(
             if let Some(error) = session_writer.take_error() {
                 ui.set_account_status(error.into());
             }
-            #[cfg(not(target_arch = "wasm32"))]
             let _timing = crate::player_debug::begin_span(&ui, "account_timer_callback");
             let total = TRANSFER_TOTAL.load(std::sync::atomic::Ordering::Relaxed);
             if total > 0 {
@@ -506,11 +448,7 @@ pub fn install(
             while let Ok((generation, result)) = rx.try_recv() {
                 let (stale, is_local_match) = {
                     let mut a = state.borrow_mut();
-                    #[cfg(not(target_arch = "wasm32"))]
                     let is_local_match = matches!(&result, Ok(Output::LocalMatched(..)));
-                    #[cfg(target_arch = "wasm32")]
-                    let is_local_match = false;
-                    #[cfg(not(target_arch = "wasm32"))]
                     if is_local_match && a.match_generation == Some(generation) {
                         a.match_generation = None;
                     }
@@ -558,7 +496,6 @@ pub fn install(
                                 && a.session.revision == revision
                             {
                                 if let Some(action) = action {
-                                    #[cfg(not(target_arch = "wasm32"))]
                                     if matches!(&*action, Action::MatchLocal(_)) {
                                         if a.match_generation != Some(a.generation) {
                                             a.match_generation = Some(a.generation);
@@ -567,11 +504,6 @@ pub fn install(
                                             None
                                         }
                                     } else {
-                                        a.active = true;
-                                        Some((a.generation, a.session.clone(), *action, true))
-                                    }
-                                    #[cfg(target_arch = "wasm32")]
-                                    {
                                         a.active = true;
                                         Some((a.generation, a.session.clone(), *action, true))
                                     }
@@ -591,7 +523,6 @@ pub fn install(
                         }
                         continue;
                     }
-                    #[cfg(not(target_arch = "wasm32"))]
                     Ok(Output::PreparedRestore {
                         store_revision: original,
                         cloud_revision,
@@ -760,7 +691,6 @@ pub fn install(
                             .into(),
                         );
                     }
-                    #[cfg(not(target_arch = "wasm32"))]
                     Ok(Output::LocalMatched(source, matched, retry_ms)) => {
                         let auto_sync = {
                             let mut a = state.borrow_mut();
@@ -832,7 +762,6 @@ pub fn install(
                         }
                     }
                     Ok(Output::Pulled(revision, cloud, force)) => {
-                        #[cfg(not(target_arch = "wasm32"))]
                         {
                             let store = get();
                             let current_rev = store_revision();
@@ -852,51 +781,6 @@ pub fn install(
                             ui.set_account_busy(true);
                             dispatch(gen, sess, action);
                             continue;
-                        }
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            let current_snapshot = serde_json::to_string(&CloudLibrary::capture(
-                                &get(),
-                                ui.get_account_auto_upload(),
-                            ))
-                            .unwrap_or_default();
-                            let conflict_session = {
-                                let mut a = state.borrow_mut();
-                                if !force && a.last_snapshot != current_snapshot {
-                                    a.session.auto_sync = false;
-                                    Some(a.session.clone())
-                                } else {
-                                    None
-                                }
-                            };
-                            if let Some(sess) = conflict_session {
-                                ui.set_account_auto_sync(false);
-                                ui.set_account_status("Дані змінилися на обох пристроях. Виберіть зберегти або відновити бібліотеку.".into());
-                                let _ = session_writer.request(&sess);
-                                continue;
-                            }
-                            let auto_upload = cloud.auto_upload;
-                            let mut store = get();
-                            cloud.restore(&mut store);
-                            apply(store);
-                            let (auto_sync, stored_auto_upload) = {
-                                let mut a = state.borrow_mut();
-                                a.session.revision = Some(revision);
-                                a.session.auto_upload = auto_upload;
-                                (a.session.auto_sync, a.session.auto_upload)
-                            };
-                            let next_snapshot = if revision == 0 && auto_sync {
-                                String::new()
-                            } else {
-                                serde_json::to_string(&CloudLibrary::capture(
-                                    &get(),
-                                    stored_auto_upload,
-                                ))
-                                .unwrap_or_default()
-                            };
-                            state.borrow_mut().last_snapshot = next_snapshot;
-                            ui.set_account_auto_upload(auto_upload);
-                            ui.set_account_status("Бібліотеку й налаштування відновлено".into());
                         }
                     }
                     Ok(Output::Account(value, avatar)) => {
@@ -1206,15 +1090,11 @@ pub fn install(
                     return;
                 }
             }
-            #[cfg(not(target_arch = "wasm32"))]
             let current_rev = store_revision();
             let (check_due, update_locals, need_prepare) = {
                 let mut a = state.borrow_mut();
                 let check_due = !a.session.token.is_empty() && now >= a.next_sync;
-                #[cfg(not(target_arch = "wasm32"))]
                 let store_changed = current_rev != a.last_checked_revision;
-                #[cfg(target_arch = "wasm32")]
-                let store_changed = true;
                 if !showing && !check_due && !store_changed {
                     a.next_ui = now + 10_000;
                     return;
@@ -1268,7 +1148,6 @@ pub fn install(
                         if !showing {
                             a.next_ui = now + 10_000;
                         }
-                        #[cfg(not(target_arch = "wasm32"))]
                         {
                             a.last_checked_revision = current_rev;
                         }
@@ -1277,9 +1156,7 @@ pub fn install(
                             last_snapshot: a.last_snapshot.clone(),
                             verified: a.verified,
                             check_due,
-                            #[cfg(not(target_arch = "wasm32"))]
                             match_attempts: a.match_attempts.clone(),
-                            #[cfg(not(target_arch = "wasm32"))]
                             match_busy: a.match_generation == Some(a.generation),
                         };
                         a.active = true;
@@ -1295,27 +1172,9 @@ pub fn install(
     timer
 }
 pub(super) fn prepare_login_page() -> bool {
-    #[cfg(target_arch = "wasm32")]
-    {
-        browser_open_login("");
-        true
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        true
-    }
+    true
 }
-pub(super) fn close_login_page() {
-    #[cfg(target_arch = "wasm32")]
-    {
-        browser_open_login("#close");
-    }
-}
+pub(super) fn close_login_page() {}
 pub(super) fn open_page(url: &str) {
-    #[cfg(target_arch = "wasm32")]
-    browser_open_login(url);
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let _ = crate::native::open_url(url);
-    }
+    let _ = crate::native::open_url(url);
 }

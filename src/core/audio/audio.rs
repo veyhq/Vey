@@ -14,7 +14,6 @@ pub trait AudioEngine {
     fn rate(&self, value: f32) -> Result<(), String>;
     fn status(&self) -> Result<AudioState, String>;
 }
-#[cfg(not(target_arch = "wasm32"))]
 impl AudioEngine for crate::native::CoreState {
     fn play(&self) -> Result<(), String> {
         crate::native::player_play(self)
@@ -41,40 +40,6 @@ impl AudioEngine for crate::native::CoreState {
             position: s.position_secs,
             duration: s.duration_secs,
             ended: s.ended,
-        })
-    }
-}
-#[cfg(target_arch = "wasm32")]
-impl AudioEngine for web_sys::HtmlAudioElement {
-    fn play(&self) -> Result<(), String> {
-        web_sys::HtmlMediaElement::play(self)
-            .map(|_| ())
-            .map_err(|_| "Відтворення заблоковано браузером".into())
-    }
-    fn pause(&self) -> Result<(), String> {
-        web_sys::HtmlMediaElement::pause(self).map_err(|_| "Помилка паузи".into())
-    }
-    fn seek(&self, s: f64) -> Result<(), String> {
-        if !s.is_finite() {
-            return Err("Некоректний час".into());
-        }
-        self.set_current_time(s.max(0.));
-        Ok(())
-    }
-    fn volume(&self, v: f32) -> Result<(), String> {
-        self.set_volume(v.clamp(0., 1.) as f64);
-        Ok(())
-    }
-    fn rate(&self, v: f32) -> Result<(), String> {
-        self.set_playback_rate(v.clamp(0.5, 2.) as f64);
-        Ok(())
-    }
-    fn status(&self) -> Result<AudioState, String> {
-        Ok(AudioState {
-            playing: !self.paused(),
-            position: self.current_time(),
-            duration: self.duration(),
-            ended: self.ended(),
         })
     }
 }

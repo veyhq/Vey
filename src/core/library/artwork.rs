@@ -1,7 +1,6 @@
 //! Decode artwork on workers, with bounded memory and UI-sized output.
 use image::{ImageReader, RgbaImage};
 use std::io::Cursor;
-#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
 pub const MAX_BYTES: usize = 15_000_000;
@@ -44,7 +43,6 @@ pub fn remote_urls(track: &crate::services::Track) -> Vec<String> {
     urls
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn cache_path(key: &str) -> std::path::PathBuf {
     use sha1::{Digest, Sha1};
     crate::storage::data_dir()
@@ -57,13 +55,11 @@ pub fn cache_path(key: &str) -> std::path::PathBuf {
 /// JPEG bytes under a `.png` name) so stale low-res covers are refetched
 /// instead of being served forever. The user-edited primary `{sha1}.png`
 /// path is unchanged.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn disposable_cache_path(key: &str) -> std::path::PathBuf {
     cache_path(key).with_extension("cache.v2.jpg")
 }
 
 /// Check user-edited and downloaded disk cache entries across candidate keys.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn cached_for_keys(keys: &[String]) -> Option<RgbaImage> {
     for key in keys {
         let primary = cache_path(key);
@@ -79,7 +75,6 @@ pub fn cached_for_keys(keys: &[String]) -> Option<RgbaImage> {
 
 /// Persist a fetched/embedded cover into the disposable cache without
 /// overwriting a user-edited cover.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn store_cached_image(key: &str, image: &RgbaImage) {
     let path = cache_path(key);
     let Some(dir) = path.parent() else {
@@ -143,7 +138,6 @@ pub fn decode(bytes: &[u8]) -> Result<RgbaImage, String> {
     .to_rgba8())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn cached(path: &Path) -> Option<RgbaImage> {
     if std::fs::metadata(path).ok()?.len() > MAX_BYTES as u64 {
         return None;
@@ -151,7 +145,6 @@ pub fn cached(path: &Path) -> Option<RgbaImage> {
     decode(&std::fs::read(path).ok()?).ok()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn store_image(key: &str, image: &RgbaImage) {
     use sha1::{Digest, Sha1};
     let dir = crate::storage::data_dir().join("artwork");
@@ -161,7 +154,6 @@ pub fn store_image(key: &str, image: &RgbaImage) {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn local_candidate<T>(path: &str, mut accept: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
     use lofty::{file::TaggedFileExt, probe::Probe};
     if let Ok(file) = Probe::open(path).and_then(|p| p.read()) {
@@ -197,13 +189,11 @@ fn local_candidate<T>(path: &str, mut accept: impl FnMut(&[u8]) -> Option<T>) ->
 }
 
 /// Original bytes for cover export; malformed candidates are skipped.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn local(path: &str) -> Option<Vec<u8>> {
     local_candidate(path, |bytes| decode(bytes).ok().map(|_| bytes.to_vec()))
 }
 
 /// Decode each candidate once for display, continuing past malformed covers.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn local_decoded(path: &str) -> Option<RgbaImage> {
     local_candidate(path, |bytes| decode(bytes).ok())
 }

@@ -58,6 +58,15 @@ try {
             $payload += $doc.Name
         }
     }
+    if ($payload -notcontains 'README.md') {
+        Set-Content -LiteralPath (Join-Path $packagePath 'README.md') -Value @"
+Vey $version (Windows x64)
+
+Native Rust + Slint music player with synchronized lyrics.
+Run vey.exe. The desktop client targets the C service stack (svc-gateway on 127.0.0.1:4173) for search, streaming, lyrics and library.
+"@ -Encoding utf8
+        $payload += 'README.md'
+    }
     $archivePath = Join-Path $projectRoot "dist/$packageName.zip"
     Remove-Item -LiteralPath $archivePath -Force -ErrorAction SilentlyContinue
     Add-Type -AssemblyName System.IO.Compression.FileSystem

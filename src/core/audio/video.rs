@@ -3,8 +3,6 @@ use crate::{services::Track, MainWindow};
 use serde::{Deserialize, Serialize};
 use slint::ComponentHandle;
 use std::time::Duration;
-#[cfg(target_arch = "wasm32")]
-use std::{cell::RefCell, rc::Rc};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VideoSource {
@@ -12,7 +10,6 @@ pub struct VideoSource {
     pub mime: String,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn direct_video_id(track: &Track) -> Option<String> {
     track
         .clip_video_id
@@ -21,7 +18,6 @@ fn direct_video_id(track: &Track) -> Option<String> {
         .or_else(|| track.path.strip_prefix("yt://").map(str::to_owned))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub async fn resolve(track: &Track, quality: &str) -> Result<Option<VideoSource>, String> {
     let cap = crate::native::video_quality_cap(quality);
     let video = if let Some(id) = track.clip_video_id.clone() {
@@ -84,7 +80,7 @@ fn state(w: &MainWindow, source: &str) -> serde_json::Value {
     }
     let size = w.window().size().to_logical(w.window().scale_factor());
     serde_json::json!({"url":source,"position":w.get_position(),"playing":w.get_player_state()=="playing",
-        "rate":w.get_rate(),"visible":w.get_art_mode() == "clip" && (!cfg!(target_os = "android") || w.get_video_ready()) && !key(w).is_empty() && w.get_player_on_stage() && !w.get_page_moving() && w.get_player_reveal()>0.999 && w.get_dialog().is_empty() && !w.get_tools_visible() && !w.window().is_minimized(),
+        "rate":w.get_rate(),"visible":w.get_art_mode() == "clip" && !key(w).is_empty() && w.get_player_on_stage() && !w.get_page_moving() && w.get_player_reveal()>0.999 && w.get_dialog().is_empty() && !w.get_tools_visible() && !w.window().is_minimized(),
         "trackKey":w.get_current_track_key().to_string(),
         "bounds":{"x":w.get_video_x(),"y":w.get_video_y(),"width":w.get_video_width(),"height":w.get_video_height()},
         "windowWidth":size.width,"windowHeight":size.height})
@@ -92,7 +88,6 @@ fn state(w: &MainWindow, source: &str) -> serde_json::Value {
 
 /// Remember a resolved clip source in the bounded session cache so
 /// toggling cover<->clip (and revisiting a track) never re-resolves.
-#[cfg(not(target_arch = "wasm32"))]
 fn cache_resolved(
     cache: &mut std::collections::HashMap<String, String>,
     order: &mut std::collections::VecDeque<String>,
@@ -113,7 +108,6 @@ fn cache_resolved(
     cache.insert(key.to_string(), url.to_string());
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>) -> slint::Timer {
     let weak = w.as_weak();
     let timer = slint::Timer::default();
@@ -145,7 +139,7 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
             let Some(w) = weak.upgrade() else {
                 return;
             };
-            let clip_mode = cfg!(target_os = "android") || w.get_art_mode() == "clip";
+            let clip_mode = w.get_art_mode() == "clip";
             let next = if clip_mode {
                 video_request_key(&w)
             } else {
@@ -187,11 +181,6 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
                 requested = next.clone();
                 last_fail = None;
                 source.clear();
-                #[cfg(target_os = "android")]
-                {
-                    w.set_video_available(false);
-                    w.set_video_ready(false);
-                }
                 if surface_active {
                     w.set_video_frame(Default::default());
                 }
@@ -199,11 +188,6 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
                     let cache_key = format!("{next}|{quality}");
                     if let Some(cached) = resolve_cache.get(&cache_key) {
                         source = cached.clone();
-                        #[cfg(target_os = "android")]
-                        {
-                            w.set_video_available(true);
-                            w.set_video_ready(true);
-                        }
                     } else if prefetch_for == next && !prefetch_source.is_empty() {
                         // Warmed while the stage was visible; show it now.
                         source = std::mem::take(&mut prefetch_source);
@@ -263,21 +247,12 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
                                 &source.clone(),
                             );
                             last_fail = None;
-                            #[cfg(target_os = "android")]
-                            w.set_video_available(true);
-                            #[cfg(target_os = "android")]
-                            w.set_video_ready(true);
                         }
                         Ok(None) | Err(_) => {
                             // Resolution is best-effort and can fail
                             // transiently; retry on a timer below instead
                             // of staying cover-only until the track changes.
                             last_fail = Some(std::time::Instant::now());
-                            #[cfg(target_os = "android")]
-                            {
-                                w.set_video_available(false);
-                                w.set_video_ready(false);
-                            }
                         }
                     }
                 }
@@ -350,7 +325,6 @@ pub fn install(w: &MainWindow, runtime: std::sync::Arc<tokio::runtime::Runtime>)
 
 /// Embed an already-resolved visual source using the song clock and art-slot bounds.
 /// Dropping the timer releases the native surface and decoder.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn install_source(w: &MainWindow, source: VideoSource) -> slint::Timer {
     let weak = w.as_weak();
     let timer = slint::Timer::default();
@@ -367,87 +341,6 @@ pub fn install_source(w: &MainWindow, source: VideoSource) -> slint::Timer {
     timer
 }
 
-#[cfg(target_arch = "wasm32")]
-pub fn install(w: &MainWindow) -> slint::Timer {
-    use wasm_bindgen::prelude::*;
-    #[wasm_bindgen(module = "/web/video-surface.js")]
-    extern "C" {
-        #[wasm_bindgen(js_name=updateVideoSurface)]
-        fn update(json: &str) -> bool;
-    }
-    let weak = w.as_weak();
-    let timer = slint::Timer::default();
-    let source = Rc::new(RefCell::new(String::new()));
-    let generation = Rc::new(std::cell::Cell::new(0u64));
-    let mut requested = String::new();
-    let mut last_state = String::new();
-    timer.start(
-        slint::TimerMode::Repeated,
-        Duration::from_millis(32),
-        move || {
-            let Some(w) = weak.upgrade() else {
-                return;
-            };
-            let next = video_request_key(&w);
-            if next != requested {
-                requested = next.clone();
-                source.borrow_mut().clear();
-                generation.set(generation.get() + 1);
-                if !next.is_empty() {
-                    let shared = source.clone();
-                    let version = generation.clone();
-                    let epoch = version.get();
-                    let track = track(&w);
-                    wasm_bindgen_futures::spawn_local(async move {
-                        let origin = web_sys::window()
-                            .and_then(|w| w.location().origin().ok())
-                            .unwrap_or_default();
-                        if let Ok(response) = reqwest::Client::new()
-                            .post(format!("{origin}/api/video"))
-                            .json(&track)
-                            .send()
-                            .await
-                        {
-                            if response.status().is_success() {
-                                if let Ok(Some(video)) =
-                                    response.json::<Option<VideoSource>>().await
-                                {
-                                    if version.get() == epoch {
-                                        *shared.borrow_mut() = video.url;
-                                    }
-                                }
-                            }
-                        }
-                    });
-                }
-            }
-            let next = state(&w, &source.borrow()).to_string();
-            if next != last_state {
-                update(&next);
-                last_state = next;
-            }
-        },
-    );
-    timer
-}
-
-#[cfg(target_os = "android")]
-mod platform {
-    use super::*;
-    #[derive(Default)]
-    pub struct Surface;
-    impl Surface {
-        pub fn update(&mut self, w: &MainWindow, mut state: serde_json::Value) {
-            let scale = w.window().scale_factor() as f64;
-            for k in ["x", "y", "width", "height"] {
-                state["bounds"][k] = (state["bounds"][k].as_f64().unwrap_or(0.) * scale).into();
-            }
-            let _ = crate::android::bridge_call("video", &state.to_string());
-        }
-    }
-}
-
-#[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
 #[path = "video_linux.rs"]
 mod platform;
 

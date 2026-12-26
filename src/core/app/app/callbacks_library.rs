@@ -456,8 +456,31 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
         let mut a = state.borrow_mut();
         a.store.settings.color_mode = ColorMode::from_name(&mode);
         a.store.settings.color_hue = (hue.round() as u16) % 360;
+        a.store.settings.theme_sun.clear();
+        ui.set_theme_sun_draft("".into());
+        ui.set_theme_sun_applied("".into());
+        ui.set_active_app_preset("".into());
         ui.set_color_mode(a.store.settings.color_mode.as_str().into());
         ui.set_color_hue(a.store.settings.color_hue as f32);
+        crate::themes::apply_settings(&ui, &a.store.settings);
+        ui.invoke_artwork_theme();
+        persist(&ui, &a);
+    });
+    bind!(on_apply_app_preset, |ui, state, preset_id| {
+        let id = preset_id.to_string();
+        let Some(preset) = crate::theme_engine::builtin_presets()
+            .into_iter()
+            .find(|p| p.id == id)
+        else {
+            return;
+        };
+        let mut a = state.borrow_mut();
+        let sun = crate::theme_engine::sun_from_preset(&preset);
+        let text = crate::theme_engine::sun_to_text(&sun);
+        a.store.settings.theme_sun = text;
+        a.store.settings.theme_entire_player = true;
+        ui.set_active_app_preset(preset.id.into());
+        crate::themes::apply_settings(&ui, &a.store.settings);
         persist(&ui, &a);
     });
     bind!(on_toggle_shuffle, |ui, state| {
@@ -633,6 +656,64 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
         ui.set_status("".into());
         refresh(&ui, &mut a);
     });
+    bind!(on_play_library_collection, |ui, state, kind, key| {
+        let tracks = {
+            let a = state.borrow();
+            if kind == "playlist" {
+                let by_key = playlist_track_lookup(&a);
+                let Some(playlist) = a
+                    .store
+                    .playlists
+                    .iter()
+                    .find(|p| p.id == key.as_str())
+                else {
+                    return;
+                };
+                playlist
+                    .tracks
+                    .iter()
+                    .filter_map(|tk| {
+                        by_key
+                            .get(tk)
+                            .and_then(|idx| a.store.tracks.get(*idx).cloned())
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                let source = if a.library_view.filter == LibraryFilter::Excluded {
+                    a.store.excluded_library_tracks()
+                } else {
+                    a.library.clone()
+                };
+                let mut local_paths = a.local_paths.clone();
+                local_paths.extend(a.store.downloads.values().map(|path| normalize_path(path)));
+                let Some(collection) = a
+                    .library_view
+                    .collections(&a.store, &source, |track| {
+                        is_downloaded_in(&a, &local_paths, &track.path)
+                    })
+                    .into_iter()
+                    .find(|collection| {
+                        collection.kind == kind.as_str() && collection.key == key.as_str()
+                    })
+                else {
+                    return;
+                };
+                collection.tracks
+            }
+        };
+        if tracks.is_empty() {
+            return;
+        }
+        let first = {
+            let mut a = state.borrow_mut();
+            a.queue.shuffle = a.store.settings.shuffle;
+            a.queue.repeat = a.store.settings.repeat.clone();
+            a.queue.select(tracks, 0)
+        };
+        if let Some(track) = first {
+            start(state, &ui, track);
+        }
+    });
     bind!(on_library_collection_action, |ui, state, action| {
         let mut a = state.borrow_mut();
         if a.visible.is_empty() {
@@ -644,7 +725,7 @@ pub(super) fn bind_library(w: &MainWindow, a: &Shared) {
             refresh(&ui, &mut a);
             ui.set_status("Добірку додано до черги".into());
         } else {
-            if action == "shuffle" {
+            if action == "shuffle" || action == "shuffle-visible" {
                 tracks = shuffle_tracks(tracks);
             }
             a.queue.shuffle = a.store.settings.shuffle;

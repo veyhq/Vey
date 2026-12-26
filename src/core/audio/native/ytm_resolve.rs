@@ -570,13 +570,6 @@ pub(super) async fn youtube_auth(client: &reqwest::Client) -> YtApiAuth {
     youtube_auth_fresh(client).await
 }
 
-/// Drop the cached homepage context (next resolve re-scrapes it).
-pub(super) fn invalidate_youtube_auth() {
-    if let Ok(mut guard) = YT_AUTH.lock() {
-        *guard = None;
-    }
-}
-
 /// Re-scrape the homepage context and replace the cached auth.
 pub(super) async fn youtube_auth_fresh(client: &reqwest::Client) -> YtApiAuth {
     let (visitor, api_key) = fetch_homepage_context(client).await;

@@ -4,22 +4,6 @@ pub(super) fn scan(a: &Shared, w: &MainWindow) {
     if a.scanning {
         return;
     }
-    #[cfg(target_os = "android")]
-    match crate::android::ensure_audio_permission() {
-        Ok(true) => {
-            a.permission_wait_started = None;
-            crate::android::finish_permission_request();
-        }
-        Ok(false) => {
-            a.permission_wait_started.get_or_insert_with(Instant::now);
-            w.set_status("Дозвольте доступ до музики й аудіо. Якщо доступ вимкнено — увімкніть його в налаштуваннях Android і повторіть сканування.".into());
-            return;
-        }
-        Err(error) => {
-            w.set_status(error.into());
-            return;
-        }
-    }
     let sources: Vec<core::LibrarySource> = a
         .store
         .sources
@@ -46,7 +30,6 @@ pub(super) fn scan(a: &Shared, w: &MainWindow) {
             (source.id.clone(), label)
         })
         .collect();
-    #[cfg(not(target_os = "android"))]
     source_labels.insert("system-music".into(), "Музична папка".into());
     a.scan_generation = a.scan_generation.wrapping_add(1);
     let generation = a.scan_generation;
@@ -58,16 +41,7 @@ pub(super) fn scan(a: &Shared, w: &MainWindow) {
     let cancellation = Arc::new(std::sync::atomic::AtomicBool::new(false));
     a.scan_cancel = Some(cancellation.clone());
     a.rt.spawn_blocking(move || {
-        #[cfg(not(target_os = "android"))]
         let result = core::scan_library_cancellable(sources, cancellation.clone());
-        #[cfg(target_os = "android")]
-        let result = match core::scan_android_library_cancellable(sources, cancellation.clone()) {
-            Ok(result) => result,
-            Err(error) => {
-                let _ = tx.send(Event::ScanFailed(generation, error));
-                return;
-            }
-        };
         let status = result
             .source_statuses
             .iter()

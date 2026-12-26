@@ -12,32 +12,6 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen::prelude::wasm_bindgen(module = "/web/account.js")]
-extern "C" {
-    #[wasm_bindgen::prelude::wasm_bindgen(js_name=accountRequest)]
-    fn browser_request(url: &str, method: &str, token: &str, body: &str) -> js_sys::Promise;
-    #[wasm_bindgen::prelude::wasm_bindgen(js_name=accountBinaryRequest)]
-    fn browser_binary_request(
-        url: &str,
-        method: &str,
-        token: &str,
-        content_type: &str,
-        bytes: &js_sys::Uint8Array,
-    ) -> js_sys::Promise;
-    #[wasm_bindgen::prelude::wasm_bindgen(js_name=accountAvatarRequest)]
-    fn browser_avatar_request(url: &str, token: &str) -> js_sys::Promise;
-    #[wasm_bindgen::prelude::wasm_bindgen(js_name=pickAccountAvatar)]
-    fn browser_pick_avatar() -> js_sys::Promise;
-    #[wasm_bindgen::prelude::wasm_bindgen(js_name=uploadAccountFile)]
-    fn browser_upload(api: &str, token: &str, path: &str) -> js_sys::Promise;
-    #[wasm_bindgen::prelude::wasm_bindgen(js_name=downloadAccountFile)]
-    fn browser_download(api: &str, token: &str, id: &str) -> js_sys::Promise;
-    #[wasm_bindgen::prelude::wasm_bindgen(js_name=cancelAccountUpload)]
-    fn browser_cancel();
-    #[wasm_bindgen::prelude::wasm_bindgen(js_name=openAccountLogin)]
-    fn browser_open_login(url: &str);
-}
 #[path = "account/catalog_sync.rs"]
 mod catalog_sync;
 #[path = "account/controller.rs"]
@@ -61,3 +35,89 @@ use http::*;
 pub(crate) use http::{recommendation_catalog_base, snapshot};
 #[allow(unused_imports)]
 use transfers::*;
+
+/// Read-only snapshot of the saved Vey account session for sibling modules
+/// that only need the identity/API authorization (e.g. YouTube Music
+/// connection and catalog home fetch).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SavedAccountSession {
+    pub api: String,
+    pub token: String,
+    pub id: String,
+    pub email: String,
+    pub name: String,
+}
+
+impl SavedAccountSession {
+    pub(crate) fn owner(&self) -> String {
+        let id = self.id.trim();
+        if !id.is_empty() {
+            return id.to_string();
+        }
+        let email = self.email.trim();
+        if !email.is_empty() {
+            return email.to_string();
+        }
+        "vey-account".to_string()
+    }
+
+    pub(crate) fn label(&self) -> String {
+        let name = self.name.trim();
+        if !name.is_empty() {
+            return name.to_string();
+        }
+        let email = self.email.trim();
+        if !email.is_empty() {
+            return email.to_string();
+        }
+        self.owner()
+    }
+}
+
+pub(crate) fn saved_account_session() -> Option<SavedAccountSession> {
+    let session = load_session();
+    if session.token.trim().is_empty() || session.expires_at < crate::services::now_ms() {
+        return None;
+    }
+    Some(SavedAccountSession {
+        api: if session.api.trim().is_empty() {
+            "https://vey.superstilist.workers.dev".to_string()
+        } else {
+            session.api.trim().trim_end_matches('/').to_string()
+        },
+        token: session.token,
+        id: session.id,
+        email: session.email,
+        name: session.name,
+    })
+}
+
+/// Fetch the Vey catalog home feed from the Worker player API. Used by the
+/// native discovery controller when a connected account is active.
+pub(crate) async fn fetch_catalog_home(base_url: &str, token: &str) -> Result<Value, String> {
+    let base = base_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err("Не вказано адресу API Vey".into());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut request = client.get(format!("{base}/api/home"));
+    if !token.trim().is_empty() {
+        request = request.bearer_auth(token.trim());
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|e| format!("Помилка мережі: {}", e.without_url()))?;
+    if !response.status().is_success() {
+        return Err(format!("Сервер повернув {}", response.status()));
+    }
+    let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+    if bytes.len() > 2 * 1024 * 1024 {
+        return Err("Відповідь каталогу завелика".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "Некоректна відповідь каталогу".into())
+}

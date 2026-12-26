@@ -107,7 +107,7 @@ impl NativeTheme {
             wave_duration: a.wave_duration,
         }
     }
-    /// Apply the same supported theme behavior on desktop and WASM.
+    /// Apply the supported theme behavior to the desktop window.
     pub fn apply(&self, w: &crate::MainWindow, reduced: bool, passive: bool) {
         w.set_lyric_active(slint::Color::from_argb_encoded(self.active));
         w.set_lyric_inactive(slint::Color::from_argb_encoded(self.inactive));
@@ -265,6 +265,7 @@ fn apply_sun_app(w: &crate::MainWindow, app: &crate::theme_engine::SunApp) {
         };
     }
     paint!(app.bg.as_deref(), get_neutral_0, set_neutral_0);
+    paint!(app.bg.as_deref(), get_neutral_50, set_neutral_50);
     paint!(app.surface.as_deref(), get_neutral_100, set_neutral_100);
     paint!(
         app.surface_elevated.as_deref(),
@@ -277,12 +278,24 @@ fn apply_sun_app(w: &crate::MainWindow, app: &crate::theme_engine::SunApp) {
         set_neutral_200
     );
     paint!(
+        app.surface_overlay.as_deref(),
+        get_neutral_300,
+        set_neutral_300
+    );
+    paint!(
         app.primary_container.as_deref(),
         get_primary_container,
         set_primary_container
     );
+    paint!(
+        app.primary_container.as_deref(),
+        get_secondary_container,
+        set_secondary_container
+    );
     paint!(app.text.as_deref(), get_ink_100, set_ink_100);
+    paint!(app.text.as_deref(), get_ink_150, set_ink_150);
     paint!(app.muted.as_deref(), get_ink_200, set_ink_200);
+    paint!(app.muted.as_deref(), get_ink_300, set_ink_300);
     paint!(app.accent.as_deref(), get_brand_500, set_brand_500);
     paint!(app.accent.as_deref(), get_brand_600, set_brand_600);
     paint!(app.accent_hover.as_deref(), get_brand_300, set_brand_300);
@@ -294,6 +307,7 @@ fn apply_sun_app(w: &crate::MainWindow, app: &crate::theme_engine::SunApp) {
     if app.surface_overlay.is_none() {
         if let Some(raw) = &app.surface_elevated {
             paint!(Some(raw.as_str()), get_neutral_200, set_neutral_200);
+            paint!(Some(raw.as_str()), get_neutral_300, set_neutral_300);
         }
     }
     if app.accent_hover.is_none() {
@@ -301,6 +315,38 @@ fn apply_sun_app(w: &crate::MainWindow, app: &crate::theme_engine::SunApp) {
             paint!(Some(raw.as_str()), get_brand_300, set_brand_300);
             paint!(Some(raw.as_str()), get_focus_ring, set_focus_ring);
         }
+    }
+    let lum = |c: slint::Color| -> f32 {
+        let ch = |v: u8| {
+            let s = v as f32 / 255.0;
+            if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * ch(c.red()) + 0.7152 * ch(c.green()) + 0.0722 * ch(c.blue())
+    };
+    let is_light = lum(tokens.get_neutral_0()) > 0.5;
+    if is_light {
+        tokens.set_outline_subtle(slint::Color::from_argb_u8(0x1f, 0x0e, 0x13, 0x1d));
+        tokens.set_outline_variant(slint::Color::from_argb_u8(0x45, 0x0e, 0x13, 0x1d));
+        tokens.set_state_hover(slint::Color::from_argb_u8(0x10, 0x0e, 0x13, 0x1d));
+        tokens.set_state_focus(slint::Color::from_argb_u8(0x14, 0x0e, 0x13, 0x1d));
+        tokens.set_state_press(slint::Color::from_argb_u8(0x18, 0x0e, 0x13, 0x1d));
+        tokens.set_state_dragged(slint::Color::from_argb_u8(0x24, 0x0e, 0x13, 0x1d));
+        tokens.set_surface_hover(slint::Color::from_argb_u8(0x10, 0x0e, 0x13, 0x1d));
+        tokens.set_surface_press(slint::Color::from_argb_u8(0x18, 0x0e, 0x13, 0x1d));
+        tokens.set_surface_selected(slint::Color::from_argb_u8(0x24, 0x0e, 0x13, 0x1d));
+        let ink = tokens.get_ink_100();
+        tokens.set_on_primary_container(ink);
+        tokens.set_on_secondary_container(ink);
+    } else {
+        tokens.set_outline_subtle(slint::Color::from_argb_u8(0x14, 0xff, 0xff, 0xff));
+        tokens.set_outline_variant(slint::Color::from_rgb_u8(0x3b, 0x41, 0x52));
+        tokens.set_state_hover(slint::Color::from_argb_u8(0x14, 0xf2, 0xf4, 0xfb));
+        tokens.set_state_focus(slint::Color::from_argb_u8(0x1a, 0xf2, 0xf4, 0xfb));
+        tokens.set_state_press(slint::Color::from_argb_u8(0x1a, 0xf2, 0xf4, 0xfb));
+        tokens.set_state_dragged(slint::Color::from_argb_u8(0x29, 0xf2, 0xf4, 0xfb));
+        tokens.set_surface_hover(slint::Color::from_argb_u8(0x14, 0xf2, 0xf4, 0xfb));
+        tokens.set_surface_press(slint::Color::from_argb_u8(0x1a, 0xf2, 0xf4, 0xfb));
+        tokens.set_surface_selected(slint::Color::from_argb_u8(0x29, 0xf2, 0xf4, 0xfb));
     }
     if let Some(width) = app.sidebar_width {
         w.set_theme_sidebar_width(width.clamp(200., 360.));

@@ -1,11 +1,11 @@
 //! Checks that the three copies of the design tokens stay in sync.
 //!
-//! `assets/design-tokens.json` is the source of truth, `ui/shared/tokens.slint` is the
-//! native runtime copy and `assets/design-tokens.css` is the web mirror. The
-//! three used to drift (`fontSize.lg` was 28 px in the JSON and 16 px in the
-//! UI, `radius.md` was 20 px in the JSON and 12 px in the CSS). These tests
-//! parse all three and compare the scales, and they also enforce the contrast
-//! floor the rework spec sets for the dark theme.
+//! `assets/design-tokens.json` is the source of truth, `ui/shared/tokens.slint`
+//! is the native runtime copy and `assets/design-tokens.css` is the CSS mirror
+//! checked alongside it. The three used to drift (`fontSize.lg` was 28 px in
+//! the JSON and 16 px in the UI, `radius.md` was 20 px in the JSON and 12 px in
+//! the CSS). These tests parse all three and compare the scales, and they also
+//! enforce the contrast floor the rework spec sets for the dark theme.
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -47,7 +47,7 @@ fn json_scale(scale: &str, keys: &[&str]) -> HashMap<String, f64> {
 
 /// `key -> px` for a scale in `ui/shared/tokens.slint`.
 fn slint_scale(prefix: &str, keys: &[&str]) -> HashMap<String, f64> {
-    let source = include_str!("../../../ui/shared/tokens.slint");
+    let source = include_str!("../../../desktop/ui/shared/tokens.slint");
     keys.iter()
         .map(|key| {
             let needle = format!("{prefix}-{key}: ");
@@ -173,7 +173,7 @@ mod tests {
 
     const FONT_KEYS: &[&str] = &["micro", "xs", "sm", "md", "card", "lg", "xl", "2xl", "3xl"];
     const SPACE_KEYS: &[&str] = &["1", "2", "3", "4", "5", "6", "8", "10"];
-    const RADIUS_KEYS: &[&str] = &["xs", "sm", "md", "lg"];
+    const RADIUS_KEYS: &[&str] = &["xs", "sm", "md", "lg", "xl", "2xl", "3xl"];
     const METRIC_KEYS: &[&str] = &[
         "sidebar-width",
         "sidebar-rail",
@@ -219,7 +219,7 @@ mod tests {
             json()["semantic"]["color"]["focus-ring"]["$value"].as_str(),
             Some("{primitive.color.brand.300}")
         );
-        assert!(include_str!("../../../ui/shared/tokens.slint").contains("focus-ring:"));
+        assert!(include_str!("../../../desktop/ui/shared/tokens.slint").contains("focus-ring:"));
         assert!(include_str!("../../../assets/design-tokens.css").contains("--focus-ring:"));
     }
 

@@ -1,48 +1,66 @@
 /* Vey design tokens — generated mirror of assets/design-tokens.json.
-   Source of truth is the JSON; ui/tokens.slint is the native runtime copy.
-   Keep all three in sync. Dark-only (color-scheme: dark). */
+   Source of truth is the JSON; desktop/ui/shared/tokens.slint is the native Slint copy.
+   Keep all three in sync. Dark-only (color-scheme: dark), Material Design 3 Expressive. */
 :root {
   color-scheme: dark;
 
-  /* Neutral ramp */
+  /* Neutral tonal ramp */
   --n-0: #000000;
-  --n-50: #050505;
-  --n-100: #0a0a0a;
-  --n-150: #111111;
-  --n-200: #1b1b1b;
-  --n-300: #2a2a2a;
+  --n-50: #0c0d12;
+  --n-100: #11131a;
+  --n-150: #171a23;
+  --n-200: #1f2330;
+  --n-300: #2b3040;
 
   /* Ink ramp */
-  --i-100: #f5f5f5;
-  --i-150: #dddddd;
-  --i-200: #bdbdbd;
-  --i-300: #ababab;
+  --i-100: #f2f4fb;
+  --i-150: #dfe3ef;
+  --i-200: #c4c9d8;
+  --i-300: #b2b8ca;
 
-  /* Brand + status */
-  --brand-300: #75b4ff;
-  --brand: #3b82f6;
-  --brand-600: #2563eb;
-  --brand-ink: #000000;
-  --ok: #34d399;
-  --warn: #fbbf24;
-  --danger: #f87171;
+  /* Brand + containers + status */
+  --brand-300: #a8c7fa;
+  --brand: #7baeff;
+  --brand-600: #4c8df6;
+  --brand-ink: #051d42;
+  --primary-container: #152c52;
+  --secondary-container: #1e2436;
+  --tertiary-container: #262038;
 
-  /* Alpha ladder */
-  --a-04: rgba(255, 255, 255, 0.04);
-  --a-06: rgba(255, 255, 255, 0.06);
-  --a-08: rgba(255, 255, 255, 0.08);
-  --a-10: rgba(255, 255, 255, 0.10);
-  --a-12: rgba(255, 255, 255, 0.12);
-  --a-16: rgba(255, 255, 255, 0.16);
-  --a-24: rgba(255, 255, 255, 0.24);
-  --a-40: rgba(255, 255, 255, 0.4);
-  --a-60: rgba(255, 255, 255, 0.6);
-  --brand-a08: rgba(59, 130, 246, 0.08);
-  --brand-a16: rgba(59, 130, 246, 0.16);
-  --brand-a32: rgba(59, 130, 246, 0.32);
-  --brand-a48: rgba(59, 130, 246, 0.48);
-  --danger-a40: rgba(248, 113, 113, 0.4);
-  --scrim: rgba(0, 0, 0, 0.9);
+  /* M3 Expressive surface container roles */
+  --surface-container-lowest: #0c0d12;
+  --surface-container-low: #11131a;
+  --surface-container: #171a23;
+  --surface-container-high: #1f2330;
+  --surface-container-highest: #2b3040;
+  --on-primary-container: #d6e3ff;
+  --on-secondary-container: #dfe3ef;
+  --outline: #8b91a4;
+  --scrim-32: rgba(0, 0, 0, 0.32);
+  --ok: #6dd58c;
+  --warn: #f6c95b;
+  --danger: #f28b82;
+
+  /* Alpha ladder & M3 state layers */
+  --a-04: rgba(242, 244, 251, 0.04);
+  --a-06: rgba(242, 244, 251, 0.06);
+  --a-08: rgba(242, 244, 251, 0.08);
+  --a-10: rgba(242, 244, 251, 0.10);
+  --a-12: rgba(242, 244, 251, 0.12);
+  --a-16: rgba(242, 244, 251, 0.16);
+  --a-24: rgba(242, 244, 251, 0.24);
+  --a-40: rgba(242, 244, 251, 0.40);
+  --a-60: rgba(242, 244, 251, 0.60);
+  --state-hover: #f2f4fb14;
+  --state-focus: #f2f4fb1a;
+  --state-press: #f2f4fb1a;
+  --state-dragged: #f2f4fb29;
+  --brand-a08: rgba(123, 174, 255, 0.08);
+  --brand-a16: rgba(123, 174, 255, 0.16);
+  --brand-a32: rgba(123, 174, 255, 0.32);
+  --brand-a48: rgba(123, 174, 255, 0.48);
+  --danger-a40: rgba(242, 139, 130, 0.40);
+  --scrim: rgba(0, 0, 0, 0.65);
 
   /* Surfaces */
   --canvas: var(--n-0);
@@ -50,13 +68,15 @@
   --surface-raised: var(--n-150);
   --surface-overlay: var(--n-200);
   --surface-sunken: var(--n-50);
-  --surface-hover: var(--a-06);
-  --surface-press: var(--a-12);
+  --surface-hover: var(--a-08);
+  --surface-press: var(--a-10);
   --surface-selected: var(--a-16);
 
-  /* Lines */
+  /* Lines & outlines */
   --line: var(--a-08);
-  --line-strong: var(--a-24);
+  --line-strong: #3b4152;
+  --outline-subtle: #ffffff14;
+  --outline-variant: #3b4152;
 
   /* Ink */
   --text: var(--i-100);
@@ -64,6 +84,7 @@
   --text-soft: var(--i-150);
   --text-faint: var(--i-300);
   --focus-ring: var(--brand-300);
+  --focus-ring-width: 3px;
 
   /* Type scale */
   --fs-micro: 11px;
@@ -86,18 +107,23 @@
   --sp-8: 32px;
   --sp-10: 48px;
 
-  /* Radii */
+  /* Radii (M3 Expressive ramp) */
   --r-xs: 4px;
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
+  --r-xl: 20px;
+  --r-2xl: 28px;
+  --r-3xl: 32px;
+  --r-xxl: 48px;
   --r-pill: 999px;
 
-  /* Motion — one easing family */
-  --dur-fast: 120ms;
-  --dur-base: 180ms;
-  --dur-slow: 280ms;
-  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Motion — M3 Expressive spatial + effects */
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-spatial: cubic-bezier(0.38, 1.21, 0.22, 1);
   --ease: var(--dur-base) var(--ease-standard);
   --ease-out: var(--dur-slow) var(--ease-standard);
 
@@ -108,8 +134,8 @@
   /* Metrics */
   --font-ui: "Roboto", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "DM Mono", ui-monospace, monospace;
-  --sidebar-width: 240px;
-  --sidebar-rail: 72px;
+  --sidebar-width: 280px;
+  --sidebar-rail: 96px;
   --topbar-height: 64px;
   --player-height: 80px;
   --control-2xs: 24px;
@@ -118,5 +144,13 @@
   --control-md: 36px;
   --control-lg: 40px;
   --control-xl: 44px;
-  --focus-ring: var(--brand-300);
+  --fab: 56px;
+  --fab-medium: 80px;
+  --fab-large: 96px;
+  --menu-item: 44px;
+  --chip: 32px;
+  --search: 56px;
+  --dialog-min: 280px;
+  --dialog-max: 560px;
+  --sheet-max: 640px;
 }

@@ -1,0 +1,101 @@
+// Generated from assets/design-tokens.json (Material Design 3 Expressive).
+import { PlayerTheme } from "../theme/player-theme.slint";
+export global Tokens {
+    in-out property <color> neutral-0: #000000;
+    in-out property <color> neutral-50: #0c0d12;
+    in-out property <color> neutral-100: #11131a;
+    in-out property <color> neutral-150: #171a23;
+    in-out property <color> neutral-200: #1f2330;
+    in-out property <color> neutral-300: #2b3040;
+    in-out property <color> ink-100: #f2f4fb;
+    in-out property <color> ink-150: #dfe3ef;
+    in-out property <color> ink-200: #c4c9d8;
+    in-out property <color> ink-300: #b2b8ca;
+    in-out property <color> brand-300: #a8c7fa;
+    in-out property <color> brand-500: #7baeff;
+    in-out property <color> brand-600: #4c8df6;
+    in-out property <color> brand-ink: #051d42;
+    in-out property <color> primary-container: #152c52;
+    in-out property <color> secondary-container: #1e2436;
+    in-out property <color> tertiary-container: #262038;
+    // M3 Expressive surface container roles & on-container ink
+    out property <color> surface-container-lowest: #0c0d12;
+    out property <color> surface-container-low: #11131a;
+    out property <color> surface-container: #171a23;
+    out property <color> surface-container-high: #1f2330;
+    out property <color> surface-container-highest: #2b3040;
+    in-out property <color> on-primary-container: #d6e3ff;
+    in-out property <color> on-secondary-container: #dfe3ef;
+    in-out property <color> outline: #8b91a4;
+    in-out property <color> scrim: #00000052;
+    in-out property <color> status-ok: #6dd58c;
+    out property <color> status-warn: #f6c95b;
+    in-out property <color> status-danger: #f28b82;
+    // Keyboard focus indicator. Kept in the brand ramp so it reads on every
+    // surface in the dark theme.
+    in-out property <color> focus-ring: #a8c7fa;
+    out property <length> focus-ring-width: 3px;
+    // M3 Expressive tonal state layers & outlines
+    in-out property <color> state-hover: #f2f4fb14;
+    in-out property <color> state-focus: #f2f4fb1a;
+    in-out property <color> state-press: #f2f4fb1a;
+    in-out property <color> state-dragged: #f2f4fb29;
+    in-out property <color> outline-subtle: #ffffff14;
+    in-out property <color> outline-variant: #3b4152;
+    // Semantic surface state colors (alpha tokens from ink-100)
+    in-out property <color> surface-hover: #f2f4fb14;
+    in-out property <color> surface-press: #f2f4fb1a;
+    in-out property <color> surface-selected: #f2f4fb29;
+    out property <color> alpha-06: #f2f4fb0f;
+    out property <color> alpha-10: #f2f4fb1a;
+    out property <color> alpha-12: #f2f4fb1f;
+    out property <color> alpha-16: #f2f4fb29;
+    // Type scale in px. Kept as a plain scale because rem is not allowed in a
+    // global; the UI uses rem values derived from the 14px baseline instead.
+    out property <length> font-micro: 11px;
+    out property <length> font-xs: 12px;
+    out property <length> font-sm: 13px;
+    out property <length> font-md: 14px;
+    out property <length> font-card: 15px;
+    out property <length> font-lg: 16px;
+    out property <length> font-xl: 20px;
+    out property <length> font-2xl: 24px;
+    out property <length> font-3xl: 28px;
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-5: 20px;
+    out property <length> space-6: 24px;
+    out property <length> space-8: 32px;
+    out property <length> space-10: 48px;
+    out property <length> radius-xs: 4px;
+    out property <length> radius-sm: 8px;
+    out property <length> radius-md: 12px;
+    out property <length> radius-lg: 16px;
+    out property <length> radius-xl: 20px;
+    out property <length> radius-2xl: 28px;
+    out property <length> radius-3xl: 32px;
+    out property <length> radius-xxl: 48px;
+    out property <length> radius-pill: PlayerTheme.control-corner * 1px;
+    in-out property <length> metric-sidebar-width: 280px;
+    out property <length> metric-sidebar-rail: 96px;
+    out property <length> metric-topbar-height: 64px;
+    out property <length> metric-player-height: 80px;
+    out property <length> metric-control-2xs: 24px;
+    out property <length> metric-control-xs: 28px;
+    out property <length> metric-control-sm: 32px;
+    out property <length> metric-control-md: 36px;
+    out property <length> metric-control-lg: 40px;
+    out property <length> metric-control-xl: 44px;
+    // M3 Expressive component metrics (md3.io)
+    out property <length> metric-fab: 56px;
+    out property <length> metric-fab-medium: 80px;
+    out property <length> metric-fab-large: 96px;
+    out property <length> metric-menu-item: 44px;
+    out property <length> metric-chip: 32px;
+    out property <length> metric-search: 56px;
+    out property <length> metric-dialog-min: 280px;
+    out property <length> metric-dialog-max: 560px;
+    out property <length> metric-sheet-max: 640px;
+}

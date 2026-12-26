@@ -21,6 +21,16 @@ pub(crate) fn recommendation_catalog_base() -> Option<String> {
     };
     base(api).ok()
 }
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(error) = source {
+        text.push_str(": ");
+        text.push_str(&error.to_string());
+        source = error.source();
+    }
+    text
+}
 pub(super) async fn request(
     s: &Session,
     path: &str,
@@ -28,7 +38,6 @@ pub(super) async fn request(
     body: Option<Value>,
 ) -> Result<Value, String> {
     let url = format!("{}/vey/{}", base(&s.api)?, path);
-    #[cfg(not(target_arch = "wasm32"))]
     {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(45))
@@ -45,10 +54,11 @@ pub(super) async fn request(
         if let Some(data) = body {
             req = req.json(&data);
         }
-        let mut response = req
-            .send()
-            .await
-            .map_err(|e| format!("Помилка мережі: {}", e.without_url()))?;
+        let mut response = req.send().await.map_err(|e| {
+            let error = error_chain(&e.without_url());
+            eprintln!("[account] request failed: {error}");
+            format!("Помилка мережі: {error}")
+        })?;
         let status = response.status().as_u16();
         let mut bytes = Vec::new();
         while let Some(chunk) = response
@@ -86,19 +96,6 @@ pub(super) async fn request(
         }
         Ok(data)
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let data = wasm_bindgen_futures::JsFuture::from(browser_request(
-            &url,
-            method,
-            &s.token,
-            &body.map(|b| b.to_string()).unwrap_or_default(),
-        ))
-        .await
-        .map_err(|e| e.as_string().unwrap_or_else(|| "Помилка мережі".into()))?;
-        serde_json::from_str(&data.as_string().unwrap_or_default())
-            .map_err(|_| "Некоректна відповідь API".into())
-    }
 }
 pub(super) async fn request_binary_json(
     s: &Session,
@@ -110,7 +107,6 @@ pub(super) async fn request_binary_json(
         return Err("Аватар має бути розміром до 2 MiB".into());
     }
     let url = format!("{}/vey/{}", base(&s.api)?, path);
-    #[cfg(not(target_arch = "wasm32"))]
     {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(45))
@@ -123,11 +119,11 @@ pub(super) async fn request_binary_json(
         if !s.token.is_empty() {
             req = req.bearer_auth(&s.token);
         }
-        let mut response = req
-            .body(bytes.to_vec())
-            .send()
-            .await
-            .map_err(|e| format!("Помилка мережі: {}", e.without_url()))?;
+        let mut response = req.body(bytes.to_vec()).send().await.map_err(|e| {
+            let error = error_chain(&e.without_url());
+            eprintln!("[account] request failed: {error}");
+            format!("Помилка мережі: {error}")
+        })?;
         let status = response.status().as_u16();
         if response
             .content_length()
@@ -159,26 +155,9 @@ pub(super) async fn request_binary_json(
         }
         Ok(data)
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let payload = js_sys::Uint8Array::new_with_length(bytes.len() as u32);
-        payload.copy_from(bytes);
-        let data = wasm_bindgen_futures::JsFuture::from(browser_binary_request(
-            &url,
-            "PUT",
-            &s.token,
-            content_type,
-            &payload,
-        ))
-        .await
-        .map_err(|e| e.as_string().unwrap_or_else(|| "Помилка мережі".into()))?;
-        serde_json::from_str(&data.as_string().unwrap_or_default())
-            .map_err(|_| "Некоректна відповідь API".into())
-    }
 }
 pub(super) async fn request_avatar(s: &Session) -> Result<Vec<u8>, String> {
     let url = format!("{}/vey/account/avatar", base(&s.api)?);
-    #[cfg(not(target_arch = "wasm32"))]
     {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(45))
@@ -189,10 +168,11 @@ pub(super) async fn request_avatar(s: &Session) -> Result<Vec<u8>, String> {
         if !s.token.is_empty() {
             req = req.bearer_auth(&s.token);
         }
-        let mut response = req
-            .send()
-            .await
-            .map_err(|e| format!("Помилка мережі: {}", e.without_url()))?;
+        let mut response = req.send().await.map_err(|e| {
+            let error = error_chain(&e.without_url());
+            eprintln!("[account] request failed: {error}");
+            format!("Помилка мережі: {error}")
+        })?;
         let status = response.status().as_u16();
         if status == 404 {
             return Ok(Vec::new());
@@ -215,17 +195,6 @@ pub(super) async fn request_avatar(s: &Session) -> Result<Vec<u8>, String> {
             bytes.extend_from_slice(&chunk);
         }
         Ok(bytes)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let data = wasm_bindgen_futures::JsFuture::from(browser_avatar_request(&url, &s.token))
-            .await
-            .map_err(|e| e.as_string().unwrap_or_else(|| "Помилка мережі".into()))?;
-        let bytes = js_sys::Uint8Array::new(&data);
-        if bytes.length() > 2 * 1024 * 1024 {
-            return Err("Аватар завеликий".into());
-        }
-        Ok(bytes.to_vec())
     }
 }
 /// Pragmatic projection equality between a remote library document and the
@@ -340,7 +309,6 @@ pub(super) fn login_result(mut s: Session, value: Value) -> Result<Session, Stri
     s.uploaded.clear();
     Ok(s)
 }
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn select_local_youtube_match(local: &Track, candidates: Vec<Track>) -> Option<Track> {
     if recording_type(&local.title) != "unknown" || crate::services::track_video_id(local).is_some()
     {
@@ -361,6 +329,147 @@ pub(super) fn select_local_youtube_match(local: &Track, candidates: Vec<Track>) 
         .then(|| matches.into_values().next())
         .flatten()
 }
+/// OAuth authorization-code + PKCE through the system browser. Binds a
+/// loopback listener first, opens the Vey site in the user's default browser,
+/// waits for the redirect, then exchanges the one-time code for a session.
+pub(super) async fn browser_login(s: &Session) -> Result<Value, String> {
+    use base64::Engine as _;
+    use rand::RngCore as _;
+    use sha2::{Digest as _, Sha256};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+    let api = base(&s.api)?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|e| format!("Не вдалося відкрити локальний порт входу: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let redirect = format!("http://127.0.0.1:{port}/callback");
+    let engine = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let mut verifier_bytes = [0u8; 32];
+    rand::rng().fill_bytes(&mut verifier_bytes);
+    let verifier = engine.encode(verifier_bytes);
+    let challenge = engine.encode(Sha256::digest(verifier.as_bytes()));
+    let mut state_bytes = [0u8; 16];
+    rand::rng().fill_bytes(&mut state_bytes);
+    let state: String = state_bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mut url = reqwest::Url::parse(&format!("{api}/connect")).map_err(|e| e.to_string())?;
+    url.query_pairs_mut()
+        .append_pair("vey_oauth", "1")
+        .append_pair("client_id", "vey")
+        .append_pair("redirect_uri", &redirect)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", &state);
+    crate::native::open_url(url.as_str())?;
+    eprintln!("[oauth] opened the Vey authorization page; waiting on 127.0.0.1:{port}");
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("Час входу минув. Спробуйте ще раз.".into());
+        }
+        let (mut stream, _) = tokio::time::timeout(remaining, listener.accept())
+            .await
+            .map_err(|_| "Час входу минув. Спробуйте ще раз.".to_string())?
+            .map_err(|e| e.to_string())?;
+        let mut buffer = vec![0u8; 16 * 1024];
+        let read =
+            tokio::time::timeout(std::time::Duration::from_secs(10), stream.read(&mut buffer))
+                .await;
+        let count = match read {
+            Ok(Ok(count)) if count > 0 => count,
+            Ok(Ok(_)) => continue,
+            Ok(Err(error)) => {
+                eprintln!("[oauth] callback read failed: {error}");
+                continue;
+            }
+            Err(_) => continue,
+        };
+        let request_text = String::from_utf8_lossy(&buffer[..count]);
+        let target = request_text
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .unwrap_or_default();
+        let Ok(callback) = reqwest::Url::parse(&format!("http://127.0.0.1:{port}{target}")) else {
+            continue;
+        };
+        if callback.path() != "/callback" {
+            continue;
+        }
+        let params: std::collections::HashMap<String, String> =
+            callback.query_pairs().into_owned().collect();
+        let matched = params.get("state").map(String::as_str) == Some(state.as_str());
+        eprintln!("[oauth] browser callback received (state match: {matched})");
+        let early = if !matched {
+            Some("Стан входу не збігається. Поверніться до Vey і спробуйте ще раз.")
+        } else if params.contains_key("error") {
+            Some("Вхід скасовано. Поверніться до Vey.")
+        } else if !params.contains_key("code") {
+            Some("Браузер не повернув код входу.")
+        } else {
+            None
+        };
+        let detail = early.unwrap_or("Вхід підтверджено. Поверніться до Vey, щоб завершити вхід.");
+        let body = format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Vey</title></head><body style=\"font-family:sans-serif;padding:2rem\"><h1>Vey</h1><p>{detail}</p></body></html>"
+        );
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let _ = stream.write_all(response.as_bytes()).await;
+        let _ = stream.flush().await;
+        if let Some(detail) = early {
+            return Err(detail.into());
+        }
+        let code = params.get("code").expect("code checked above");
+        // The app may be in the background while the browser is on top, and
+        // some systems pause network for background apps. Retry until the user
+        // returns to Vey: the request then succeeds, and the one-time code
+        // stays valid for five minutes. Transport errors are retried; a server
+        // rejection is final.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
+        let last = loop {
+            let attempt = request(
+                &Session {
+                    token: String::new(),
+                    ..s.clone()
+                },
+                "oauth/token",
+                "POST",
+                Some(json!({
+                    "client_id": "vey",
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "code_verifier": &verifier,
+                    "redirect_uri": &redirect,
+                })),
+            )
+            .await;
+            match attempt {
+                Ok(value) => return Ok(value),
+                Err(error) => {
+                    let retry =
+                        error.starts_with("Помилка мережі") && std::time::Instant::now() < deadline;
+                    eprintln!("[oauth] token exchange failed (retry: {retry}): {error}");
+                    if !retry {
+                        break error;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+            }
+        };
+        eprintln!("[oauth] browser login failed: {last}");
+        return Err(last);
+    }
+}
+
 pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
     match action {
         Action::PreparePush(store, auto_upload) => Ok(Output::PreparedPush(CloudLibrary::capture(
@@ -371,7 +480,6 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
             serde_json::to_string(&CloudLibrary::capture(&store, auto_upload)).unwrap_or_default(),
             auto_upload,
         )),
-        #[cfg(not(target_arch = "wasm32"))]
         Action::PrepareRestore {
             mut store,
             cloud,
@@ -413,9 +521,7 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
             last_snapshot,
             verified,
             check_due,
-            #[cfg(not(target_arch = "wasm32"))]
             match_attempts,
-            #[cfg(not(target_arch = "wasm32"))]
             match_busy,
         } => {
             let action = if !verified {
@@ -477,7 +583,6 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
                                         None
                                     }
                                 };
-                                #[cfg(not(target_arch = "wasm32"))]
                                 {
                                     let identities = CloudIdentities::new(&store);
                                     let now = crate::services::now_ms();
@@ -509,10 +614,6 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
                                         .flatten();
                                     local.map(Action::MatchLocal).or_else(fallback)
                                 }
-                                #[cfg(target_arch = "wasm32")]
-                                {
-                                    fallback()
-                                }
                             }
                         }
                     }
@@ -527,7 +628,6 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
                 s.revision,
             ))
         }
-        #[cfg(not(target_arch = "wasm32"))]
         Action::MatchLocal(local) => {
             let query = format!("{} {}", local.artist, local.title);
             let results = tokio::time::timeout(
@@ -721,7 +821,6 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
             .await?;
             Ok(Output::Password)
         }
-        #[cfg(not(target_arch = "wasm32"))]
         Action::UploadAvatar(path) => {
             let bytes = tokio::task::spawn_blocking(move || {
                 let metadata = std::fs::metadata(&path)
@@ -735,8 +834,6 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
             .map_err(|e| e.to_string())??;
             upload_avatar(&s, bytes).await
         }
-        #[cfg(target_arch = "wasm32")]
-        Action::UploadAvatar(bytes) => upload_avatar(&s, bytes).await,
         Action::DeleteAvatar => {
             request(&s, "account/avatar", "DELETE", None).await?;
             load_account(&s).await
@@ -760,6 +857,10 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
             )
             .await?,
         )),
+        Action::BrowserLogin => {
+            let value = browser_login(&s).await?;
+            Ok(Output::Session(login_result(s, value)?))
+        }
         Action::Poll(code) => {
             let v = request(
                 &Session {
@@ -791,7 +892,6 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
         Action::Upload(path) => upload_file(&s, path).await,
         Action::Check => check_library(&s).await,
         Action::Auto(paths) => {
-            #[cfg(not(target_arch = "wasm32"))]
             let next = {
                 let uploaded = s.uploaded.clone();
                 tokio::task::spawn_blocking(move || {
@@ -806,11 +906,6 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
                 .await
                 .map_err(|e| e.to_string())?
             };
-            #[cfg(target_arch = "wasm32")]
-            let next = paths.into_iter().find(|path| {
-                let stamp = fingerprint(path);
-                !stamp.is_empty() && !s.uploaded.contains(&stamp)
-            });
             if let Some(path) = next {
                 return upload_file(&s, path).await;
             }
@@ -1057,16 +1152,11 @@ pub(super) async fn work(s: Session, action: Action) -> Result<Output, String> {
             Ok(Output::MiniModel(value))
         }
         Action::Download(file) => {
-            #[cfg(not(target_arch = "wasm32"))]
             {
                 tokio::select! {
                     result=download_file(&s,file)=>result,
                     _=async {while !CANCEL_UPLOAD.load(std::sync::atomic::Ordering::Relaxed){tokio::time::sleep(Duration::from_millis(100)).await;}}=>Err("Завантаження скасовано".into())
                 }
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                download_file(&s, file).await
             }
         }
     }
@@ -1136,7 +1226,6 @@ pub(super) async fn check_library(s: &Session) -> Result<Output, String> {
         .map_err(|_| "Непідтримувана бібліотека".to_string())?;
     Ok(Output::Pulled(revision, cloud, false))
 }
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn fingerprint(path: &str) -> String {
     use sha1::{Digest, Sha1};
     let Ok(meta) = std::fs::metadata(path) else {
@@ -1155,10 +1244,6 @@ pub(super) fn fingerprint(path: &str) -> String {
         "{:x}",
         Sha1::digest(format!("{path}:{}:{modified}", meta.len()).as_bytes())
     )
-}
-#[cfg(target_arch = "wasm32")]
-pub(super) fn fingerprint(path: &str) -> String {
-    path.to_string()
 }
 pub(super) static TRANSFER_DONE: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);

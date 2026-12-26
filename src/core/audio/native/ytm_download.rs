@@ -30,8 +30,8 @@ pub(super) async fn download_audio_bytes_with_progress(
     let res = client
         .get(url)
         .header("User-Agent", audio_user_agent(url))
-        .header("Origin", YT_ANDROID_ORIGIN)
-        .header("Referer", YT_ANDROID_REFERER)
+        .header("Origin", audio_origin(url))
+        .header("Referer", format!("{}/", audio_origin(url)))
         .header("Range", format!("bytes=0-{end0}"))
         .send()
         .await
@@ -139,8 +139,8 @@ pub(super) async fn download_audio_bytes_with_progress(
             let res = client
                 .get(&url)
                 .header("User-Agent", audio_user_agent(&url))
-                .header("Origin", YT_ANDROID_ORIGIN)
-                .header("Referer", YT_ANDROID_REFERER)
+                .header("Origin", audio_origin(&url))
+                .header("Referer", format!("{}/", audio_origin(&url)))
                 .header("Range", format!("bytes={range_start}-{range_end}"))
                 .send()
                 .await
@@ -192,8 +192,8 @@ pub(super) async fn download_audio_bytes_sequential(
         let res = client
             .get(url)
             .header("User-Agent", audio_user_agent(url))
-            .header("Origin", YT_ANDROID_ORIGIN)
-            .header("Referer", YT_ANDROID_REFERER)
+            .header("Origin", audio_origin(url))
+            .header("Referer", format!("{}/", audio_origin(url)))
             .header("Range", format!("bytes={start}-{end}"))
             .send()
             .await
@@ -466,7 +466,6 @@ pub(super) fn publish_cached_audio(path: &Path, bytes: &[u8]) -> Result<(), Stri
 }
 
 /// Publish extracted Ogg bytes into the audio cache and index them.
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn publish_ogg_track(
     dir: &Path,
     id: &str,
@@ -497,7 +496,6 @@ fn publish_ogg_track(
 /// in the background and publishes the cache file on completion (the
 /// player swaps to it seamlessly via `upgrade_rx`). One internal retry
 /// on an entitlement stub (fresh session) before giving up.
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 async fn native_sabr_attempt(
     dir: &Path,
     id: &str,
@@ -568,7 +566,6 @@ async fn native_sabr_attempt(
     result
 }
 
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 async fn native_sabr_attempt_inner(
     dir: &Path,
     id: &str,
@@ -577,7 +574,11 @@ async fn native_sabr_attempt_inner(
     artist: String,
 ) -> Result<Option<YtmCachedTrack>, String> {
     let client = ytm_http_client();
-    let cookie = yt_session_auth().cookie;
+    let cookie = playback_session_cookie().map(|(c, _)| c);
+    eprintln!(
+        "[ytm-play] SABR auth={}",
+        if cookie.is_some() { "session" } else { "guest" }
+    );
     let stream_path = dir.join(format!("{id}.stream.ogg"));
     let (prefix_tx, prefix_rx) = tokio::sync::oneshot::channel::<String>();
     let (done_tx, done_rx) = tokio::sync::oneshot::channel::<String>();
@@ -612,6 +613,26 @@ async fn native_sabr_attempt_inner(
         let mut attempt = 0;
         let result = loop {
             attempt += 1;
+            if attempt == 1 && fast_tube_ready() {
+                let ft_id = id_c.clone();
+                let ft_cookie = cookie.clone();
+                let ft_res = tokio::task::block_in_place(|| {
+                    fast_tube_extract_audio(&ft_id, ft_cookie.as_deref(), &mut cb)
+                });
+                if let Some(Ok(ft)) = ft_res {
+                    break Ok(yt_rust::sabr::ExtractedWebm {
+                        webm: ft.webm,
+                        duration_secs: ft.duration_secs,
+                        title: String::new(),
+                        artist: String::new(),
+                        itag: 0,
+                        width: 0,
+                        height: 0,
+                    });
+                } else if let Some(Err(ft_err)) = ft_res {
+                    eprintln!("[ytm-play] fast-tube fell back to yt-rust ({ft_err})");
+                }
+            }
             match yt_rust::sabr::extract_audio_webm_progress(
                 &client,
                 &id_c,
@@ -722,7 +743,6 @@ async fn native_sabr_attempt_inner(
 
 /// Last-resort playback path: every Innertube client was bot-walled, so
 /// extract the track through the native SABR engine (yt-rust) instead.
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 async fn browser_fallback_track(
     dir: &Path,
     id: &str,
@@ -744,7 +764,6 @@ pub async fn ytm_cache_stream(video_id: String) -> Result<Option<YtmCachedTrack>
 /// Fire-and-forget: callers spawn it and ignore the outcome. Desktop
 /// only; other targets have no native engine to warm.
 pub async fn ytm_prefetch_track(video_id: String) {
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     {
         let id = video_id.trim().to_string();
         if id.len() != 11
@@ -783,8 +802,6 @@ pub async fn ytm_prefetch_track(video_id: String) {
             set.retain(|x| *x != id);
         }
     }
-    #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-    let _ = video_id;
 }
 
 /// Plain Innertube candidates: resolve a direct audio URL, download it in
@@ -888,6 +905,194 @@ async fn plain_stream_attempt(
     Ok(Some(track))
 }
 
+/// Publish a complete stream downloaded through the Vey Worker into the
+/// audio cache and index it.
+async fn publish_server_audio(
+    dir: &Path,
+    id: &str,
+    bytes: Vec<u8>,
+    format: &str,
+) -> Result<Option<YtmCachedTrack>, String> {
+    if bytes.len() < 1024 {
+        return Err("audio download too small".to_string());
+    }
+    let path = dir.join(format!("{id}.{format}"));
+    let len = bytes.len() as u64;
+    let publish = path.clone();
+    tokio::task::spawn_blocking(move || publish_cached_audio(&publish, &bytes))
+        .await
+        .map_err(|error| error.to_string())??;
+    let track = YtmCachedTrack {
+        path: path.to_string_lossy().to_string(),
+        duration_secs: 0,
+        format: format.to_string(),
+        title: String::new(),
+        artist: String::new(),
+        stream_path: None,
+        upgrade_rx: UpgradeRx(None),
+    };
+    let meta_dir = dir.to_path_buf();
+    let meta_id = id.to_string();
+    let meta_track = track.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        write_audio_cache_index(&meta_dir, &meta_id, &meta_track, len);
+    })
+    .await;
+    Ok(Some(track))
+}
+
+/// Fetch the full audio body through the Vey Worker proxy with an open-ended
+/// Range (`bytes=0-`): the worker's VISIONOS upstream returns the whole file
+/// in one fast 206 stream, while a range-less request stalls. This costs one
+/// request per track instead of one per 512 KiB chunk (important under the
+/// worker's per-IP global rate limit).
+async fn fetch_server_audio(
+    _client: &reqwest::Client,
+    url: &str,
+    progress: Option<AudioProgress>,
+) -> Result<Vec<u8>, String> {
+    // Fresh HTTP/1.1 connection per attempt: reusing the pooled keep-alive
+    // connection pins every retry to the same Worker isolate/egress IP, which
+    // is sometimes bot-walled while another isolate resolves fine. A new
+    // connection lets the edge land on a different isolate/egress.
+    let fresh = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .http1_only()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut res = fresh
+        .get(url)
+        .header("User-Agent", audio_user_agent(url))
+        .header("Range", "bytes=0-")
+        .send()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
+    let status = res.status();
+    if !status.is_success() {
+        return Err(format!("audio HTTP {status}"));
+    }
+    let total = res.content_length();
+    if total.is_some_and(|size| size == 0 || size > MAX_AUDIO_BYTES) {
+        return Err("audio download exceeds size limit".into());
+    }
+    let mut body = Vec::with_capacity(total.unwrap_or(0).min(MAX_AUDIO_BYTES) as usize);
+    while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url().to_string())? {
+        if (body.len() as u64).saturating_add(chunk.len() as u64) > MAX_AUDIO_BYTES {
+            return Err("audio download exceeds size limit".into());
+        }
+        body.extend_from_slice(&chunk);
+        report_audio_progress(&progress, body.len() as u64, total);
+    }
+    if body.is_empty() {
+        return Err("audio download too small".to_string());
+    }
+    Ok(body)
+}
+
+/// Vey Worker fallback: the local network is frequently bot-walled by YouTube
+/// while the Vey Worker can still resolve a stream from its own egress. Fetch
+/// the same `/api/audio/:id` proxy the web player uses, detect the real
+/// container, and publish it into the audio cache. WebM/Opus is remuxed to
+/// Ogg/Opus so the desktop player decodes it reliably. The player endpoint is
+/// flaky under the bot wall (a first request often answers 404
+/// AUDIO_UNAVAILABLE while a retry resolves), so retry a few times before
+/// giving up.
+async fn server_stream_attempt(
+    dir: &Path,
+    id: &str,
+    client: &reqwest::Client,
+    progress: Option<AudioProgress>,
+) -> Result<Option<YtmCachedTrack>, String> {
+    let Some(base) = crate::account::recommendation_catalog_base() else {
+        return Ok(None);
+    };
+    let url = format!("{}/api/audio/{id}", base.trim_end_matches('/'));
+    eprintln!("[ytm-play] trying Vey server stream {url}");
+    // Under the YouTube bot wall a worker request can come back empty on one
+    // client sweep while a separate request resolves (the worker's egress IP
+    // differs between requests). Retry as separate HTTP requests: retries
+    // inside a single worker invocation share the same egress and only add
+    // latency. Once any request resolves, the worker caches the pick for all
+    // later requests.
+    const ATTEMPTS: usize = 10;
+    let mut last_error = "Vey server stream unavailable".to_string();
+    for attempt in 1..=ATTEMPTS {
+        let bytes = match fetch_server_audio(client, &url, progress.clone()).await {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                last_error = error;
+                if attempt < ATTEMPTS {
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    continue;
+                }
+                break;
+            }
+        };
+        if bytes.len() >= 8 && &bytes[4..8] == b"ftyp" {
+            return publish_server_audio(dir, id, bytes, "m4a").await;
+        }
+        if bytes.starts_with(b"OggS") {
+            return publish_server_audio(dir, id, bytes, "ogg").await;
+        }
+        if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+            let ogg = tokio::task::spawn_blocking(move || remux_webm_to_ogg(&bytes))
+                .await
+                .map_err(|error| error.to_string())??;
+            return publish_server_audio(dir, id, ogg, "ogg").await;
+        }
+        if bytes.starts_with(b"ID3") || bytes.first() == Some(&0xFF) {
+            return publish_server_audio(dir, id, bytes, "mp3").await;
+        }
+        return Err("Vey server returned an unsupported audio container".to_string());
+    }
+    Err(last_error)
+}
+
+/// Race the plain Innertube candidate walk against the Vey Worker audio
+/// proxy and return whichever yields a playable file first (native SABR has
+/// already failed or been ruled out). Falls back to the plain result when
+/// neither produces a track, preserving the pre-existing error semantics.
+async fn plain_or_server_fallback(
+    dir: &Path,
+    id: &str,
+    client: &reqwest::Client,
+    progress: Option<AudioProgress>,
+) -> Result<Option<YtmCachedTrack>, String> {
+    let plain_fut = plain_stream_attempt(dir, id, client, progress.clone());
+    let server_fut = server_stream_attempt(dir, id, client, progress);
+    tokio::pin!(plain_fut);
+    tokio::pin!(server_fut);
+    let mut plain_res: Option<Result<Option<YtmCachedTrack>, String>> = None;
+    let mut server_res: Option<Result<Option<YtmCachedTrack>, String>> = None;
+    loop {
+        tokio::select! {
+            res = &mut plain_fut, if plain_res.is_none() => {
+                match res {
+                    Ok(Some(track)) => return Ok(Some(track)),
+                    Err(error) => {
+                        eprintln!("[ytm-play] plain candidates failed ({error})");
+                        plain_res = Some(Err(error));
+                    }
+                    other => plain_res = Some(other),
+                }
+            }
+            res = &mut server_fut, if server_res.is_none() => {
+                match res {
+                    Ok(Some(track)) => return Ok(Some(track)),
+                    Ok(None) => server_res = Some(Ok(None)),
+                    Err(error) => {
+                        eprintln!("[ytm-play] Vey server stream failed ({error})");
+                        server_res = Some(Err(error));
+                    }
+                }
+            }
+        }
+        if plain_res.is_some() && server_res.is_some() {
+            return plain_res.take().unwrap();
+        }
+    }
+}
+
 pub(super) async fn ytm_cache_stream_with_progress(
     video_id: String,
     progress: Option<AudioProgress>,
@@ -912,21 +1117,31 @@ pub(super) async fn ytm_cache_stream_with_progress(
         return Ok(Some(track));
     }
     let client = ytm_http_client();
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     {
         // Once this IP/client shape has shown the 1 MiB preview cap, plain
         // candidates are dead weight: go straight to the native engine
         // instead of re-resolving clients and re-downloading a doomed MiB
         // for every track. A native failure still falls through to the
-        // candidate walk below.
+        // candidate walk and the Vey Worker proxy fallback below.
         if PREVIEW_CAPPED.load(std::sync::atomic::Ordering::Relaxed) {
-            match browser_fallback_track(&dir, &id, 0, String::new(), String::new()).await {
-                Ok(track) => return Ok(track),
-                Err(e) => {
-                    eprintln!("[ytm-play] native fast path failed ({e}); trying plain candidates");
-                    return plain_stream_attempt(&dir, &id, &client, progress).await;
-                }
-            }
+            let native_res =
+                match browser_fallback_track(&dir, &id, 0, String::new(), String::new()).await {
+                    Ok(Some(track)) => return Ok(Some(track)),
+                    Ok(None) => Ok(None),
+                    Err(e) => {
+                        eprintln!(
+                            "[ytm-play] native fast path failed ({e}); trying plain candidates"
+                        );
+                        Err(e)
+                    }
+                };
+            let fallback = plain_or_server_fallback(&dir, &id, &client, progress).await;
+            return match (native_res, fallback) {
+                (_, Ok(Some(track))) => Ok(Some(track)),
+                (Ok(None), fallback) => fallback,
+                (Err(e), _) => Err(e),
+                (Ok(Some(track)), _) => Ok(Some(track)),
+            };
         }
         // Race the native SABR engine (progressive 64 KiB prefix) against the
         // plain Innertube candidate walk: whichever yields a playable file
@@ -941,7 +1156,7 @@ pub(super) async fn ytm_cache_stream_with_progress(
         let native_fut = async move {
             browser_fallback_track(&native_dir, &native_id, 0, String::new(), String::new()).await
         };
-        let head_start = if yt_rust::sabr::fast_path_ready() {
+        let head_start = if fast_tube_ready() || yt_rust::sabr::fast_path_ready() {
             Duration::from_millis(1200)
         } else {
             Duration::from_millis(450)
@@ -953,36 +1168,66 @@ pub(super) async fn ytm_cache_stream_with_progress(
                     Ok(Some(track)) => return Ok(Some(track)),
                     other => other,
                 };
-                let plain_res = plain_stream_attempt(&dir, &id, &client, progress).await;
-                return match (native_res, plain_res) {
+                // Local players failed fast (bot wall / stub): run the plain
+                // walk and the Vey Worker proxy fallback concurrently and take
+                // whichever yields a playable track first.
+                let fallback = plain_or_server_fallback(&dir, &id, &client, progress).await;
+                return match (native_res, fallback) {
                     (_, Ok(Some(track))) => Ok(Some(track)),
-                    (Ok(None), plain) => plain,
+                    (Ok(None), fallback) => fallback,
                     (Err(e), _) => Err(e),
                     (Ok(Some(track)), _) => Ok(Some(track)),
                 };
             }
             _ = tokio::time::sleep(head_start) => {}
         }
-        let plain_fut = plain_stream_attempt(&dir, &id, &client, progress);
+        let plain_fut = plain_stream_attempt(&dir, &id, &client, progress.clone());
         tokio::pin!(plain_fut);
+        let server_fut = server_stream_attempt(&dir, &id, &client, progress.clone());
+        tokio::pin!(server_fut);
         let mut native_res: Option<Result<Option<YtmCachedTrack>, String>> = None;
         let mut plain_res: Option<Result<Option<YtmCachedTrack>, String>> = None;
+        let mut server_res: Option<Result<Option<YtmCachedTrack>, String>> = None;
+        let mut server_started = true;
         loop {
             tokio::select! {
                 res = &mut native_fut, if native_res.is_none() => {
                     match res {
                         Ok(Some(track)) => return Ok(Some(track)),
-                        other => native_res = Some(other),
+                        Err(error) => {
+                            eprintln!("[ytm-play] native SABR failed ({error})");
+                            // Native failed: start the Vey Worker proxy
+                            // fallback while the plain walk keeps running.
+                            server_started = true;
+                            native_res = Some(Err(error));
+                        }
+                        other => {
+                            server_started = true;
+                            native_res = Some(other);
+                        }
                     }
                 }
                 res = &mut plain_fut, if plain_res.is_none() => {
                     match res {
                         Ok(Some(track)) => return Ok(Some(track)),
-                        other => plain_res = Some(other),
+                        other => {
+                            server_started = true;
+                            plain_res = Some(other);
+                        }
+                    }
+                }
+                res = &mut server_fut, if server_started && server_res.is_none() => {
+                    match res {
+                        Ok(Some(track)) => return Ok(Some(track)),
+                        Ok(None) => server_res = Some(Ok(None)),
+                        Err(error) => {
+                            eprintln!("[ytm-play] Vey server stream failed ({error})");
+                            server_res = Some(Err(error));
+                        }
                     }
                 }
             }
-            if native_res.is_some() && plain_res.is_some() {
+            if native_res.is_some() && plain_res.is_some() && server_res.is_some() {
                 let n = native_res.take().unwrap();
                 let p = plain_res.take().unwrap();
                 return match n {
@@ -991,10 +1236,6 @@ pub(super) async fn ytm_cache_stream_with_progress(
                 };
             }
         }
-    }
-    #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-    {
-        return plain_stream_attempt(&dir, &id, &client, progress).await;
     }
 }
 
@@ -1053,7 +1294,6 @@ pub(super) async fn ytm_download_track_with_cover_inner(
     // A streaming resolve hands back a playable prefix while the full
     // file is still downloading: an explicit download must wait for the
     // complete cache file, never copy the truncated prefix.
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     if audio.stream_path.is_some() {
         #[allow(unused_mut)]
         let mut upgraded: Option<YtmCachedTrack> = None;
@@ -1099,12 +1339,7 @@ pub(super) async fn ytm_download_track_with_cover_inner(
         Err(_) if url != fallback => crate::media_library::fetch_cover(&fallback).await?,
         Err(error) => return Err(error),
     };
-    // Android stages inside app storage, then hands the finished file to
-    // MediaStore so the public Music collection and other players see it.
     // Desktop keeps its plain Music/YouTube Music folder.
-    #[cfg(target_os = "android")]
-    let dir = crate::storage::data_dir().join("downloads");
-    #[cfg(not(target_os = "android"))]
     let dir = PathBuf::from(get_system_music_folder().ok_or("Music directory unavailable")?)
         .join("YouTube Music");
     tokio::task::spawn_blocking(move || {
@@ -1162,9 +1397,8 @@ pub(super) fn audio_mime(format: &str) -> &'static str {
     }
 }
 
-/// Desktop publishes by rename; Android must go through MediaStore because a
-/// private app directory is invisible to the library and other players.
-#[cfg(not(target_os = "android"))]
+/// Publish a finished download into the library folder by renaming it out of
+/// the private staging directory.
 pub(super) fn publish_download(
     stage: &std::path::Path,
     path: &std::path::Path,
@@ -1176,26 +1410,4 @@ pub(super) fn publish_download(
 ) -> Result<Option<String>, String> {
     std::fs::rename(stage, path).map_err(|e| e.to_string())?;
     Ok(Some(path.to_string_lossy().to_string()))
-}
-
-#[cfg(target_os = "android")]
-pub(super) fn publish_download(
-    stage: &std::path::Path,
-    _path: &std::path::Path,
-    file_name: &str,
-    mime: &str,
-    title: &str,
-    artist: &str,
-    album: &str,
-) -> Result<Option<String>, String> {
-    let published = crate::android::publish_audio(
-        &stage.to_string_lossy(),
-        file_name,
-        mime,
-        title,
-        artist,
-        album,
-    )?;
-    let _ = std::fs::remove_file(stage);
-    Ok(Some(published))
 }

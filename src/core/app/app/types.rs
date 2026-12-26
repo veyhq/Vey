@@ -19,9 +19,7 @@ pub(super) struct App {
     pub(super) enrichment_attempts: RefCell<std::collections::HashSet<String>>,
     pub(super) kugou_supplement_attempts: std::collections::HashSet<String>,
     pub(super) audio: Arc<core::CoreState>,
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     pub(super) media_session: Option<crate::media_session::MediaSession>,
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     pub(super) media_session_retry_at: Option<Instant>,
     pub(super) rt: Arc<Runtime>,
     pub(super) tx: mpsc::Sender<Event>,
@@ -30,8 +28,6 @@ pub(super) struct App {
     pub(super) scan_generation: u64,
     pub(super) scan_cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
     pub(super) source_status: String,
-    #[cfg(target_os = "android")]
-    pub(super) permission_wait_started: Option<Instant>,
     pub(super) search_generation: u64,
     pub(super) home_recommendation_generation: u64,
     pub(super) home_recommendation_loading: bool,
@@ -142,8 +138,6 @@ pub(super) enum Event {
     Match(String, Result<local_sync::TagSnapshot, String>),
     TagsApplied(String, local_sync::TagSnapshot, Result<(), String>),
     Scan(u64, Vec<Track>, String, Vec<(String, String)>),
-    #[cfg(target_os = "android")]
-    ScanFailed(u64, String),
     Search(u64, Option<String>, Result<Vec<Track>, String>),
     Collection(u64, Result<crate::discovery::ArtistPage, String>),
     LibraryCollections(u64, Result<Vec<LibraryCollection>, String>),

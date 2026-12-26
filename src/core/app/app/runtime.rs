@@ -8,17 +8,15 @@ pub fn run() -> Result<(), slint::PlatformError> {
     // before window construction so Chromium's cold start overlaps UI
     // setup instead of beginning after it. Opt out with VEY_NO_PREWARM=1
     // on low-memory machines.
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     if std::env::var_os("VEY_NO_PREWARM").is_none() {
         rt.spawn(async {
+            crate::native::fast_tube_prewarm();
             let client = crate::native::ytm_http_client();
             yt_rust::sabr::prewarm_engine_with_client(&client).await;
         });
     }
     let w = MainWindow::new()?;
     w.set_app_version(env!("CARGO_PKG_VERSION").into());
-    #[cfg(target_os = "android")]
-    w.set_android_platform(true);
     crate::i18n::install(&w);
     crate::player_themes::install(&w);
     crate::native_lyrics::install(&w);
@@ -42,7 +40,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         "startup_storage_load",
         startup_started.elapsed().as_secs_f64() * 1000.,
     );
-    w.set_native_file_tools(!cfg!(target_os = "android"));
+    w.set_native_file_tools(true);
     let audio = Arc::new(core::start_audio());
     let error_tx = tx.clone();
     let saver = storage::SaveWorker::new(move |error| {
@@ -67,9 +65,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         enrichment_attempts: RefCell::default(),
         kugou_supplement_attempts: Default::default(),
         audio,
-        #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
         media_session: None,
-        #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
         media_session_retry_at: None,
         rt,
         tx,
@@ -78,8 +74,6 @@ pub fn run() -> Result<(), slint::PlatformError> {
         scan_generation: 0,
         scan_cancel: None,
         source_status: String::new(),
-        #[cfg(target_os = "android")]
-        permission_wait_started: None,
         search_generation: 0,
         home_recommendation_generation: 0,
         home_recommendation_loading: false,
@@ -135,9 +129,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let _ = a.audio.volume(a.store.settings.volume);
         let _ = a.audio.rate(a.store.settings.rate);
     }
-    #[cfg(not(target_os = "android"))]
     w.set_lyric_font_import_supported(true);
-    #[cfg(not(target_os = "android"))]
     w.set_theme_file_supported(true);
     crate::native_lyric_fonts::restore();
     apply_settings(&w, &a.borrow());

@@ -130,6 +130,16 @@ const IOS_UA: &str =
 
 /// Raw player JSON for one client. Ok(None) = this client has no playable
 /// response (non-OK playability); try the next client.
+///
+/// Playback requests attach the saved YouTube Music session cookie +
+/// SAPISIDHASH on web clients when present (same anti-bot path as `0644dc2`:
+/// flips `LOGIN_REQUIRED` -> `OK` on bot-walled IPs). Mobile clients remain
+/// anonymous because they ignore web cookies for the bot check.
+pub(super) fn playback_session_cookie() -> Option<(String, String)> {
+    let raw = crate::secure_store::load("ytm-account").ok()??;
+    crate::ytm_session::canonical_cookie(&raw)
+}
+
 pub(super) async fn ytm_player_json(
     client: &reqwest::Client,
     api_key: &str,
@@ -216,7 +226,6 @@ pub(super) async fn ytm_player_json(
             player.host, api_key
         ))
         .header("User-Agent", ua)
-        .header("X-Goog-Api-Format-Version", "2")
         .header("Content-Type", "application/json")
         .header("Origin", player.origin)
         .header("Referer", format!("{}/", player.origin))
@@ -227,21 +236,17 @@ pub(super) async fn ytm_player_json(
         if let Some(data) = visitor {
             req = req.header("X-Goog-Visitor-Id", data);
         }
-        // Authenticated web requests lift the "Sign in to confirm you're not
-        // a bot" wall that anonymous calls hit from flagged IPs (verified
-        // live: WEB_REMIX + SAPISIDHASH flips LOGIN_REQUIRED -> OK). Mobile
-        // clients ignore cookie auth for the bot check, so this only applies
-        // to web clients. Formats stay ciphered there, so this is a bonus
-        // path, never a replacement for the plain-URL mobile clients.
-        let session = yt_session_auth();
-        if let Some(sapisid) = session.sapisid.as_deref() {
-            req = req.header(
-                "Authorization",
-                format!("SAPISIDHASH {}", sapisid_hash(sapisid, player.origin)),
-            );
-            if let Some(cookie) = session.cookie.as_deref() {
-                req = req.header("Cookie", cookie);
-            }
+        if let Some((cookie, sapisid)) = playback_session_cookie() {
+            req = req
+                .header("Cookie", cookie)
+                .header(
+                    "Authorization",
+                    format!(
+                        "SAPISIDHASH {}",
+                        crate::ytm_session::sapisid_hash_for(&sapisid, player.origin)
+                    ),
+                )
+                .header("X-Goog-AuthUser", "0");
         }
     }
     let res = req.json(&body).send().await.map_err(|e| e.to_string())?;
@@ -397,8 +402,7 @@ async fn collect_audio_candidates(
                 (
                     offset,
                     player.name,
-                    ytm_player_json(&client, &api_key, visitor.as_deref(), &player, &video_id)
-                        .await,
+                    ytm_player_json(&client, &api_key, visitor.as_deref(), &player, &video_id).await,
                 )
             });
         }
@@ -456,22 +460,24 @@ pub(super) async fn ytm_audio_candidates(
     client: &reqwest::Client,
     video_id: &str,
 ) -> Result<Vec<YtmAudio>, String> {
-    let auth = youtube_auth(client).await;
-    let (ranked, last_error) =
-        collect_audio_candidates(client, &auth.api_key, auth.visitor.as_deref(), video_id).await;
-    if !ranked.is_empty() {
-        return Ok(ranked);
+    // Guest-only playback: refresh the anonymous homepage context as needed
+    // and sweep the player clients again with the fresh visitor/API key so a
+    // rotated visitor token or bot-wall response can recover immediately.
+    let mut last_error: Option<String> = None;
+    for attempt in 0..3 {
+        let auth = if attempt == 0 {
+            youtube_auth(client).await
+        } else {
+            youtube_auth_fresh(client).await
+        };
+        let (ranked, error) =
+            collect_audio_candidates(client, &auth.api_key, auth.visitor.as_deref(), video_id).await;
+        if !ranked.is_empty() {
+            return Ok(ranked);
+        }
+        last_error = error.or(last_error);
     }
-    // Nothing playable with the cached homepage context: one full retry
-    // with a freshly scraped visitor/key before giving up (a stale or
-    // failed first scrape used to poison the whole process).
-    let fresh = youtube_auth_fresh(client).await;
-    let (ranked, fresh_error) =
-        collect_audio_candidates(client, &fresh.api_key, fresh.visitor.as_deref(), video_id).await;
-    if !ranked.is_empty() {
-        return Ok(ranked);
-    }
-    match fresh_error.or(last_error) {
+    match last_error {
         Some(error) => Err(error),
         None => Ok(Vec::new()),
     }
@@ -561,22 +567,35 @@ pub(super) async fn ytm_video_stream_with(
     video_id: &str,
     players: &[PlayerClient],
 ) -> Result<Option<(String, String, bool)>, String> {
-    let auth = youtube_auth(client).await;
-    let visitor = auth.visitor.clone();
     let mut last_error: Option<String> = None;
-    for player in players {
-        match ytm_player_json(client, &auth.api_key, visitor.as_deref(), player, video_id).await {
-            Err(error) => {
-                eprintln!(
-                    "[ytm-video] id={video_id} via={} error={error}",
-                    player.name
-                );
-                last_error = Some(error);
-            }
-            Ok(None) => {}
-            Ok(Some(json)) => {
-                if let Some(pick) = pick_best_video(&json) {
-                    return Ok(Some(pick));
+    for attempt in 0..3 {
+        let auth = if attempt == 0 {
+            youtube_auth(client).await
+        } else {
+            youtube_auth_fresh(client).await
+        };
+        for player in players {
+            match ytm_player_json(
+                client,
+                &auth.api_key,
+                auth.visitor.as_deref(),
+                player,
+                video_id,
+            )
+            .await
+            {
+                Err(error) => {
+                    eprintln!(
+                        "[ytm-video] id={video_id} via={} error={error}",
+                        player.name
+                    );
+                    last_error = Some(error);
+                }
+                Ok(None) => {}
+                Ok(Some(json)) => {
+                    if let Some(pick) = pick_best_video(&json) {
+                        return Ok(Some(pick));
+                    }
                 }
             }
         }
@@ -632,7 +651,6 @@ pub async fn ytm_video_url_q(
     };
     // Instant path: a completed SABR clip on disk needs no network at all
     // (exact quality for a manual cap, best available for auto).
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     if let Some(local) = sabr_cached_path(&id, quality_cap) {
         return Ok(Some(plain(local, "video/mp4".to_string(), false)));
     }
@@ -653,7 +671,6 @@ pub async fn ytm_video_url_q(
     // cookie-bearing ones), which is why clip mode found nothing to play.
     // The SABR engine that extracts audio can reassemble a low-res MP4
     // from the same session; cache it locally and hand ffmpeg the file.
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     if let Some(local) = sabr_video_file(&client, &id, quality_cap).await {
         return Ok(Some(plain(local, "video/mp4".to_string(), false)));
     }
@@ -690,10 +707,8 @@ pub fn video_quality_cap(quality: &str) -> Option<u32> {
 
 /// Last measured SABR video throughput (bytes/sec); 0 = unmeasured.
 /// Auto quality reads it to cap downloads on slow networks.
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 static VIDEO_BPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn network_hint_height() -> u32 {
     match VIDEO_BPS.load(std::sync::atomic::Ordering::Relaxed) {
         0 => 480,
@@ -707,7 +722,6 @@ fn network_hint_height() -> u32 {
 /// marker matches the file on disk. A manual cap looks up its exact
 /// `{id}-{cap}` stem; auto takes the best completed quality available
 /// (including pre-quality `{id}` legacy files).
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn sabr_cached_path(id: &str, quality_cap: Option<u32>) -> Option<String> {
     let dir = std::env::temp_dir().join("vey-vid");
     let complete = |stem: &str| -> Option<String> {
@@ -731,7 +745,6 @@ fn sabr_cached_path(id: &str, quality_cap: Option<u32>) -> Option<String> {
 
 /// Keep the temp clip cache bounded: evict oldest completed/partial
 /// clips (never the one just finished) once the total passes ~512 MB.
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 fn prune_video_cache(dir: &std::path::Path, keep_id: &str) {
     const MAX_TOTAL: u64 = 512 * 1024 * 1024;
     let mut entries: Vec<(std::time::SystemTime, std::path::PathBuf, u64)> = Vec::new();
@@ -776,7 +789,6 @@ fn prune_video_cache(dir: &std::path::Path, keep_id: &str) {
 /// background; a `{stem}.mp4.done` marker holding the final size is
 /// written on completion and is what makes a cache entry reusable,
 /// distinguishing it from a partial file left by an interrupted download.
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 async fn sabr_video_file(
     client: &reqwest::Client,
     id: &str,
@@ -806,7 +818,6 @@ async fn sabr_video_file(
     std::fs::create_dir_all(&dir).ok()?;
     let file = std::fs::File::create(&path).ok()?;
     let _ = std::fs::remove_file(&done_path);
-    let cookie = yt_session_auth().cookie;
     let client = client.clone();
     let (first_tx, mut first_rx) = tokio::sync::oneshot::channel::<()>();
     let (fin_tx, mut fin_rx) = tokio::sync::oneshot::channel::<Result<(), String>>();
@@ -851,6 +862,7 @@ async fn sabr_video_file(
     let task_writer = writer.clone();
     tokio::spawn(async move {
         let started = std::time::Instant::now();
+        let cookie = playback_session_cookie().map(|(c, _)| c);
         let result = yt_rust::sabr::extract_video_mp4_progress(
             &client,
             &task_id,
@@ -1040,12 +1052,23 @@ pub(super) fn parse_content_range_total(header: &str) -> Option<u64> {
 pub(super) const YT_ANDROID_UA: &str =
     "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip";
 pub(super) const YT_ANDROID_ORIGIN: &str = "https://www.youtube.com";
-pub(super) const YT_ANDROID_REFERER: &str = "https://www.youtube.com/";
 
 /// How many audio range requests fly at once. googlevideo only serves bounded
 /// `Range` replies (206); fetching them in parallel turns a tens-of-seconds
 /// sequential download into a few seconds.
 pub(super) const AUDIO_DL_CONCURRENCY: usize = 4;
+
+pub(super) fn audio_origin(url: &str) -> &'static str {
+    let client = reqwest::Url::parse(url).ok().and_then(|url| {
+        url.query_pairs()
+            .find(|(key, _)| key == "c")
+            .map(|(_, value)| value.into_owned())
+    });
+    match client.as_deref() {
+        Some("WEB_REMIX") => "https://music.youtube.com",
+        _ => YT_ANDROID_ORIGIN,
+    }
+}
 
 pub(super) fn audio_user_agent(url: &str) -> &'static str {
     let client = reqwest::Url::parse(url).ok().and_then(|url| {
@@ -1057,344 +1080,9 @@ pub(super) fn audio_user_agent(url: &str) -> &'static str {
         Some("VISIONOS") => VISIONOS_UA,
         Some("ANDROID_VR") => ANDROID_VR_UA,
         Some("IOS") => IOS_UA,
+        Some("WEB_REMIX") | Some("WEB") => YT_UA,
         _ => YT_ANDROID_UA,
     }
-}
-
-/// Optional logged-in YouTube session for authenticated web-client calls.
-/// Sources, in order: `VEY_YT_SAPISID` env, `VEY_YT_COOKIES_FILE` env
-/// (Netscape cookies.txt), `<data_dir>/yt-cookies.txt`, `<data_dir>/yt-sapisid.txt`.
-/// Loaded once per process; absent everywhere on a stock install.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct YtSessionAuth {
-    pub(super) sapisid: Option<String>,
-    pub(super) cookie: Option<String>,
-}
-
-impl YtSessionAuth {
-    pub(crate) fn from_sapisid(sapisid: String) -> Self {
-        Self {
-            sapisid: Some(sapisid),
-            cookie: None,
-        }
-    }
-}
-
-pub(super) static YT_SESSION: std::sync::Mutex<Option<YtSessionAuth>> = std::sync::Mutex::new(None);
-
-pub(super) fn parse_netscape_cookies(text: &str) -> YtSessionAuth {
-    let mut sapisid: Option<String> = None;
-    let mut pairs: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() < 7 {
-            continue;
-        }
-        let (name, value) = (fields[5], fields[6]);
-        if name == "SAPISID" {
-            sapisid = Some(value.to_string());
-        }
-        if fields[0].contains("youtube.com") || fields[0].contains("google.com") {
-            pairs.push(format!("{name}={value}"));
-        }
-    }
-    YtSessionAuth {
-        sapisid,
-        cookie: if pairs.is_empty() {
-            None
-        } else {
-            Some(pairs.join("; "))
-        },
-    }
-}
-
-pub(super) fn load_yt_session_auth() -> YtSessionAuth {
-    if let Ok(raw) = std::env::var("VEY_YT_SAPISID") {
-        let sapisid = raw.trim().to_string();
-        if !sapisid.is_empty() {
-            return YtSessionAuth {
-                sapisid: Some(sapisid),
-                cookie: None,
-            };
-        }
-    }
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(path) = std::env::var("VEY_YT_COOKIES_FILE") {
-        candidates.push(PathBuf::from(path));
-    }
-    let data_dir = crate::storage::data_dir();
-    candidates.push(data_dir.join("yt-cookies.txt"));
-    for path in &candidates {
-        if let Ok(text) = std::fs::read_to_string(path) {
-            let auth = parse_netscape_cookies(&text);
-            if auth.sapisid.is_some() {
-                return auth;
-            }
-        }
-    }
-    if let Ok(raw) = std::fs::read_to_string(data_dir.join("yt-sapisid.txt")) {
-        let sapisid = raw.trim().to_string();
-        if !sapisid.is_empty() {
-            return YtSessionAuth {
-                sapisid: Some(sapisid),
-                cookie: None,
-            };
-        }
-    }
-    YtSessionAuth::default()
-}
-
-pub(super) fn yt_session_auth() -> YtSessionAuth {
-    if let Ok(guard) = YT_SESSION.lock() {
-        if let Some(cached) = guard.as_ref() {
-            return cached.clone();
-        }
-    }
-    let loaded = load_yt_session_auth();
-    if let Ok(mut guard) = YT_SESSION.lock() {
-        *guard = Some(loaded.clone());
-    }
-    loaded
-}
-
-/// Netscape-format rendering of a session (one `.google.com` line per pair),
-/// persisted so a probed browser session survives restarts without
-/// re-reading the browser stores.
-pub(super) fn session_to_netscape(auth: &YtSessionAuth) -> String {
-    let mut out = String::from("# Netscape HTTP Cookie File\n");
-    if let Some(cookie) = auth.cookie.as_deref() {
-        for pair in cookie.split("; ") {
-            if let Some((name, value)) = pair.split_once('=') {
-                out.push_str(&format!(".google.com\tTRUE\t/\tTRUE\t0\t{name}\t{value}\n"));
-            }
-        }
-    }
-    if out.lines().count() <= 1 {
-        if let Some(sapisid) = auth.sapisid.as_deref() {
-            out.push_str(&format!(
-                ".google.com\tTRUE\t/\tTRUE\t0\tSAPISID\t{sapisid}\n"
-            ));
-        }
-    }
-    out
-}
-
-/// Install a freshly probed session: cache it, persist for next launches,
-/// and drop the cached Innertube visitor/key so the next resolve re-scrapes.
-pub(crate) fn set_yt_session_auth(auth: YtSessionAuth) {
-    if auth.sapisid.is_none() {
-        return;
-    }
-    let _ = std::fs::write(
-        crate::storage::data_dir().join("yt-cookies.txt"),
-        session_to_netscape(&auth),
-    );
-    if let Ok(mut guard) = YT_SESSION.lock() {
-        *guard = Some(auth);
-    }
-    invalidate_youtube_auth();
-}
-
-/// Explicit browser-profile pairing: copies the running browsers' cookie
-/// stores aside, reads the YouTube/Google session out of them, and installs
-/// it as the Vey-paired YouTube Music session when a SAPISID is present.
-/// Invoked only from the explicit "connect" action in settings — never
-/// automatically — after the user signs in in the default browser.
-pub fn probe_and_store_browser_session(force: bool) -> bool {
-    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
-    {
-        use std::sync::Mutex as StdMutex;
-        static LAST_PROBE: StdMutex<Option<std::time::Instant>> = StdMutex::new(None);
-        let due = force
-            || LAST_PROBE
-                .lock()
-                .map(|guard| {
-                    guard.is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(60))
-                })
-                .unwrap_or(false);
-        if !due {
-            return false;
-        }
-        if let Ok(mut guard) = LAST_PROBE.lock() {
-            *guard = Some(std::time::Instant::now());
-        }
-        match extract_browser_cookies() {
-            Ok(auth) if auth.sapisid.is_some() => match validate_yt_session(&auth) {
-                Ok(identity) => {
-                    let changed = yt_session_auth().sapisid != auth.sapisid;
-                    set_yt_session_auth(auth);
-                    // Cache the validated identity so the cookie-probe caller can
-                    // synthesize a Connection without a second network call.
-                    if let Ok(mut guard) = crate::music_accounts::probe_identity_cache().lock() {
-                        *guard = Some(identity);
-                    }
-                    changed || yt_session_auth().sapisid.is_some()
-                }
-                Err(reason) => {
-                    eprintln!("[yt-cookies] browser probe rejected (validation): {reason}");
-                    false
-                }
-            },
-            Ok(_) => false,
-            Err(error) => {
-                eprintln!("[yt-cookies] browser probe found no session: {error}");
-                false
-            }
-        }
-    }
-    #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-    {
-        false
-    }
-}
-
-/// Validate a candidate session with one authenticated account_menu call
-/// (mirrors assets/youtube-browser.js `accountMenu` natively: WEB_REMIX
-/// context + SAPISIDHASH + Cookie). Returns the (owner, label) identity on
-/// success so callers can synthesize a Connection; Err(reason) otherwise.
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
-pub(super) fn validate_yt_session(auth: &YtSessionAuth) -> Result<(String, String), String> {
-    let sapisid = auth
-        .sapisid
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-        .ok_or("no SAPISID to validate")?;
-    let run = async {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(20))
-            .build()
-            .map_err(|e| e.to_string())?;
-        let yt_auth = youtube_auth(&client).await;
-        let body = serde_json::json!({
-            "context": innertube_context("WEB_REMIX", YT_REMIX_VERSION, yt_auth.visitor.as_deref()),
-        });
-        let mut req = client
-            .post(format!(
-                "https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false&key={}",
-                yt_auth.api_key
-            ))
-            .header("User-Agent", YT_UA)
-            .header("Content-Type", "application/json")
-            .header("Origin", "https://music.youtube.com")
-            .header("Referer", "https://music.youtube.com/")
-            .header("x-youtube-client-name", "67")
-            .header("x-youtube-client-version", YT_REMIX_VERSION)
-            .header("sec-ch-ua-full-version", YT_SEC_CH_UA_FULL)
-            .header(
-                "Authorization",
-                format!(
-                    "SAPISIDHASH {}",
-                    sapisid_hash(sapisid, "https://music.youtube.com")
-                ),
-            );
-        if let Some(cookie) = auth.cookie.as_deref() {
-            req = req.header("Cookie", cookie);
-        }
-        if let Some(visitor) = yt_auth.visitor.as_deref() {
-            req = req.header("X-Goog-Visitor-Id", visitor);
-        }
-        let res = req
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| format!("account_menu transport: {e}"))?;
-        let status = res.status();
-        let text = res.text().await.map_err(|e| e.to_string())?;
-        if status.as_u16() == 401 {
-            return Err("LOGIN_REQUIRED (HTTP 401)".to_string());
-        }
-        if !status.is_success() {
-            return Err(format!("account_menu HTTP {status}"));
-        }
-        let json: serde_json::Value =
-            serde_json::from_str(&text).map_err(|e| format!("account_menu JSON: {e}"))?;
-        if let Some(error) = json
-            .pointer("/error/details/0/error")
-            .and_then(|v| v.as_str())
-        {
-            if error.contains("LOGIN_REQUIRED") {
-                return Err("LOGIN_REQUIRED".to_string());
-            }
-        }
-        // activeAccountHeaderRenderer -> accountName / channelHandle (same
-        // fields the browser script reads).
-        fn find_header<'a>(value: &'a serde_json::Value) -> Option<&'a serde_json::Value> {
-            match value {
-                serde_json::Value::Object(map) => {
-                    if let Some(header) = map.get("activeAccountHeaderRenderer") {
-                        return Some(header);
-                    }
-                    map.values().find_map(find_header)
-                }
-                serde_json::Value::Array(items) => items.iter().find_map(find_header),
-                _ => None,
-            }
-        }
-        let header = find_header(&json)
-            .ok_or("account_menu response has no account header (LOGIN_REQUIRED?)")?;
-        let label = ytm_text(
-            header
-                .get("accountName")
-                .unwrap_or(&serde_json::Value::Null),
-        )
-        .trim()
-        .to_string();
-        let owner = ytm_text(
-            header
-                .get("channelHandle")
-                .unwrap_or(&serde_json::Value::Null),
-        )
-        .trim()
-        .to_string();
-        let owner = if owner.is_empty() {
-            label.clone()
-        } else {
-            owner
-        };
-        if label.is_empty() || owner.is_empty() {
-            return Err("account_menu identity empty".to_string());
-        }
-        Ok((
-            owner.chars().take(512).collect(),
-            label.chars().take(160).collect(),
-        ))
-    };
-    // probe_and_store_browser_session is synchronous (spawn_blocking caller);
-    // drive the async validation on a fresh runtime when needed.
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) => handle.block_on(run),
-        Err(_) => tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| e.to_string())?
-            .block_on(run),
-    }
-}
-
-/// Validate and return the identity of a candidate session without
-/// persisting it (used by the CDP harvest path). None on failure.
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
-pub(crate) fn validated_identity(auth: &YtSessionAuth) -> Option<(String, String)> {
-    validate_yt_session(auth).ok()
-}
-
-/// `SAPISIDHASH <ts>_<sha1(ts + " " + SAPISID + " " + origin)>` credential
-/// value for one request. Timestamp has seconds resolution per spec.
-pub(super) fn sapisid_hash(sapisid: &str, origin: &str) -> String {
-    use sha1::{Digest, Sha1};
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let digest = format!(
-        "{:x}",
-        Sha1::digest(format!("{ts} {sapisid} {origin}").as_bytes())
-    );
-    format!("{ts}_{digest}")
 }
 
 pub(super) async fn audio_chunk(

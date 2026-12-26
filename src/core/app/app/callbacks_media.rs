@@ -82,7 +82,6 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         refresh(&ui, &mut a);
         ui.set_status("Чергу очищено. Поточне відтворення триває.".into());
     });
-    #[cfg(not(target_os = "android"))]
     bind!(on_relink_track, |ui, state, index| {
         let old = {
             let a = state.borrow();
@@ -122,17 +121,6 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         });
         ui.set_status("Виберіть файл для відновлення композиції".into());
     });
-    #[cfg(target_os = "android")]
-    bind!(on_relink_track, |ui, state, _index| {
-        ui.set_status("Оновлюємо доступні файли пристрою…".into());
-        scan(state, &ui);
-    });
-    #[cfg(target_os = "android")]
-    bind!(on_add_source, |ui, state, _kind| {
-        // Shared audio is discovered by MediaStore, not a desktop path picker.
-        scan(state, &ui);
-    });
-    #[cfg(not(target_os = "android"))]
     bind!(on_add_source, |ui, state, kind| {
         let paths = if kind == "folder" {
             crate::dialogs::FileDialog::new()
@@ -298,12 +286,7 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         let id = a.playlist.clone();
         a.store.playlists.retain(|p| p.id != id);
         persist(&ui, &a);
-        let destination = if cfg!(target_os = "android") {
-            "playlists"
-        } else {
-            "library"
-        };
-        ui.set_active_view(destination.into());
+        ui.set_active_view("library".into());
         refresh(&ui, &mut a);
     });
     bind!(on_set_playlist_public, |ui, state, is_public| {
@@ -533,7 +516,6 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
         let a = state.borrow();
         if let Some(alt) = a.alternatives.get(ui.get_provider_index().max(0) as usize) {
             let _text = crate::lyrics::serialize_lrc(&alt.lyrics);
-            #[cfg(not(target_os = "android"))]
             if let Ok(mut clipboard) = arboard::Clipboard::new() {
                 report(&ui, clipboard.set_text(_text).map_err(|e| e.to_string()));
             }
@@ -705,77 +687,6 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
             let _ = crate::native::open_url(&url);
         }
     });
-    bind!(on_open_login, |ui, state| {
-        report(&ui, core::open_ytm_login());
-        // Callback half of the sign-in: YouTube Music opens in the system
-        // browser; once the user signs in, the browser stores the session and
-        // this watcher adopts it without a second action. Silent unless the
-        // stored session actually changed, so an existing pairing never
-        // produces a spurious "connected" message.
-        #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
-        {
-            use std::sync::atomic::{AtomicBool, Ordering};
-            static WATCHING: AtomicBool = AtomicBool::new(false);
-            if !WATCHING.swap(true, Ordering::SeqCst) {
-                let a = state.borrow();
-                let tx = a.tx.clone();
-                a.rt.spawn(async move {
-                    let store = crate::storage::data_dir().join("yt-cookies.txt");
-                    let before = std::fs::read(&store).ok();
-                    for _ in 0..20 {
-                        tokio::time::sleep(std::time::Duration::from_secs(15)).await;
-                        let paired = tokio::task::spawn_blocking(|| {
-                            crate::native::probe_and_store_browser_session(true)
-                        })
-                        .await
-                        .unwrap_or(false);
-                        if !paired {
-                            continue;
-                        }
-                        if std::fs::read(&store).ok() != before {
-                            let _ =
-                                tx.send(Event::Message("YouTube Music підключено до Vey".into()));
-                        }
-                        break;
-                    }
-                    WATCHING.store(false, Ordering::SeqCst);
-                });
-            }
-        }
-    });
-    // Explicit pairing, never automatic: the user signs in to YouTube Music
-    // in the default browser first (on_open_login), then this action adopts
-    // that browser session as the Vey-paired YouTube Music session.
-    bind!(on_import_browser_cookies, |ui, state| {
-        ui.set_status("Підключення YouTube Music до Vey…".into());
-        let a = state.borrow();
-        let tx = a.tx.clone();
-        a.rt.spawn(async move {
-            let paired = tokio::task::spawn_blocking(|| {
-                crate::native::probe_and_store_browser_session(true)
-            })
-            .await
-            .unwrap_or(false);
-            if paired {
-                // Synthesize a home Connection from the validated identity
-                // when none exists yet, so cloud sync carries owner/baselines.
-                let _ = tokio::task::spawn_blocking(|| {
-                    let identity = crate::music_accounts::take_probe_identity();
-                    crate::music_accounts::note_browser_session(
-                        identity.as_ref().map(|(owner, _)| owner.clone()),
-                        identity.as_ref().map(|(_, label)| label.clone()),
-                    );
-                })
-                .await;
-            }
-            let message = if paired {
-                "YouTube Music підключено до Vey".to_string()
-            } else {
-                "Не знайдено сесії YouTube у браузерах. Увійдіть через «Відкрити YouTube Music» і спробуйте ще раз".to_string()
-            };
-            let _ = tx.send(Event::Message(message));
-        });
-    });
     bind!(on_clear_history, |ui, state| {
         let mut a = state.borrow_mut();
         a.store.history.clear();
@@ -927,22 +838,4 @@ pub(super) fn bind_media(w: &MainWindow, a: &Shared) {
             });
         }
     });
-    #[cfg(target_os = "android")]
-    {
-        w.on_library_letter_index({
-            let state = a.clone();
-            move |letter| {
-                let state = state.borrow();
-                if state.library_view.sort != LibrarySort::Title {
-                    return -1;
-                }
-                let prefix = letter.to_lowercase();
-                state
-                    .visible
-                    .iter()
-                    .position(|track| track.title.trim_start().to_lowercase().starts_with(&prefix))
-                    .map_or(-1, |index| index as i32)
-            }
-        });
-    }
 }

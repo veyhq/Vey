@@ -1,8 +1,60 @@
+[workspace]
+members = ["desktop/crates/vey-ui"]
+exclude = ["android", "third-party"]
+resolver = "2"
+
 [package]
 name = "vey"
 version = "0.5.0"
 edition = "2021"
-build = "build.rs"
+
+[[bin]]
+name = "vey"
+path = "src/main.rs"
+
+[lib]
+name = "vey"
+crate-type = ["rlib"]
+
+[dependencies]
+vey-ui = { path = "desktop/crates/vey-ui" }
+slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-default", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "raw-window-handle-06", "unstable-fontique-011"] }
+vey-lrc = { path = "../vey-lrc" }
+braccato-slint = { path = "third-party/braccato-rust/crates/slint", default-features = false }
+ttf-parser = "0.25"
+harfrust = "0.12"
+yt-rust = { path = "third-party/yt-rust", default-features = false, features = ["youtube-music"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "cookies", "stream", "gzip"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net"] }
+opus-pure = "0.2.1"
+rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-all"] }
+lofty = "0.22"
+walkdir = "2"
+rand = "0.9"
+rfd = "0.15"
+arboard = { version = "3", default-features = false }
+souvlaki = "0.9.3"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+roxmltree = "0.21"
+base64 = "0.22"
+sha1 = "0.10"
+sha2 = "0.10"
+regex = "1"
+unicode-segmentation = "1"
+unicode-script = "0.5"
+html-escape = "0.2"
+web-time = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+qrcode = { version = "0.14.1", default-features = false }
+futures-util = { version = "0.3", features = ["sink"] }
+
+[target.'cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))'.dependencies]
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.dev]
 debug = "line-tables-only"
@@ -43,106 +95,3 @@ opt-level = 3
 lto = false
 codegen-units = 16
 incremental = true
-
-[[bin]]
-name = "vey"
-path = "src/main.rs"
-
-[lib]
-name = "vey"
-crate-type = ["rlib", "cdylib"]
-
-[dependencies]
-vey-ui = { path = "crates/vey-ui" }
-slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-default", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "raw-window-handle-06", "unstable-fontique-011"] }
-serde = { version = "1", features = ["derive", "rc"] }
-serde_json = "1"
-roxmltree = "0.21"
-base64 = "0.22"
-sha1 = "0.10"
-sha2 = "0.10"
-regex = "1"
-unicode-segmentation = "1"
-unicode-script = "0.5"
-html-escape = "0.2"
-web-time = "1"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-qrcode = { version = "0.14.1", default-features = false }
-futures-util = { version = "0.3", features = ["sink"] }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-vey-lrc = { path = "../vey-lrc" }
-braccato-slint = { path = "third-party/braccato-rust/crates/slint", default-features = false }
-ttf-parser = "0.25"
-harfrust = "0.12"
-yt-rust = { path = "third-party/yt-rust", default-features = false, features = ["youtube-music"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "cookies", "stream", "gzip"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net"] }
-opus-pure = "0.2.1"
-rodio = { version = "0.21", default-features = false, features = ["playback", "symphonia-all"] }
-lofty = "0.22"
-walkdir = "2"
-rand = "0.9"
-tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake"] }
-
-[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
-rfd = "0.15"
-arboard = { version = "3", default-features = false }
-axum = "0.8"
-tower-http = { version = "0.6", features = ["fs"] }
-souvlaki = "0.9.3"
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-js-sys = "0.3"
-console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["Window", "Storage", "HtmlAudioElement", "HtmlMediaElement", "Document", "Navigator", "Clipboard", "Location", "MediaError"] }
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
-
-[target.'cfg(target_os = "android")'.dependencies]
-slint = { version = "1.18.1", features = ["backend-android-activity-06"] }
-jni = "0.21.1"
-
-[package.metadata.android]
-package = "com.vey.rust"
-resources = "android/res"
-build_targets = ["aarch64-linux-android"]
-[package.metadata.android.application]
-label = "Vey"
-icon = "@drawable/vey_logo"
-# Java bridge and foreground-service classes are packaged in classes.dex.
-has_code = true
-# Handle configuration changes in-process. Without these, Android destroys and
-# re-creates the activity on rotation/theme/font/density changes, re-enters
-# android_main and panics on Slint's already-initialized platform context.
-[package.metadata.android.application.activity]
-config_changes = "orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode|locale|layoutDirection|fontScale|density|colorMode"
-
-[package.metadata.android.sdk]
-min_sdk_version = 26
-target_sdk_version = 35
-[[package.metadata.android.uses_permission]]
-name = "android.permission.INTERNET"
-[[package.metadata.android.uses_permission]]
-name = "android.permission.READ_MEDIA_AUDIO"
-[[package.metadata.android.uses_permission]]
-name = "android.permission.READ_EXTERNAL_STORAGE"
-max_sdk_version = 32
-# Android 13+ hides the media notification until the user grants it.
-[[package.metadata.android.uses_permission]]
-name = "android.permission.POST_NOTIFICATIONS"
-[[package.metadata.android.uses_permission]]
-name = "android.permission.FOREGROUND_SERVICE"
-[[package.metadata.android.uses_permission]]
-name = "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
-
-[target.'cfg(target_os = "windows")'.dependencies]
-raw-window-handle = "0.6"
-ring = "0.17"
-windows = { version = "0.62", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-
-# Browser cookie-store probing (automatic YouTube session import): SQLite
-# reads of Firefox/Chrome cookie DBs. Desktop-only; WASM/Android skip it.
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
-rusqlite = { version = "0.32", features = ["bundled"] }

@@ -345,26 +345,7 @@ pub fn scan_library_cancellable(
     )
 }
 
-#[cfg(target_os = "android")]
-pub fn scan_android_library(sources: Vec<LibrarySource>) -> Result<LibraryScanResult, String> {
-    scan_android_library_cancellable(sources, Arc::new(std::sync::atomic::AtomicBool::new(false)))
-}
-
-#[cfg(target_os = "android")]
-pub fn scan_android_library_cancellable(
-    sources: Vec<LibrarySource>,
-    cancellation: Arc<std::sync::atomic::AtomicBool>,
-) -> Result<LibraryScanResult, String> {
-    // Query first: permission/provider errors must not erase the existing catalog.
-    let paths = crate::android::audio_paths()?;
-    Ok(scan_indexed_audio_cancellable(
-        sources,
-        paths,
-        Some(&cancellation),
-    ))
-}
-
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 pub(super) fn scan_indexed_audio(
     sources: Vec<LibrarySource>,
     paths: Vec<String>,
@@ -372,7 +353,7 @@ pub(super) fn scan_indexed_audio(
     scan_indexed_audio_cancellable(sources, paths, None)
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 pub(super) fn scan_indexed_audio_cancellable(
     sources: Vec<LibrarySource>,
     paths: Vec<String>,

@@ -1,6 +1,16 @@
 /target/
 /dist/
-/web/pkg/
+/build/
+/android/.gradle/
+/android/.gradle-user-home-validation/
+/android/**/.cxx/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.kotlin/
+/android/.idea/
+/android/*.iml
+/android/captures/
 /third-party/*/target/
 /docs/smoke-data/
 *-build.txt

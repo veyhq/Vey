@@ -106,7 +106,7 @@ pub(super) struct YtmAudio {
 }
 
 /// Full detail of one musicResponsiveListItemRenderer row (songs).
-pub(super) fn ytm_row_song(renderer: &serde_json::Value, kind: &str) -> Option<YtmSong> {
+pub fn ytm_row_song(renderer: &serde_json::Value, kind: &str) -> Option<YtmSong> {
     let columns = renderer
         .get("flexColumns")
         .and_then(|columns| columns.as_array())?;
@@ -793,22 +793,6 @@ pub(super) async fn ytm_innertube_post(
             .header("sec-ch-ua-full-version", YT_SEC_CH_UA_FULL);
         if let Some(data) = auth.visitor.as_deref() {
             req = req.header("X-Goog-Visitor-Id", data);
-        }
-        // Authenticated catalog calls (mirrors ytm_player_json): when a session
-        // is loaded, attach SAPISIDHASH + Cookie so account-scoped browse/search
-        // sees the signed-in identity. Anonymous behavior is unchanged otherwise.
-        let session = yt_session_auth();
-        if let Some(sapisid) = session.sapisid.as_deref() {
-            req = req.header(
-                "Authorization",
-                format!(
-                    "SAPISIDHASH {}",
-                    sapisid_hash(sapisid, "https://music.youtube.com")
-                ),
-            );
-            if let Some(cookie) = session.cookie.as_deref() {
-                req = req.header("Cookie", cookie);
-            }
         }
         match req.json(body).send().await {
             Ok(res) => {

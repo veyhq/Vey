@@ -93,38 +93,11 @@ pub(crate) async fn blueberry_candidates() -> Vec<Track> {
         let data = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?;
         Some(parse_blueberry_candidates(&data))
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        tokio::time::timeout(std::time::Duration::from_secs(8), fetch)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let delay = js_sys::Promise::new(&mut |resolve, _| {
-            if let Some(window) = web_sys::window() {
-                if window
-                    .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 8_000)
-                    .is_err()
-                {
-                    let _ = resolve.call0(&wasm_bindgen::JsValue::UNDEFINED);
-                }
-            } else {
-                let _ = resolve.call0(&wasm_bindgen::JsValue::UNDEFINED);
-            }
-        });
-        match futures_util::future::select(
-            Box::pin(fetch),
-            Box::pin(wasm_bindgen_futures::JsFuture::from(delay)),
-        )
+    tokio::time::timeout(std::time::Duration::from_secs(8), fetch)
         .await
-        {
-            futures_util::future::Either::Left((result, _)) => result.unwrap_or_default(),
-            futures_util::future::Either::Right(_) => Vec::new(),
-        }
-    }
+        .ok()
+        .flatten()
+        .unwrap_or_default()
 }
 
 #[derive(Clone, Debug, Default)]
@@ -614,47 +587,5 @@ pub fn install(w: &MainWindow, get: Rc<dyn Fn() -> Store>, apply: Rc<dyn Fn(Stor
     if w.get_home_rotate() {
         w.invoke_home_choose(-1);
     }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let weak = w.as_weak();
-        let generation = Rc::new(std::cell::Cell::new(0u64));
-        w.on_music_command(move |command| {
-            let Some(ui)=weak.upgrade() else{return;};
-            if command=="select" {ui.set_music_status("".into());return;}
-            if command=="cancel" {generation.set(generation.get()+1);ui.set_music_busy(false);ui.set_music_status("Скасовано".into());return;}
-            if command!="import" {ui.set_music_status("Підключення приватної бібліотеки YouTube Music доступне в настільній Vey. Публічні плейлісти YouTube Music і Spotify можна імпортувати за посиланням.".into());return;}
-            if ui.get_music_busy(){return;}
-            let link=ui.get_music_link().to_string();
-            if let Err(error)=crate::library_import::playlist_link(&link){ui.set_music_status(error.into());return;}
-            generation.set(generation.get()+1);let revision=generation.get();
-            let epoch=generation.clone();let weak=weak.clone();let get=get.clone();let apply=apply.clone();
-            ui.set_music_busy(true);ui.set_music_status("Імпорт плейліста…".into());
-            wasm_bindgen_futures::spawn_local(async move {
-                let origin=web_sys::window().and_then(|w|w.location().origin().ok()).unwrap_or_default();
-                let result=async {
-                    let response=reqwest::Client::new().post(format!("{origin}/api/playlists/import")).json(&link).send().await.map_err(|_|"Немає зв’язку із сервером Vey")?;
-                    if !response.status().is_success(){return Err("Імпорт недоступний. Перевірте посилання й запустіть Vey --web-server.");}
-                    response.json::<crate::library_import::ImportedPlaylist>().await.map_err(|_|"Некоректна відповідь імпорту")
-                }.await;
-                if epoch.get()!=revision{return;}
-                let Some(ui)=weak.upgrade() else{return;};ui.set_music_busy(false);
-                match result {
-                    Ok(mut playlist)=>{
-                        let mut store=get();
-                        crate::library_import::reuse_legacy_spotify_identity(&store,&mut playlist);
-                        let key=format!("vey:import:{}",playlist.id);
-                        let storage=web_sys::window().and_then(|w|w.local_storage().ok().flatten());
-                        let baseline=storage.as_ref().and_then(|s|s.get_item(&key).ok().flatten());
-                        match crate::library_import::apply(&mut store,&playlist,baseline.as_deref()) {
-                            Ok(hash)=>{if let Some(storage)=storage {let _=storage.set_item(&key,&hash);}apply(store);ui.set_music_status(format!("{}: {} · {}",crate::i18n::translate(crate::i18n::current(),"Імпортовано"),playlist.name,crate::i18n::plural(crate::i18n::current(),playlist.tracks.len() as i32,"композиція","композиції","композицій")).into());}
-                            Err(error)=>ui.set_music_status(error.into()),
-                        }
-                    }
-                    Err(error)=>ui.set_music_status(error.into()),
-                }
-            });
-        });
-    }
-    #[cfg(not(target_arch = "wasm32"))]
     let _ = (get, apply);
 }

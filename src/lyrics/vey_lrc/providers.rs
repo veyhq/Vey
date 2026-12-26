@@ -62,16 +62,9 @@ pub fn validate(reference: &str, lyrics: &[Lyric], threshold: f64) -> bool {
         .map(|l| l.words.as_str())
         .collect::<Vec<_>>()
         .join("\n");
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let result = vey_lrc::validation::validate_lyrics_candidate(reference, &candidate);
-        let percent = threshold.clamp(0.0, 1.0) * 100.0;
-        result.word_accuracy >= percent && result.sequence_similarity >= percent
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        similarity(reference, &candidate) >= threshold.clamp(0.0, 1.0)
-    }
+    let result = vey_lrc::validation::validate_lyrics_candidate(reference, &candidate);
+    let percent = threshold.clamp(0.0, 1.0) * 100.0;
+    result.word_accuracy >= percent && result.sequence_similarity >= percent
 }
 /// Richness ordering for semantic de-duplication: word/syllable timing
 /// beats line-synced beats plain. Lower is richer. The sync type alone is
@@ -101,23 +94,10 @@ fn semantic_dedup_key(alt: &LyricsAlternative) -> (String, String) {
     (alt.provider.trim().to_lowercase(), normalized)
 }
 
-/// Normalize plain text for the semantic key. On native builds this is the
-/// `vey-lrc` contract normalizer (`vey_lrc::validation::normalize_lyrics_text`).
-/// On wasm the `vey-lrc` crate is not linked, so fall back to a local
-/// case-fold + whitespace collapse that agrees on the common inputs
-/// (case, surrounding whitespace, blank lines) used by dedup keys.
+/// Normalize plain text for the semantic key using the `vey-lrc` contract
+/// normalizer (`vey_lrc::validation::normalize_lyrics_text`).
 fn plain_text_to_normalized(text: &str) -> String {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        vey_lrc::validation::normalize_lyrics_text(text)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        text.split_whitespace()
-            .map(str::to_lowercase)
-            .collect::<Vec<_>>()
-            .join(" ")
-    }
+    vey_lrc::validation::normalize_lyrics_text(text)
 }
 
 /// De-duplicate alternatives semantically: two alternatives with the same
@@ -196,7 +176,6 @@ pub fn should_supplement_kugou(alternatives: &[LyricsAlternative]) -> bool {
         })
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod chain {
     use super::*;
     use std::{

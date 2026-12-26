@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Soft brand halo -->
+    <path
+        android:fillColor="#1B355E"
+        android:fillAlpha="0.55"
+        android:pathData="M54,30a24,24 0,1 0,0.01 0z" />
+    <!-- Stylised V mark -->
+    <path
+        android:fillColor="#75B4FF"
+        android:pathData="M36,39h9.4l8.6,19.6L62.6,39H72L54,75.5L36,39z" />
+    <path
+        android:fillColor="#F5F5F5"
+        android:pathData="M66.5,58.5l5.5,-3.2v12.4l-5.5,3.2z" />
+</vector>

@@ -1,4 +1,4 @@
-name: Rust and Slint
+name: Rust and Android
 on: [push, pull_request]
 jobs:
   desktop:
@@ -30,63 +30,29 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libfontconfig1-dev libxkbcommon-dev libdbus-1-dev
       - run: cargo test --locked
       - run: cargo build --locked --bin vey
-  wasm:
-    if: github.server_url == 'https://github.com'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: Vey
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: Vey
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-lrc
-          path: vey-lrc
-      - uses: actions/checkout@v4
-        with:
-          repository: veyhq/vey-theme-engine
-          path: vey-theme-engine
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: Vey
-      - run: cargo build --locked --lib --target wasm32-unknown-unknown
   android:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: Vey
+        working-directory: Vey/android
     steps:
       - uses: actions/checkout@v4
         with:
           path: Vey
       - uses: actions/checkout@v4
         with:
-          repository: veyhq/vey-lrc
-          path: vey-lrc
+          repository: veyhq/fast-tube
+          path: fast-tube
       - uses: actions/checkout@v4
         with:
-          repository: veyhq/vey-theme-engine
-          path: vey-theme-engine
-      - uses: dtolnay/rust-toolchain@stable
+          repository: veyhq/vey-fw
+          path: vey-fw
+      - uses: actions/setup-java@v4
         with:
-          targets: aarch64-linux-android
+          distribution: temurin
+          java-version: 17
       - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - run: sdkmanager 'ndk;28.2.13676358' 'platforms;android-35' 'build-tools;35.0.0'
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: Vey
-      - run: |
-          export ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358"
-          export ANDROID_NDK_HOME="$ANDROID_NDK"
-          export CC_aarch64_linux_android="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
-          export AR_aarch64_linux_android="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
-          cargo build --locked --lib --target aarch64-linux-android
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.1.0'
+      - run: chmod +x gradlew && ./gradlew assembleDebug --console=plain

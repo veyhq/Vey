@@ -870,7 +870,6 @@ fn catalog_candidates_mode(
                     })
                 })
                 .or_else(|| {
-                    #[cfg(not(target_arch = "wasm32"))]
                     {
                         local_by_identity
                             .get(&id)
@@ -889,10 +888,6 @@ fn catalog_candidates_mode(
                                     .and_then(local_catalog_track)
                                     .map(|local| local.path)
                             })
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        None
                     }
                 });
             let raw_alternatives = std::iter::once(track.path.as_str())
@@ -1124,7 +1119,6 @@ pub(super) fn portable_track(track: &Track) -> Track {
 }
 
 /// Local retry identity based only on song metadata, never the local path.
-#[cfg(any(not(target_arch = "wasm32"), test))]
 pub(super) fn local_catalog_track(track: &Track) -> Option<Track> {
     use sha2::{Digest, Sha256};
     if crate::services::key_is_remote(&track.path) {
@@ -1375,20 +1369,11 @@ impl CloudLibrary {
                 .filter_map(|(key, value)| identities.identity(key).map(|key| (key, value.clone())))
                 .collect(),
             auto_upload,
-            #[cfg(not(target_arch = "wasm32"))]
             yt_owner: crate::music_accounts::current_connection().map(|(owner, _, _)| owner),
-            #[cfg(target_arch = "wasm32")]
-            yt_owner: None,
-            #[cfg(not(target_arch = "wasm32"))]
             yt_label: crate::music_accounts::current_connection().map(|(_, label, _)| label),
-            #[cfg(target_arch = "wasm32")]
-            yt_label: None,
-            #[cfg(not(target_arch = "wasm32"))]
             yt_baselines: crate::music_accounts::current_connection()
                 .map(|(_, _, baselines)| baselines)
                 .unwrap_or_default(),
-            #[cfg(target_arch = "wasm32")]
-            yt_baselines: std::collections::BTreeMap::new(),
         }
     }
     pub(super) fn restore(self, store: &mut Store) {
@@ -1407,7 +1392,6 @@ impl CloudLibrary {
             yt_label,
             yt_baselines,
         } = self;
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(owner) = yt_owner.as_deref() {
             crate::music_accounts::apply_synced_connection(
                 owner,
@@ -1547,7 +1531,6 @@ pub(super) struct FileInfo {
 pub(super) enum Action {
     PreparePush(Store, bool),
     PrepareInitialSnapshot(Store, bool),
-    #[cfg(not(target_arch = "wasm32"))]
     PrepareRestore {
         store: Store,
         cloud: CloudLibrary,
@@ -1561,12 +1544,9 @@ pub(super) enum Action {
         last_snapshot: String,
         verified: bool,
         check_due: bool,
-        #[cfg(not(target_arch = "wasm32"))]
         match_attempts: BTreeMap<String, u64>,
-        #[cfg(not(target_arch = "wasm32"))]
         match_busy: bool,
     },
-    #[cfg(not(target_arch = "wasm32"))]
     MatchLocal(Track),
     Login {
         email: String,
@@ -1590,13 +1570,11 @@ pub(super) enum Action {
         current_password: String,
         new_password: String,
     },
-    #[cfg(not(target_arch = "wasm32"))]
     UploadAvatar(String),
-    #[cfg(target_arch = "wasm32")]
-    UploadAvatar(Vec<u8>),
     DeleteAvatar,
     Files,
     Device,
+    BrowserLogin,
     Poll(String),
     Logout,
     Upload(String),
@@ -1611,7 +1589,6 @@ pub(super) enum Action {
 pub(super) enum Output {
     PreparedPush(CloudLibrary),
     PreparedInitialSnapshot(String, bool),
-    #[cfg(not(target_arch = "wasm32"))]
     PreparedRestore {
         store_revision: u64,
         cloud_revision: u64,
@@ -1629,7 +1606,6 @@ pub(super) enum Output {
     AnalysisQueued(Vec<(String, String)>, usize, Option<u32>, Option<String>),
     HistoryQueued(Vec<(String, String)>, usize, Option<String>),
     MiniModel(Value),
-    #[cfg(not(target_arch = "wasm32"))]
     LocalMatched(Track, Option<Track>, u64),
     Pulled(u64, CloudLibrary, bool),
     Account(Value, Option<image::RgbaImage>),

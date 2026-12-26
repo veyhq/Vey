@@ -9,9 +9,7 @@ pub fn install(w: &MainWindow) {
     let gradients = install_frame_trace(w, player_trace.clone());
     // Slint 1.18.1's Skia renderer doesn't evict layer images when a delegate
     // is destroyed, so a reused item-tree address can draw the old word.
-    // On Android use LyricInk's existing direct solid fill instead of its
-    // cached layer. The frame notifier still runs on the native renderer.
-    w.set_native_text_gradients(gradients && !cfg!(target_os = "android"));
+    w.set_native_text_gradients(gradients);
     w.set_native_lyrics(true);
     let frames = braccato_slint::instrumental_frames();
     w.set_native_instrumental(VeyLrcInstrumental {

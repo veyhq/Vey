@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="vey_bg">#000000</color>
+    <color name="vey_bg_raised">#0C0D12</color>
+    <color name="vey_brand">#A8C7FA</color>
+    <color name="vey_brand_accent">#7BAEFF</color>
+    <color name="vey_ink">#F1F3F9</color>
+    <color name="vey_frost_bg">#F4F7FC</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
+</resources>

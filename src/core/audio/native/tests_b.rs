@@ -245,22 +245,6 @@ fn only_refreshes_expired_audio_urls() {
 }
 
 #[test]
-fn sapisid_hash_matches_known_vector() {
-    // sha1("1700000000 SAPISIDTEST https://music.youtube.com") pinned; the
-    // timestamp prefix is wall-clock, so verify the digest half by
-    // recomputing with the same ts the function embedded.
-    use sha1::{Digest, Sha1};
-    let stamped = sapisid_hash("SAPISIDTEST", "https://music.youtube.com");
-    let (ts, digest) = stamped.split_once('_').expect("ts_digest stamped");
-    let expect = format!(
-        "{:x}",
-        Sha1::digest(format!("{ts} SAPISIDTEST https://music.youtube.com").as_bytes())
-    );
-    assert_eq!(digest, expect);
-    assert!(ts.parse::<u64>().is_ok_and(|value| value > 0));
-}
-
-#[test]
 fn audio_magic_accepts_real_containers_only() {
     let mut m4a = vec![0u8, 0, 0, 0x18];
     m4a.extend_from_slice(b"ftypdash");
@@ -311,36 +295,6 @@ fn rank_candidates_dedups_and_orders_best_first() {
         urls,
         ["https://x/mp4hi", "https://x/mp4lo", "https://x/opus"]
     );
-}
-
-#[test]
-fn netscape_cookies_extract_sapisid_and_youtube_pairs() {
-    let text = "# Netscape HTTP Cookie File\n\
-        .youtube.com\tTRUE\t/\tTRUE\t1899999999\tSAPISID\tabc123\n\
-        .google.com\tTRUE\t/\tTRUE\t1899999999\tSID\tsidval\n\
-        .example.com\tTRUE\t/\tFALSE\t1899999999\tother\tnope\n\
-        malformed line\n";
-    let auth = parse_netscape_cookies(text);
-    assert_eq!(auth.sapisid.as_deref(), Some("abc123"));
-    let cookie = auth.cookie.expect("youtube cookie header");
-    assert!(cookie.contains("SAPISID=abc123"));
-    assert!(cookie.contains("SID=sidval"));
-    assert!(!cookie.contains("other=nope"));
-}
-
-#[test]
-fn probed_session_persists_as_netscape_and_reparses() {
-    let auth = YtSessionAuth {
-        sapisid: Some("persisted-sap".to_string()),
-        cookie: Some("SAPISID=persisted-sap; SID=persisted-sid".to_string()),
-    };
-    let text = session_to_netscape(&auth);
-    let reparsed = parse_netscape_cookies(&text);
-    assert_eq!(reparsed.sapisid.as_deref(), Some("persisted-sap"));
-    assert!(reparsed
-        .cookie
-        .expect("cookie header")
-        .contains("SID=persisted-sid"));
 }
 
 #[test]
@@ -874,4 +828,18 @@ async fn prefetch_warms_track_for_instant_play() {
     );
     assert!(track.stream_path.is_none());
     assert!(play_started.elapsed() < std::time::Duration::from_secs(2));
+}
+#[tokio::test]
+#[ignore = "live Vey Worker audio proxy; run manually"]
+async fn vey_server_audio_proxy_yields_playable_mp4() {
+    let client = ytm_http_client();
+    let bytes = download_audio_bytes_with_progress(
+        &client,
+        "https://vey.superstilist.workers.dev/api/audio/dQw4w9WgXcQ",
+        None,
+    )
+    .await
+    .expect("Vey Worker audio stream");
+    assert!(bytes.len() > 1024);
+    assert!(audio_magic_ok(&bytes, "audio/mp4"));
 }

@@ -1,0 +1,13 @@
+.gradle/
+.gradle-user-home-validation/
+.cxx/
+app/.cxx/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+*.keystore
+*.jks
+.kotlin/
+captures/
